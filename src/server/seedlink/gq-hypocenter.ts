@@ -291,6 +291,11 @@ export interface LocateOptions {
   settings?: Partial<FinderSettings>;
   /** Hipocentro previo del grupo: la búsqueda regional se centra en él en lugar del centro de las estaciones */
   previous?: { lat: number; lon: number } | null;
+  /**
+   * Hipocentro del asociador. Con menos de `freeDepthMinEvents` llegadas muchos epicentros ajustan igual de bien y los
+   * tiempos solos no deciden; el asociador además sabe qué estaciones callaron, así que se conserva el suyo.
+   */
+  anchor?: { lat: number; lon: number; depthKm: number } | null;
 }
 
 /** Tiempo de llegada P esperado (ms) en una estación para un hipocentro */
@@ -331,6 +336,15 @@ function quadrantScore(lat: number, lon: number, events: PickedEvent[]): number 
 export function locateHypocenter(allEvents: PickedEvent[], options: LocateOptions = {}): HypocenterSolution | null {
   const settings: FinderSettings = { ...DEFAULT_FINDER_SETTINGS, ...options.settings };
   if (allEvents.length < 3) return null;
+
+  if (options.anchor && allEvents.length < settings.freeDepthMinEvents) {
+    const { lat, lon, depthKm } = options.anchor;
+    const state = new SearchState(allEvents, settings.pWaveInaccuracyMs);
+    const anchored = newPrelim();
+    state.setPoint(lat, lon);
+    state.evaluate(lat, lon, depthKm, anchored);
+    if (anchored.correct > 0) return postProcess(allEvents, allEvents, anchored, { ...settings, fixedDepthKm: depthKm }, true);
+  }
 
   const fixedDepth = allEvents.length < settings.freeDepthMinEvents ? settings.fixedDepthKm : null;
   const root = meanLatLon(allEvents);

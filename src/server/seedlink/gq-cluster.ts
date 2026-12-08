@@ -53,6 +53,8 @@ export class GqStation {
   private detection: GqStationAnalysis | null = null;
   /** Hora de datos en que el canal de detección terminó su inicialización (0 mientras inicializa) */
   public activeSinceMs = 0;
+  /** Sitio físico: los sensores a pocos km entre sí comparten sitio y no son evidencia independiente */
+  public siteId = 0;
 
   constructor(
     public readonly id: number,
@@ -142,6 +144,19 @@ export class GqStation {
   }
 }
 
+// Distancia bajo la cual dos sensores se consideran el mismo sitio (igual que en el conteo de sitios del detector)
+const SAME_SITE_KM = 3.5;
+
+/** Asigna el sitio físico de cada estación: la primera de cada zona de 3.5 km da su identificador a las demás */
+export function assignSites(stations: GqStation[]): void {
+  const anchors: GqStation[] = [];
+  for (const station of stations) {
+    const anchor = anchors.find((a) => greatCircleKm(a.lat, a.lon, station.lat, station.lon) < SAME_SITE_KM);
+    station.siteId = anchor ? anchor.siteId : station.id;
+    if (!anchor) anchors.push(station);
+  }
+}
+
 /** Lista de estaciones vecinas por sectores angulares (9 rayos, 3 estaciones por rayo, solo una lejana por rayo) */
 export function buildNearbyLists(stations: GqStation[]): void {
   for (const station of stations) {
@@ -216,7 +231,8 @@ export class GqQuake {
   /** Magnitud interna (solo para las verificaciones de coherencia entre estaciones) */
   public gqMagnitude: number;
   public revision = 1;
-  public nextReportEventCount = 0;
+  /** Fracción (0 - 1) de los sitios que debían registrar el sismo y lo registraron */
+  public support = 1;
 
   constructor(public readonly cluster: GqCluster, hypocenter: HypocenterSolution, nowMs: number, gqMagnitude: number) {
     this.createdMs = nowMs;
@@ -485,9 +501,8 @@ export class GqClusterAnalysis {
   }
 
   private expandCluster(cluster: GqCluster): void {
-    const quake = cluster.quake;
-    if (quake && quake.hypocenter.correctEvents > 7) this.expandPWaves(cluster, quake);
-
+    // Los miembros de un sismo localizado los decide el asociador: encadenar vecinos solo le añadiría ruido
+    if (cluster.quake) return;
     let frontier = [...cluster.events.entries()];
     while (frontier.length > 0) {
       const added: Array<[GqStation, GqStationEvent]> = [];
@@ -501,18 +516,6 @@ export class GqClusterAnalysis {
       }
       for (const [station, event] of added) cluster.addEvent(station, event);
       frontier = added;
-    }
-  }
-
-  private expandPWaves(cluster: GqCluster, quake: GqQuake): void {
-    for (const station of this.getStations()) {
-      if (cluster.containsStation(station)) continue;
-      for (const event of station.events) {
-        if (event.clusterId === null && this.couldBeArrival(event, station, quake, true, true)) {
-          cluster.addEvent(station, event);
-          break;
-        }
-      }
     }
   }
 
@@ -564,8 +567,10 @@ export class GqClusterAnalysis {
       if (!quake || !this.clusters.includes(target)) continue;
       const toMerge = this.clusters.filter((c) => c !== target && this.canMerge(quake, c));
       for (const source of toMerge) {
-        for (const [station, event] of source.events) {
-          if (!target.addEvent(station, event)) event.clusterId = null;
+        // Los eventos quedan a nombre del sismo que los explica; el asociador decide cuáles son llegadas suyas
+        for (const event of source.events.values()) {
+          event.clusterId = target.id;
+          event.quakeId = null;
         }
         if (source.quake) this.onQuakeRemoved(source.quake, 'merged');
         this.clusters.splice(this.clusters.indexOf(source), 1);
@@ -581,6 +586,7 @@ export class GqClusterAnalysis {
       for (const [station, event] of [...cluster.events]) {
         if (!event.valid || event.isSWave) {
           event.clusterId = null;
+          event.quakeId = null;
           cluster.events.delete(station);
         } else if (!event.hasEnded()) {
           active++;
@@ -599,6 +605,34 @@ export class GqClusterAnalysis {
       } else {
         cluster.tick(nowMs);
       }
+    }
+  }
+
+  /** Crea el grupo de un sismo recién localizado: sus llegadas dejan los grupos provisionales en que estuvieran */
+  public createQuakeCluster(members: Array<[GqStation, GqStationEvent]>, nowMs: number): GqCluster {
+    const cluster = new GqCluster(nowMs);
+    this.setMembers(cluster, members);
+    cluster.calculateRoot(true);
+    this.clusters.push(cluster);
+    return cluster;
+  }
+
+  /** Fija los miembros de un grupo; las llegadas que salen quedan libres y las que entran dejan su grupo anterior */
+  public setMembers(cluster: GqCluster, members: Array<[GqStation, GqStationEvent]>): void {
+    const wanted = new Map(members);
+    for (const [station, event] of [...cluster.events]) {
+      if (wanted.get(station) === event) continue;
+      cluster.events.delete(station);
+      event.clusterId = null;
+      event.quakeId = null;
+    }
+    for (const [station, event] of wanted) {
+      if (cluster.events.get(station) === event) continue;
+      for (const other of this.clusters) {
+        if (other !== cluster && other.events.get(station) === event) other.events.delete(station);
+      }
+      cluster.events.set(station, event);
+      event.clusterId = cluster.id;
     }
   }
 

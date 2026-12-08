@@ -2,16 +2,17 @@
  * MOTOR SISMOLÓGICO DE DETECCIÓN, LOCALIZACIÓN Y MAGNITUD (ARQUITECTURA GLOBALQUAKE)
  *
  * 1. Eventos por estación (gq-analysis.ts): cada canal vertical se filtra (2 - 5 Hz) y un evento nace cuando el cociente
- *    corto/largo de la amplitud supera el umbral; la llegada P se busca hacia atrás hasta el último instante en calma.
- * 2. Grupos (gq-cluster.ts): los eventos de estaciones vecinas con llegadas P compatibles (d / 5 km/s + 2.5 s) forman un
- *    grupo, que crece por cadena y por coincidencia con el hipocentro.
+ *    corto/largo de la amplitud supera el umbral; la llegada P se lee con el criterio de Akaike (p-picker.ts).
+ * 2. Asociación (gq-associator.ts): se busca el hipocentro que mejor explica las llegadas de la red, descontando las
+ *    estaciones que debieron registrarlo y callaron. Las vecinas compatibles sin sismo aún son candidatas (gq-cluster.ts).
  * 3. Hipocentro (gq-hypocenter.ts): búsqueda en espiral de Vogel sobre latitud, longitud y profundidad; se cuentan las
  *    llegadas P "correctas" (dentro de 1.8 s del origen mediano). Un sismo se declara si al menos 4 llegadas son correctas
- *    (>= 50 % de las usadas), la cobertura angular y la incertidumbre son aceptables y no faltan llegadas evidentes.
+ *    (>= 50 % de las usadas), la cobertura angular y la incertidumbre son aceptables, no faltan llegadas evidentes y no es
+ *    el frente plano de un sismo lejano (gq-wavefront.ts).
  * 4. Magnitud (magnitude.ts): ML de Hutton & Boore a partir de la amplitud Wood-Anderson sintética, mediana de las
  *    estaciones a menos de 320 km (calibrada contra sismos reales de Baja California y México).
  * 5. Confirmación: un sismo preliminar solo se confirma con evidencia explícita: red multiestación coherente
- *    (>= 6 llegadas correctas con calidad C o mejor, o >= 5 con ajuste muy bueno), onda S observada (el pico de la
+ *    (>= 6 llegadas correctas con calidad C o mejor, o >= 5 con ajuste muy bueno, y pocas estaciones en silencio), onda S observada (el pico de la
  *    sacudida cae en la ventana de la S esperada y supera el ruido propio) en >= 2 sitios independientes, o
  *    corroboración del SSN/USGS. El paso del tiempo no confirma nada.
  * 6. Persistencia: guarda los sismos en MongoDB (colección sismosmex.earthquakes).
@@ -56,6 +57,8 @@ const EXCLUDED_STATION_CODES = new Set(['H06E', 'TECD', 'IG.H06E', 'SV.TECD', 'Q
 const MIN_SWAVE_SITES = 2;
 const MIN_NETWORK_CONFIRM_STATIONS = 6;
 const MIN_STRONG_FIT_STATIONS = 5;
+// Si demasiadas estaciones que debían registrar el sismo callan, la red no lo confirma por sí sola
+const MIN_NETWORK_SUPPORT = 0.6;
 // Ventana de seguimiento de amplitudes de una estación tras su llegada P (captura la onda S y las superficiales)
 const AMPLITUDE_WINDOW_MS = 90_000;
 const PEAK_BUFFER_MS = 150_000;
@@ -514,10 +517,12 @@ export class SeismicDetectorEngine {
    * Evidencia que confirma un sismo localizado, o null si todavía es preliminar:
    *  - onda S observada en >= 2 sitios independientes;
    *  - red coherente: >= 6 llegadas correctas con calidad C o mejor, o >= 5 con residuo RMS <= 0.8 s,
-   *    >= 80 % de llegadas correctas e incertidumbre <= 50 km.
+   *    >= 80 % de llegadas correctas e incertidumbre <= 50 km; en ambos casos con >= 60 % de los sitios que debían
+   *    registrar el sismo.
    */
   private confirmationBasis(quake: GqQuake, sWaveConfirmed: boolean): ConfirmationBasis | null {
     if (sWaveConfirmed) return 'S_WAVE';
+    if (quake.support < MIN_NETWORK_SUPPORT) return null;
     const h = quake.hypocenter;
     const correctness = h.correctEvents / Math.max(1, h.usedEvents);
     if (h.correctEvents >= MIN_NETWORK_CONFIRM_STATIONS && 'SABC'.includes(h.quality)) return 'NETWORK';
@@ -547,7 +552,26 @@ export class SeismicDetectorEngine {
     return `Sismo preliminar de red (Nivel ${event.clusterLevel}, ${stations} estaciones, calidad ${h.quality})`;
   }
 
+  /** Evento del historial que perdió su sismo (se disolvió ya confirmado) y que esta nueva solución vuelve a encontrar */
+  private orphanEventOf(quake: GqQuake): DetectedEarthquake | undefined {
+    const { originMs, lat, lon } = quake.hypocenter;
+    const linked = new Set(this.quakeEventIds.values());
+    return this.earthquakes.find(
+      (e) =>
+        !linked.has(e.id) &&
+        (e.confirmationBasis === 'NETWORK' || e.confirmationBasis === 'S_WAVE') &&
+        Math.abs((e.timeEpoch || 0) - originMs) < 10_000 &&
+        this.haversineDistanceKm(e.latitude, e.longitude, lat, lon) < 60
+    );
+  }
+
   private declareFromQuake(quake: GqQuake, nowMs: number): void {
+    const orphan = this.orphanEventOf(quake);
+    if (orphan) {
+      this.quakeEventIds.set(quake.id, orphan.id);
+      this.updateFromQuake(quake, false, nowMs);
+      return;
+    }
     const h = quake.hypocenter;
     const records = this.correctRecords(quake, nowMs);
     if (records.length === 0) return;

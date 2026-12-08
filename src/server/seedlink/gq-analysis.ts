@@ -4,13 +4,16 @@
  * Cada flujo vertical se filtra con un Butterworth pasa-banda (2 - 5 Hz, orden 3) y se promedia el valor
  * absoluto en cuatro escalas de tiempo (corta 0.5 s, media 6 s, tercera 30 s y larga adaptativa 200 s,
  * que se congela mientras el cociente corto/largo supera 4). Un evento nace cuando el cociente corto/largo
- * se mantiene sobre el umbral (ver `shouldStart`) y termina cuando la señal decae. El tiempo de llegada P no es
- * el cruce del umbral: se busca hacia atrás en el búfer previo hasta el último instante en que el cociente
- * estaba todavía en el nivel de fondo (`findPWave`). Los eventos son la entrada del agrupamiento
- * (`gq-cluster.ts`) y de la búsqueda de hipocentro (`gq-hypocenter.ts`).
+ * se mantiene sobre el umbral y termina cuando la señal decae. Si dentro de un evento abierto la señal crece de golpe
+ * (un sismo que llega mientras duraba un evento de ruido o la coda de otro sismo) se abre un evento nuevo.
+ *
+ * El tiempo de llegada P no es el cruce del umbral: se lee con el criterio de información de Akaike (`p-picker.ts`) sobre
+ * una banda más ancha (1 - 10 Hz), en los segundos que rodean al cruce. Los eventos son la entrada de la asociación
+ * (`gq-associator.ts`), del agrupamiento (`gq-cluster.ts`) y de la búsqueda de hipocentro (`gq-hypocenter.ts`).
  */
 
 import { SosFilter, designButterworthBandpass } from './iir.js';
+import { aicOnsetIndex } from './p-picker.js';
 
 export type GqAnalysisStatus = 'INIT' | 'IDLE' | 'EVENT';
 
@@ -32,8 +35,15 @@ export interface GqAnalysisParams {
   eventExtensionSec: number;
   eventTooLongSec: number;
   eventStoreSec: number;
-  /** Frecuencia máxima (Hz) con la que se almacenan las características para buscar la llegada P */
-  logRateHz: number;
+  /** Banda (Hz) y orden del filtro sobre el que se lee la llegada P */
+  pickMinFreqHz: number;
+  pickMaxFreqHz: number;
+  pickFilterOrder: number;
+  /** Ventana (s) alrededor del cruce del umbral en la que se busca la llegada P */
+  pickPreSec: number;
+  pickPostSec: number;
+  /** Un salto de la señal de este factor sobre el máximo de los últimos segundos abre un evento nuevo dentro de otro */
+  retriggerFactor: number;
 }
 
 export const GQ_DEFAULT_PARAMS: GqAnalysisParams = {
@@ -50,41 +60,45 @@ export const GQ_DEFAULT_PARAMS: GqAnalysisParams = {
   eventExtensionSec: 90,
   eventTooLongSec: 5 * 60,
   eventStoreSec: 20 * 60,
-  logRateHz: 20,
+  pickMinFreqHz: 1.0,
+  pickMaxFreqHz: 10.0,
+  pickFilterOrder: 2,
+  pickPreSec: 6,
+  pickPostSec: 1,
+  retriggerFactor: 8,
 };
 
-// Umbrales de cociente máximo con los que se recalcula la llegada P (más fuerte = más preciso)
-const RECALCULATE_P_WAVE_THRESHOLDS = [16.0, 32.0, 64.0, 128.0, 512.0, 2048.0];
-const SPECIAL_PERCENTILE = [0.08, 0.12, 0.18, 0.24, 0.32, 0.40, 0.48];
-const SLOW_THRESHOLD_MULTIPLIERS = [1.12, 1.5, 1.9, 2.2, 2.4, 2.5, 2.6];
-// Dos eventos de una misma estación con llegada P a menos de 3 s son el mismo: se descarta el posterior
+// Dos eventos de una misma estación con llegada P a menos de 3 s son el mismo: se conserva el primero, salvo que el
+// segundo sea claramente más fuerte (el primero era entonces un evento de ruido)
 const MIN_EVENT_DIFF_MS = 3000;
+const REPLACE_RATIO_FACTOR = 2;
+// Parte inicial de un evento con la que se mide la fuerza de su llegada (el cociente máximo puede ser de otra fase posterior)
+const ONSET_MS = 4000;
+// Referencia del redisparo: máximo del promedio corto entre 1 y 11 s antes
+const LEVEL_BIN_MS = 500;
+const LEVEL_BINS = 22;
+const LEVEL_SKIP_BINS = 2;
+const RETRIGGER_MIN_AGE_MS = 3000;
 // Piso del promedio largo (cuentas): evita cocientes infinitos en canales planos
 const MIN_LONG_AVERAGE = 0.05;
 
 let nextEventId = 1;
 
-/** Búfer circular con las características por muestra que necesita la búsqueda de la llegada P */
-class FeatureRing {
+/** Búfer circular con las últimas muestras de la banda de lectura de la llegada P */
+class WaveRing {
   private readonly times: Float64Array;
-  private readonly ratio: Float32Array;
-  private readonly mediumRatio: Float32Array;
-  private readonly specialRatio: Float32Array;
+  private readonly values: Float32Array;
   private head = 0;
   public size = 0;
 
   constructor(private readonly capacity: number) {
     this.times = new Float64Array(capacity);
-    this.ratio = new Float32Array(capacity);
-    this.mediumRatio = new Float32Array(capacity);
-    this.specialRatio = new Float32Array(capacity);
+    this.values = new Float32Array(capacity);
   }
 
-  public push(timeMs: number, ratio: number, mediumRatio: number, specialRatio: number): void {
+  public push(timeMs: number, value: number): void {
     this.times[this.head] = timeMs;
-    this.ratio[this.head] = ratio;
-    this.mediumRatio[this.head] = mediumRatio;
-    this.specialRatio[this.head] = specialRatio;
+    this.values[this.head] = value;
     this.head = (this.head + 1) % this.capacity;
     if (this.size < this.capacity) this.size++;
   }
@@ -94,62 +108,18 @@ class FeatureRing {
     this.size = 0;
   }
 
-  private slot(chronoIndex: number): number {
-    return (this.head - this.size + chronoIndex + this.capacity * 2) % this.capacity;
-  }
-
-  public timeAt(chronoIndex: number): number {
-    return this.times[this.slot(chronoIndex)];
-  }
-
-  public ratioAt(chronoIndex: number): number {
-    return this.ratio[this.slot(chronoIndex)];
-  }
-
-  public mediumRatioAt(chronoIndex: number): number {
-    return this.mediumRatio[this.slot(chronoIndex)];
-  }
-
-  public specialRatioAt(chronoIndex: number): number {
-    return this.specialRatio[this.slot(chronoIndex)];
-  }
-
-  public oldestTime(): number {
-    return this.size > 0 ? this.timeAt(0) : 0;
-  }
-
-  /** Índice cronológico de la última muestra con tiempo <= timeMs (-1 si todas son posteriores) */
-  public lastIndexAtOrBefore(timeMs: number): number {
-    let lo = 0;
-    let hi = this.size - 1;
-    let found = -1;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.timeAt(mid) <= timeMs) {
-        found = mid;
-        lo = mid + 1;
-      } else {
-        hi = mid - 1;
-      }
+  /** Muestras (en orden cronológico) con tiempo en [fromMs, toMs] */
+  public window(fromMs: number, toMs: number): { times: number[]; values: number[] } {
+    const times: number[] = [];
+    const values: number[] = [];
+    for (let i = 0; i < this.size; i++) {
+      const slot = (this.head - this.size + i + this.capacity * 2) % this.capacity;
+      const t = this.times[slot];
+      if (t < fromMs || t > toMs) continue;
+      times.push(t);
+      values.push(this.values[slot]);
     }
-    return found;
-  }
-
-  /** Índice cronológico de la primera muestra con tiempo >= timeMs (size si todas son anteriores) */
-  public firstIndexAtOrAfter(timeMs: number): number {
-    let lo = 0;
-    let hi = this.size - 1;
-    let found = this.size;
-    while (lo <= hi) {
-      const mid = (lo + hi) >> 1;
-      if (this.timeAt(mid) >= timeMs) {
-        found = mid;
-        hi = mid - 1;
-      } else {
-        lo = mid + 1;
-      }
-    }
-    return found;
+    return { times, values };
   }
 }
 
@@ -161,6 +131,8 @@ export class GqStationEvent {
   /** Llegada P estimada (ms); 0 mientras no hay suficientes datos previos y -1 si no se encontró */
   public pWaveMs = 0;
   public maxRatio = 0;
+  /** Cociente máximo en los primeros segundos: fuerza de la propia llegada, sin las fases posteriores */
+  public onsetRatio = 0;
   /** Valor absoluto máximo del registro filtrado (cuentas) */
   public maxFilteredCounts = 0;
   public valid = true;
@@ -168,16 +140,19 @@ export class GqStationEvent {
   public updatesCount = 1;
   /** Identificador del grupo (cluster) al que pertenece, o null */
   public clusterId: number | null = null;
-  private nextPWaveCalc = -1;
-  private readonly firstLogMs: number;
+  /** Sismo localizado que explica esta llegada, o null si está libre */
+  public quakeId: number | null = null;
+  private pickStage: 'PENDING' | 'FIRST' | 'FINAL' = 'PENDING';
 
   constructor(
     public readonly analysis: GqStationAnalysis,
     startMs: number,
-    firstLogMs: number
+    /** La llegada no puede leerse antes de este instante (hueco de datos o evento anterior de la misma estación) */
+    private readonly earliestPickMs: number,
+    /** Sin datos previos suficientes la llegada P no es fiable y no se fija */
+    private readonly pickable: boolean
   ) {
     this.startMs = startMs;
-    this.firstLogMs = firstLogMs;
   }
 
   public hasEnded(): boolean {
@@ -196,72 +171,30 @@ export class GqStationEvent {
   public setPWave(pWaveMs: number): void {
     if (this.pWaveMs !== pWaveMs) this.updatesCount++;
     this.pWaveMs = pWaveMs;
+    if (!this.valid || pWaveMs <= 0) return;
     for (const other of this.analysis.events) {
-      if (other === this) continue;
-      if (Math.abs(this.pWaveMs - other.pWaveMs) < MIN_EVENT_DIFF_MS) {
-        const bad = this.startMs > other.startMs ? this : other;
-        bad.valid = false;
-      }
+      // Solo compiten los eventos vigentes con llegada fijada: uno ya descartado no puede invalidar a un sismo real
+      if (other === this || !other.valid || other.pWaveMs <= 0) continue;
+      if (Math.abs(this.pWaveMs - other.pWaveMs) >= MIN_EVENT_DIFF_MS) continue;
+      const [earlier, later] = this.startMs > other.startMs ? [other, this] : [this, other];
+      if (later.onsetRatio > earlier.onsetRatio * REPLACE_RATIO_FACTOR) earlier.valid = false;
+      else later.valid = false;
     }
   }
 
-  /** Registra una muestra del evento: actualiza el cociente máximo y recalcula la llegada P cuando la señal se refuerza */
-  public log(ratio: number, absFiltered: number): void {
+  /** Registra una muestra del evento: actualiza los máximos y lee la llegada P al abrirse y cuando hay 1 s más de señal */
+  public log(ratio: number, absFiltered: number, timeMs: number): void {
     if (ratio > this.maxRatio) this.maxRatio = ratio;
     if (absFiltered > this.maxFilteredCounts) this.maxFilteredCounts = absFiltered;
+    const ageMs = timeMs - this.startMs;
+    if (ageMs <= ONSET_MS && ratio > this.onsetRatio) this.onsetRatio = ratio;
 
-    const eligible = this.startMs - this.firstLogMs >= this.analysis.params.minPreEventSec * 1000;
-    if (!eligible || this.nextPWaveCalc > RECALCULATE_P_WAVE_THRESHOLDS.length - 1) return;
-    const threshold = this.nextPWaveCalc < 0 ? -1 : RECALCULATE_P_WAVE_THRESHOLDS[this.nextPWaveCalc];
-    if (this.maxRatio >= threshold) {
-      this.nextPWaveCalc++;
-      this.findPWave(this.analysis.ring);
-    }
-  }
-
-  /**
-   * Llegada P: se retrocede desde el cruce del umbral hasta el último instante en que el cociente corto/largo
-   * y el promedio especial seguían en el nivel de fondo (percentil bajo del cociente medio de la ventana previa).
-   * Cuanto más fuerte el evento, más corta la ventana previa y más estricto el criterio.
-   */
-  private findPWave(ring: FeatureRing): void {
-    const level = this.nextPWaveCalc;
-    if (ring.size < 2 || level < 0 || level >= SPECIAL_PERCENTILE.length) return;
-
-    const lookBackMs = level === 0 ? this.analysis.params.eventExtensionSec * 1000 : (60.0 / level) * 1000;
-    const startIdx = ring.lastIndexAtOrBefore(this.startMs);
-    if (startIdx < 0) return;
-    const firstIdx = ring.firstIndexAtOrAfter(this.startMs - lookBackMs);
-    if (firstIdx > startIdx) return;
-
-    const slows: number[] = [];
-    let maxSpecial = -Number.MAX_VALUE;
-    let minSpecial = Number.MAX_VALUE;
-    for (let i = firstIdx; i <= startIdx; i++) {
-      slows.push(ring.mediumRatioAt(i));
-      const special = ring.specialRatioAt(i);
-      if (special > 0) {
-        if (special > maxSpecial) maxSpecial = special;
-        if (special < minSpecial) minSpecial = special;
-      }
-    }
-    if (slows.length === 0 || minSpecial === Number.MAX_VALUE) return;
-
-    maxSpecial = Math.max(minSpecial * 5.0, maxSpecial);
-    slows.sort((a, b) => a - b);
-    const slow15Pct = slows[Math.floor((slows.length - 1) * 0.175)];
-    const mul = SPECIAL_PERCENTILE[level] * 1.1;
-    const specialThreshold = maxSpecial * mul + (1 - mul) * minSpecial;
-    const slowLimit = slow15Pct * (SLOW_THRESHOLD_MULTIPLIERS[level] * 1.25);
-
-    let pWave = -1;
-    for (let i = startIdx; i >= firstIdx; i--) {
-      if (ring.ratioAt(i) <= slowLimit && ring.specialRatioAt(i) <= specialThreshold) {
-        pWave = ring.timeAt(i);
-        break;
-      }
-    }
-    this.setPWave(pWave);
+    if (!this.pickable || this.pickStage === 'FINAL') return;
+    const postMs = this.analysis.params.pickPostSec * 1000;
+    if (this.pickStage === 'FIRST' && ageMs < postMs) return;
+    this.pickStage = ageMs >= postMs ? 'FINAL' : 'FIRST';
+    const pWaveMs = this.analysis.readOnset(this.startMs, this.earliestPickMs);
+    if (this.pWaveMs <= 0 || Math.abs(pWaveMs - this.pWaveMs) > 1) this.setPWave(pWaveMs);
   }
 }
 
@@ -270,9 +203,10 @@ export class GqStationAnalysis {
   public readonly events: GqStationEvent[] = [];
   public status: GqAnalysisStatus = 'INIT';
   public sampleRate = 0;
-  public ring!: FeatureRing;
 
   private filter: SosFilter | null = null;
+  private pickFilter: SosFilter | null = null;
+  private wave!: WaveRing;
   private initProgress = 0;
   private initialOffsetSum = 0;
   private initialOffsetCnt = 0;
@@ -282,13 +216,16 @@ export class GqStationAnalysis {
   private longAverage = 0;
   private mediumAverage = 0;
   private shortAverage = 0;
-  private specialAverage = 0;
   private thirdAverage = 0;
   private eventTimer = 0;
   private latestLogMs = 0;
   private lastEndMs = 0;
-  private logDecimation = 1;
-  private logCounter = 0;
+  /** Instante en que terminó la inicialización y desde el que los datos son continuos (sin huecos) */
+  private idleSinceMs = 0;
+  private continuousSinceMs = 0;
+  // Máximos del promedio corto por tramos de medio segundo: referencia para reconocer una llegada dentro de otro evento
+  private readonly levels = new Float64Array(LEVEL_BINS);
+  private levelBin = -1;
   // Tras un hueco corto el filtro se reinicia y se esperan unas muestras antes de volver a disparar
   private settleUntilMs = 0;
   private lastRatio = 0;
@@ -311,9 +248,20 @@ export class GqStationAnalysis {
     this.filter = new SosFilter(
       designButterworthBandpass(this.params.filterOrder, sampleRate, this.params.minFreqHz, this.params.maxFreqHz)
     );
-    this.logDecimation = Math.max(1, Math.round(sampleRate / this.params.logRateHz));
-    const capacity = Math.ceil(((this.params.eventExtensionSec + 40) * sampleRate) / this.logDecimation);
-    this.ring = new FeatureRing(capacity);
+    this.pickFilter = new SosFilter(
+      designButterworthBandpass(this.params.pickFilterOrder, sampleRate, this.params.pickMinFreqHz, Math.min(this.params.pickMaxFreqHz, sampleRate * 0.45))
+    );
+    this.wave = new WaveRing(Math.ceil((this.params.pickPreSec + this.params.pickPostSec + 2) * sampleRate));
+  }
+
+  /** Llegada P (ms) de un evento que cruzó el umbral en `startMs`, leída por AIC; sin ventana suficiente, el propio cruce */
+  public readOnset(startMs: number, earliestMs: number): number {
+    const fromMs = Math.max(startMs - this.params.pickPreSec * 1000, earliestMs);
+    const { times, values } = this.wave.window(fromMs, startMs + this.params.pickPostSec * 1000);
+    const margin = Math.max(3, Math.round(this.sampleRate * 0.15));
+    if (startMs - fromMs < 1000 || values.length < margin * 4) return startMs;
+    const index = aicOnsetIndex(values, margin);
+    return index < 0 ? startMs : Math.min(times[index], startMs);
   }
 
   /** Reinicio completo: vuelve a inicializar los promedios y termina mal los eventos en curso */
@@ -327,21 +275,56 @@ export class GqStationAnalysis {
     this.latestLogMs = 0;
     this.lastRatio = 0;
     this.settleUntilMs = 0;
+    this.idleSinceMs = 0;
     this.filter?.reset();
-    this.ring?.clear();
+    this.pickFilter?.reset();
+    this.wave?.clear();
+    this.clearLevels();
     for (const event of this.events) {
       if (!event.hasEnded()) event.endBadly();
     }
   }
 
+  private clearLevels(): void {
+    this.levels.fill(0);
+    this.levelBin = -1;
+  }
+
   /** Reinicio corto tras un hueco breve: se conservan los promedios de fondo y el búfer previo */
   private softReset(timeMs: number): void {
     this.filter?.reset();
+    this.pickFilter?.reset();
+    this.wave?.clear();
+    this.clearLevels();
     for (const event of this.events) {
       if (!event.hasEnded()) event.endBadly();
     }
     if (this.status === 'EVENT') this.status = 'IDLE';
     this.settleUntilMs = timeMs + 4000;
+    this.continuousSinceMs = this.settleUntilMs;
+  }
+
+  /** Anota el promedio corto en el tramo actual y devuelve el máximo entre 1 y 11 s antes (0 sin historia suficiente) */
+  private trackLevel(timeMs: number): number {
+    const bin = Math.floor(timeMs / LEVEL_BIN_MS);
+    if (bin !== this.levelBin) {
+      const steps = this.levelBin < 0 ? LEVEL_BINS : Math.min(LEVEL_BINS, bin - this.levelBin);
+      for (let i = 0; i < steps; i++) this.levels[(bin - i + LEVEL_BINS) % LEVEL_BINS] = 0;
+      this.levelBin = bin;
+    }
+    const slot = bin % LEVEL_BINS;
+    if (this.shortAverage > this.levels[slot]) this.levels[slot] = this.shortAverage;
+    let reference = 0;
+    for (let back = LEVEL_SKIP_BINS; back < LEVEL_BINS; back++) {
+      reference = Math.max(reference, this.levels[(bin - back + LEVEL_BINS) % LEVEL_BINS]);
+    }
+    return reference;
+  }
+
+  private openEvent(timeMs: number, earliestPickMs: number): void {
+    this.status = 'EVENT';
+    const pickable = timeMs - this.idleSinceMs >= this.params.minPreEventSec * 1000;
+    this.events.unshift(new GqStationEvent(this, timeMs, Math.max(earliestPickMs, this.continuousSinceMs), pickable));
   }
 
   /**
@@ -383,6 +366,7 @@ export class GqStationAnalysis {
     }
 
     const filtered = this.filter.process(v - this.initialOffset);
+    const wide = this.pickFilter!.process(v - this.initialOffset);
     // Transitorio posterior a un hueco: el filtro se asienta sin contaminar los promedios ni abrir eventos
     if (timeMs < this.settleUntilMs) {
       this.lastRatio = 1;
@@ -392,8 +376,7 @@ export class GqStationAnalysis {
     this.shortAverage -= (this.shortAverage - abs) / (sr * 0.5);
     this.mediumAverage -= (this.mediumAverage - abs) / (sr * 6.0);
     this.thirdAverage -= (this.thirdAverage - abs) / (sr * 30.0);
-    if (abs > this.specialAverage) this.specialAverage = abs;
-    else this.specialAverage -= (this.specialAverage - abs) / (sr * 40.0);
+    this.wave.push(timeMs, wide);
 
     if (this.shortAverage / Math.max(this.longAverage, MIN_LONG_AVERAGE) < 4.0) {
       this.longAverage -= (this.longAverage - abs) / (sr * 200.0);
@@ -402,15 +385,22 @@ export class GqStationAnalysis {
     const ratio = this.shortAverage / longAvg;
     this.lastRatio = ratio;
     const threshold = this.params.eventThreshold;
+    const recentLevel = this.trackLevel(timeMs);
 
-    if (this.status === 'IDLE' && this.ring.size > 0) {
+    if (this.status === 'IDLE') {
       const cond1 = ratio >= threshold * 1.3 && timeMs - this.eventTimer > 200;
       const cond2 = ratio >= threshold * 2.05 && timeMs - this.eventTimer > 100;
       const condMain = this.shortAverage / Math.max(this.thirdAverage, MIN_LONG_AVERAGE) > 3.0;
-      if (condMain && (cond1 || cond2)) {
-        this.status = 'EVENT';
-        const firstLog = Math.max(this.ring.oldestTime(), timeMs - this.params.eventExtensionSec * 1000);
-        this.events.unshift(new GqStationEvent(this, timeMs, firstLog));
+      if (condMain && (cond1 || cond2)) this.openEvent(timeMs, 0);
+    } else if (this.status === 'EVENT') {
+      // Una llegada mucho mayor que todo lo reciente no pertenece al evento abierto: es otra y merece su propia lectura
+      const current = this.events[0];
+      if (
+        current && recentLevel > 0 && timeMs - current.startMs >= RETRIGGER_MIN_AGE_MS &&
+        ratio >= threshold * 1.3 && this.shortAverage >= recentLevel * this.params.retriggerFactor
+      ) {
+        current.end(timeMs);
+        this.openEvent(timeMs, Math.max(current.startMs, current.pWaveMs) + 1000);
       }
     }
     if (ratio < threshold) this.eventTimer = timeMs;
@@ -435,14 +425,9 @@ export class GqStationAnalysis {
       }
     }
 
-    // El búfer se alimenta antes que los eventos para que la búsqueda de la llegada P incluya la muestra actual
-    if (++this.logCounter >= this.logDecimation) {
-      this.logCounter = 0;
-      this.ring.push(timeMs, this.shortAverage / longAvg, this.mediumAverage / longAvg, this.specialAverage / longAvg);
-    }
     for (const event of this.events) {
       if (event.valid && (!event.hasEnded() || timeMs - event.endMs < this.params.eventExtensionSec * 1000)) {
-        event.log(ratio, abs);
+        event.log(ratio, abs, timeMs);
       }
     }
   }
@@ -470,11 +455,12 @@ export class GqStationAnalysis {
       this.longAverage = Math.max(this.longAverage, MIN_LONG_AVERAGE);
       this.shortAverage = this.longAverage;
       this.mediumAverage = this.longAverage;
-      this.specialAverage = this.longAverage * 2.5;
       this.thirdAverage = this.longAverage;
       this.longAverage *= 0.75;
       this.status = 'IDLE';
       this.eventTimer = this.latestLogMs;
+      this.idleSinceMs = this.latestLogMs;
+      this.continuousSinceMs = this.latestLogMs;
     }
     this.initProgress++;
   }

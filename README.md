@@ -7,18 +7,25 @@ El detector ([src/server/seedlink/detector.ts](src/server/seedlink/detector.ts))
 
 1. **Evento por estación** (`gq-analysis.ts`): la componente vertical se filtra (Butterworth orden 3, 2 - 5 Hz) y se
    compara el promedio corto con el de fondo. Un evento nace cuando el cociente supera el umbral (4.75, con las
-   condiciones de GlobalQuake) y la llegada P se busca hacia atrás hasta el último instante en calma. No hay pisos de
-   PGA ni un número mínimo de estaciones en esta etapa, por lo que un sismo pequeño junto a una sola estación sí
-   abre su evento.
-2. **Grupos** (`gq-cluster.ts`): los eventos de estaciones vecinas con llegadas P compatibles (`d / 5 km/s + 2.5 s`)
-   forman un grupo que crece por cadena y por coincidencia con el hipocentro. Las llegadas S de un sismo ya localizado
-   no abren grupos nuevos.
-3. **Hipocentro** (`gq-hypocenter.ts`): búsqueda en espiral de Vogel sobre latitud, longitud y profundidad con el modelo
+   condiciones de GlobalQuake). No hay pisos de PGA ni un número mínimo de estaciones en esta etapa, por lo que un sismo
+   pequeño junto a una sola estación sí abre su evento. Una llegada mucho más fuerte dentro de un evento abierto por
+   ruido abre uno nuevo: el ruido no tapa al sismo.
+2. **Llegada P** (`p-picker.ts`): el instante exacto del arribo se lee con el criterio de información de Akaike (Maeda,
+   1985) en la banda de 1 - 10 Hz, que no llega tarde en los arribos emergentes como el cruce de un umbral.
+3. **Asociación** (`gq-associator.ts`): entre todas las llegadas recientes de la red se busca el hipocentro con más
+   evidencia: las llegadas que explica **menos** las estaciones cercanas, con datos, que debieron registrarlo y callaron
+   (Rydelek y Pujol, 2004; Horiuchi et al., 2005). Una lectura de ruido queda fuera en vez de contaminar el grupo, y
+   varios sensores en un mismo sitio cuentan como uno. Las estaciones vecinas con llegadas compatibles que aún no
+   alcanzan para un sismo se muestran como *candidato* (`gq-cluster.ts`).
+4. **Hipocentro** (`gq-hypocenter.ts`): búsqueda en espiral de Vogel sobre latitud, longitud y profundidad con el modelo
    regional de tiempos de viaje (`travel-time.ts`). Un sismo se declara cuando al menos **4 llegadas son correctas**
    (>= 50 % de las usadas), la cobertura angular y la incertidumbre son aceptables y no faltan llegadas evidentes.
-   Con menos de 6 llegadas la profundidad se fija en 10 km. La calidad (S, A, B, C, D) sigue los criterios de
-   GlobalQuake.
-4. **Magnitud** (`magnitude.ts`): ML de Hutton & Boore (1987) con la amplitud Wood-Anderson sintética de cada estación
+   Con menos de 6 llegadas los tiempos no bastan para acotarlo y se conserva el hipocentro del asociador. La calidad
+   (S, A, B, C, D) sigue los criterios de GlobalQuake. Durante el primer minuto el sismo se contrasta con toda la red:
+   puede reubicarse o retirarse.
+5. **Sismos lejanos** (`gq-wavefront.ts`): la onda P de un gran sismo a miles de km cruza la red como un frente plano a
+   más de ~12 km/s. Si ese frente ajusta mejor que el hipocentro regional, no se declara un sismo local.
+6. **Magnitud** (`magnitude.ts`): ML de Hutton & Boore (1987) con la amplitud Wood-Anderson sintética de cada estación
    a menos de 320 km (mediana). Contra cinco sismos reales M3.3 - M5.1 (red BC, CICESE, y MX/G/II) la mediana por sismo
    queda entre -0.5 y +0.1 unidades del catálogo; el valor crece conforme llegan las ondas S, por lo que la primera
    magnitud publicada suele ser menor que la final.
@@ -30,7 +37,7 @@ confirma nada:
 
 | Base | Condición |
 | --- | --- |
-| `NETWORK` | >= 6 llegadas correctas con calidad S - C, o >= 5 con >= 80 % correctas, RMS <= 0.8 s e incertidumbre <= 50 km |
+| `NETWORK` | >= 6 llegadas correctas con calidad S - C, o >= 5 con >= 80 % correctas, RMS <= 0.8 s e incertidumbre <= 50 km; en ambos casos lo registró >= 60 % de los sitios que debían hacerlo |
 | `S_WAVE` | en >= 2 sitios independientes el pico de la sacudida cae en la ventana de la onda S esperada y supera 4 veces el ruido previo de la propia estación (con >= 4 sitios en el sismo) |
 | `SSN` | el sismo coincide con uno del Servicio Sismológico Nacional (origen y llegadas P compatibles) |
 
@@ -61,7 +68,25 @@ el sistema para alertas.
 
 - Con menos de 4 estaciones coherentes el sismo no se localiza por sí solo: depende de la corroboración del SSN
   (disponible unos minutos después) o de que más estaciones lo registren.
-- La profundidad queda fija (10 km) con menos de 6 llegadas y la magnitud solo usa la componente vertical, que suele
+- Con menos de 6 llegadas la profundidad es solo orientativa y la magnitud solo usa la componente vertical, que suele
   quedar por debajo del ML publicado.
 - Las estaciones muy ruidosas (p. ej. Raspberry Shake urbanas) pueden abrir eventos aislados; un sismo falso necesita
   llegadas P compatibles en varias estaciones vecinas.
+- Un sismo con todas las estaciones de un mismo lado (costa afuera) puede quedar ubicado a más de 100 km.
+- Un telesismo que solo dispara unas pocas estaciones muy juntas aún puede confundirse con un sismo local: hacen falta
+  5 llegadas repartidas en más de 130 km para reconocer el frente plano.
+
+## Validación con sismos reales
+
+Registros reales de EarthScope (Baja California y Centroamérica, M2.9 - M6.5, 2023 - 2025) reproducidos por el motor
+completo y comparados con el catálogo del USGS. Los 37 sismos de validación **no se usaron para ajustar** el algoritmo:
+
+| | Antes (37 sismos) | Ahora (37 sismos) |
+| --- | --- | --- |
+| Detectados / confirmados | 36 / 35 | 36 / 36 |
+| Primera detección tras el origen (mediana / p90) | 33 s / 46 s | 28 s / 37 s |
+| Confirmación (mediana / p90) | 39 s / 56 s | 30 s / 40 s |
+| Error de la primera ubicación (mediana / p90) | 33 km / 96 km | 21 km / 43 km |
+| Error de la ubicación final (mediana / p90) | 10.5 km / 32 km | 8.9 km / 24 km |
+
+La magnitud final queda unas 0.3 - 0.4 unidades por debajo del catálogo (que suele publicar mb).
