@@ -12,6 +12,7 @@ import { SeedLinkMultiPool, PacketEventPayload } from './multi-pool';
 import { SeedLinkServerStatus, SEEDLINK_SERVERS } from './server-list';
 import { SeismicDspEngine, ProcessedPacketResult, isRaspberryShake, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp';
 import { MiniSeedRecord } from './miniseed';
+import { TsunamiService } from '../tsunami/tsunami-service';
 import { SeismicDetectorEngine, generateDisplayId } from './detector';
 import { NoiseCalibrator } from './noise-calibrator';
 import { StationReceptionQc } from './station-qc';
@@ -96,8 +97,8 @@ export class SeedLinkService {
   public readonly serverBootId: string = `boot_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   public readonly serverStartTime: string = new Date().toISOString();
 
-  // Estado activo de Alerta de Tsunami (difundido a todos los monitores)
-  private activeTsunamiAlert: any | null = null;
+  // Alertas oficiales de tsunami (CAT-SEMAR y PTWC), difundidas a todos los monitores
+  public readonly tsunami = new TsunamiService((state) => this.broadcastWebSocket({ type: 'tsunami_state', state }));
 
   // Estaciones activas en el visor SWARM
   private activeSwarmStations: Set<string> = new Set();
@@ -145,7 +146,7 @@ export class SeedLinkService {
       });
     });
     this.detector.setOnCandidateChanged((candidate) => {
-      this.broadcastWebSocket({ type: 'seismic_candidate', candidate });
+      this.broadcastWebSocket({ type: 'seismic_candidate', candidate, serverTime: Date.now() });
     });
 
     this.loadStationsCatalog();
@@ -784,6 +785,7 @@ export class SeedLinkService {
 
   public attachWebSocketServer(wss: WebSocketServer): void {
     this.wss = wss;
+    this.tsunami.start();
 
     wss.on('connection', (ws: WebSocket) => {
       // Enviar estado de servidores, estaciones, catálogo histórico y versión de arranque del servidor
@@ -795,7 +797,8 @@ export class SeedLinkService {
         stations: Array.from(this.liveStates.values()),
         events: this.detector.getEarthquakeHistory(),
         seismicCandidate: this.detector.getSeismicCandidate(),
-        tsunamiAlert: this.activeTsunamiAlert,
+        serverTime: Date.now(),
+        tsunami: this.tsunami.getState(),
       }));
 
       ws.on('message', (message: string) => {
@@ -848,52 +851,6 @@ export class SeedLinkService {
       reason,
       serverBootId: this.serverBootId,
       serverStartTime: this.serverStartTime,
-      timestamp: Date.now(),
-    });
-  }
-
-  public getActiveTsunamiAlert(): any | null {
-    return this.activeTsunamiAlert;
-  }
-
-  public emitTsunamiAlert(alert: any): any {
-    const payload = {
-      id: alert.id || `tsunami_${Date.now()}`,
-      active: true,
-      issuedAt: alert.issuedAt || new Date().toISOString(),
-      type: alert.type || 'ALERTA DE TSUNAMI',
-      bulletinNumber: alert.bulletinNumber || 1,
-      epicenter: alert.epicenter || {
-        lat: 14.85,
-        lon: -93.80,
-        location: 'Costa de Chiapas',
-        magnitude: 7.8,
-        depthKm: 20,
-      },
-      zones: alert.zones || {},
-      zoneDetails: alert.zoneDetails || {},
-      maxWaveHeight: alert.maxWaveHeight || '1.5 - 3.5 m',
-      instructions: alert.instructions || 'Alejarse inmediatamente de playas y zonas costeras bajas. Evacuar a zonas altas o pisos superiores.',
-      source: alert.source || 'Centro de Alerta de Tsunamis (CAT) / Panel de Administración',
-    };
-
-    this.activeTsunamiAlert = payload;
-    console.log(`[SeedLinkService] 🌊 ALERTA DE TSUNAMI ACTIVADA: ${payload.type} (Mag: ${payload.epicenter?.magnitude || 'N/A'}, Zonas en alerta: ${Object.keys(payload.zones).length})`);
-
-    this.broadcastWebSocket({
-      type: 'tsunami_alert',
-      alert: this.activeTsunamiAlert,
-      timestamp: Date.now(),
-    });
-
-    return this.activeTsunamiAlert;
-  }
-
-  public stopTsunamiAlert(): void {
-    console.log('[SeedLinkService] 🌊 ALERTA DE TSUNAMI CANCELADA/DETENIDA.');
-    this.activeTsunamiAlert = null;
-    this.broadcastWebSocket({
-      type: 'tsunami_stop',
       timestamp: Date.now(),
     });
   }

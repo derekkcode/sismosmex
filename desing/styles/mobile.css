@@ -339,10 +339,6 @@
     border-radius: 2px;
   }
 
-  .mobile-metric-bar.bar-green { background: #22c55e; }
-  .mobile-metric-bar.bar-cyan { background: #38bdf8; }
-  .mobile-metric-bar.bar-amber { background: #f59e0b; }
-
   /* Lista de Historial Sísmico en Móvil */
   .mobile-history-scroll {
     flex: 1 1 auto;
@@ -454,10 +450,6 @@
     gap: 3px;
     color: #cbd5e1;
   }
-
-  .mob-bar-yellow { width: 3px; height: 9px; background: #eab308; border-radius: 1px; }
-  .mob-bar-cyan { width: 3px; height: 9px; background: #38bdf8; border-radius: 1px; }
-  .mob-bar-red { width: 3px; height: 9px; background: #ef4444; border-radius: 1px; }
 
   /* 7. Barra de Navegación Inferior Móvil (Dock) */
   .mobile-bottom-nav {

@@ -16,7 +16,7 @@ El detector ([src/server/seedlink/detector.ts](src/server/seedlink/detector.ts))
    evidencia: las llegadas que explica **menos** las estaciones cercanas, con datos, que debieron registrarlo y callaron
    (Rydelek y Pujol, 2004; Horiuchi et al., 2005). Una lectura de ruido queda fuera en vez de contaminar el grupo, y
    varios sensores en un mismo sitio cuentan como uno. Las estaciones vecinas con llegadas compatibles que aún no
-   alcanzan para un sismo se muestran como *candidato* (`gq-cluster.ts`).
+   alcanzan para un sismo quedan como *candidato* (`gq-cluster.ts`).
 4. **Hipocentro** (`gq-hypocenter.ts`): búsqueda en espiral de Vogel sobre latitud, longitud y profundidad con el modelo
    regional de tiempos de viaje (`travel-time.ts`). Un sismo se declara cuando al menos **4 llegadas son correctas**
    (>= 50 % de las usadas), la cobertura angular y la incertidumbre son aceptables y no faltan llegadas evidentes.
@@ -41,11 +41,37 @@ confirma nada:
 | `S_WAVE` | en >= 2 sitios independientes el pico de la sacudida cae en la ventana de la onda S esperada y supera 4 veces el ruido previo de la propia estación (con >= 4 sitios en el sismo) |
 | `SSN` | el sismo coincide con uno del Servicio Sismológico Nacional (origen y llegadas P compatibles) |
 
-Tres estaciones coherentes solo se muestran como *candidato* (sin epicentro, magnitud ni sonido). Los sismos que el SSN
-publica y que la red no pudo localizar por sí sola (uno a tres sitios) se corroboran con el RSS del SSN: si, pasados
-90 s, las estaciones tienen una llegada P fuerte (cociente >= 16, a <= 300 km) compatible con el hipocentro del SSN
-(+/- 2.5 s + 3 % del tiempo de viaje), el sismo se registra como detectado en esas estaciones y confirmado por el SSN.
+Tres estaciones coherentes solo son un *candidato*: no suena ni entra al historial. Si sus llegadas forman un
+epicentro creíble, el mapa lo anima en amarillo (destello y frentes de onda), igual que un sismo aún sin confirmar.
+
+Los sismos que el SSN publica y que la red no pudo localizar por sí sola (uno a tres sitios) se corroboran con el RSS
+del SSN: si, pasados 90 s, las estaciones tienen una llegada P fuerte (cociente >= 16, a <= 300 km) compatible con el
+hipocentro del SSN (+/- 2.5 s + 3 % del tiempo de viaje), el sismo se registra como detectado en esas estaciones y
+confirmado por el SSN.
 Si ninguna estación lo registró, queda constancia en el registro del servidor (M >= 3) para evaluar la cobertura.
+
+## Vigilancia de tsunamis
+
+El monitor no calcula tsunamis: muestra los boletines de los centros oficiales
+([src/server/tsunami](src/server/tsunami)).
+
+| Fuente | Cobertura | Consulta |
+| --- | --- | --- |
+| [CAT](https://diredimoat.semar.gob.mx/cat/centroAlertasTsunamis.html), Secretaría de Marina | Costas de México | cada 30 s |
+| [PTWC](https://www.tsunami.gov/), NOAA | Pacífico, Caribe y Atlántico | cada 60 s |
+
+Los boletines de un mismo sismo forman una sola alerta, y en las costas de México manda el CAT. Se ignoran las pruebas,
+los simulacros y los informativos. La alerta termina con la cancelación oficial o si no hay boletines nuevos (24 h el
+CAT, 6 h el PTWC).
+
+El color de cada costa depende de la altura esperada: morado (más de 3 m), rojo (1 a 3 m), amarillo (0.3 a 1 m),
+celeste (menos de 0.3 m) y naranja (olas peligrosas aún sin altura calculada).
+
+En la consola del servidor, `tsunami` inicia un simulacro con los boletines reales del sismo M 7.4 de Chiapas del
+17/07/2026 y `tsunami stop` lo termina.
+
+**No sustituye a los avisos de Protección Civil y de la Secretaría de Marina.** Si en la costa se siente un sismo fuerte
+o largo, hay que subir a un lugar alto sin esperar un boletín.
 
 ## Pruebas
 
@@ -60,6 +86,9 @@ modifican MongoDB ni los perfiles de ruido.
   de una estación), y 3 minutos de ruido diurno en cinco estaciones ruidosas. Verifican que el sismo se declara a los
   ~18 s con el epicentro a < 15 km, que se confirma con cuatro o más estaciones, que tres estaciones solo dan un
   candidato, que dos estaciones se corroboran con el SSN y que el ruido real no produce eventos.
+
+- **Tsunamis** (`tests/tsunami.test.mjs`): boletines reales del CAT y del PTWC de los sismos de Chiapas (2026) y
+  Kamchatka (2025).
 
 Estas pruebas no sustituyen la validación continua con estaciones operativas y una revisión sismológica antes de usar
 el sistema para alertas.

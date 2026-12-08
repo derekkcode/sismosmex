@@ -1,0 +1,133 @@
+BOLETIN DE SEGUIMIENTO 002
+
+CENTRO DE ALERTA DE TSUNAMIS (CAT-SEMAR)
+
+FECHA Y HORA DE EMISION: 17 de julio de 2026, 09:56 hrs. "S", (15:56 hrs. "Z").
+
+DIRIGIDO EXCLUSIVAMENTE A LAS AUTORIDADES DE PROTECCION CIVIL DEL GOBIERNO
+FEDERAL, ESTATAL, MUNICIPAL, MARITIMAS Y NAVALES, PARA QUE EN EL AMBITO DE SUS
+ATRIBUCIONES IMPLEMENTEN LAS ACCIONES CORRESPONDIENTES.
+
+EL USO DE LA INFORMACION ES RESPONSABILIDAD DE QUIEN LA CONSULTA.
+
+INFORMACION DEL SISMO:
+TIEMPO DE ORIGEN DEL SISMO: 17 de julio de 2026, 08:49 hrs. "S", (14:49 hrs. "Z").
+REGION DEL EPICENTRO: 135 km al Suroeste de Ciudad Hidalgo, Chiapas
+LOCALIZACION: Lat 14.59 N, Lon 93.15 W
+PROFUNDIDAD: 10 km
+MAGNITUD: 7.4
+
+
+EVALUACION: En base a la informacion de la Red Mareografica Nacional y a las observaciones del nivel de mar en las costas cercanas al epicentro, NO se han registrado variaciones anomalas del nivel del mar.
+Se mantendra el monitoreo de la Red Mareografica Nacional hasta la cancelacion de la alerta.
+Se descarta la Alerta de Tsunamis para los estados de: Baja California Sur, Jalisco, Colima y Michoacan.
+
+RECOMENDACIONES:
+Mantener a la poblacion alejada de las playas hasta la cancelacion de
+la alerta; se esperan corrientes fuertes en la entrada de los puertos.
+
+===========================================================================
+ 
+ALTURA ESPERADA DEL TSUNAMI SOBRE LA MAREA A LO LARGO DEL LITORAL: 
+ 
+LOCALIDAD                            TIEMPO DE ARRIBO     ALTURAS ESPERADAS
+                                 (hora del centro de Mex)     HASTA DE:
+                                                               (metros)
+------------------------------     --------------------   -----------------
+ 
+ 
+GUERRERO********************
+  
+073 Barra de Coyuca-----------     17-Jul-2026 10:07:45          0.04
+ 
+075 Bahia de Acapulco---------     17-Jul-2026 10:06:30          0.13
+ 
+075 Puerto Marques------------     17-Jul-2026 10:06:30          0.13
+ 
+076 Playa B. Bonfil-----------     17-Jul-2026 10:04:45          0.06
+ 
+077 Barra Vieja---------------     17-Jul-2026 10:02:15          0.05
+ 
+081 Barra Mauricio del Monte--     17-Jul-2026 09:58:00          0.05
+ 
+082 Pico de Monte-------------     17-Jul-2026 09:57:30          0.05
+ 
+084 Playa Aventura------------     17-Jul-2026 09:56:30          0.05
+ 
+086 Barra Tecoanapa-----------     17-Jul-2026 09:59:30          0.19
+ 
+086 Playas de Marquelia-------     17-Jul-2026 09:59:30          0.19
+ 
+088 Punta Maldonado-----------     17-Jul-2026 09:53:45          0.12
+ 
+ 
+ 
+OAXACA*********************
+  
+131 Rancho Salinas------------     17-Jul-2026 09:55:45          0.29
+ 
+131 La Soledad----------------     17-Jul-2026 09:55:45          0.29
+ 
+ 
+ 
+CHIAPAS*******************
+ 
+132 La Gloria ----------------     17-Jul-2026 09:52:30          0.35
+ 
+133 La Linea -----------------     17-Jul-2026 09:52:00          0.23
+ 
+133 Punta Flor ---------------     17-Jul-2026 09:52:00          0.23
+ 
+134 Paredon ------------------     17-Jul-2026 09:53:45          0.36
+ 
+135 Puerto Arista ------------     17-Jul-2026 09:55:00          0.24
+ 
+137 Boca del Cielo -----------     17-Jul-2026 09:54:30          0.22
+ 
+137 Buenavista ---------------     17-Jul-2026 09:51:30          0.22
+ 
+138 El Majagual --------------     17-Jul-2026 09:57:15          0.19
+ 
+139 Isla San Jose ------------     17-Jul-2026 09:56:15          0.47
+ 
+139 La Conquista -------------     17-Jul-2026 09:54:15          0.47
+ 
+140 El Fortin ----------------     17-Jul-2026 09:58:00          0.36
+ 
+140 Chocohuital --------------     17-Jul-2026 09:51:00          0.36
+ 
+140 Costa Azul ---------------     17-Jul-2026 09:52:00          0.36
+ 
+142 La Esperanza (Zapotal) ---     17-Jul-2026 09:54:15          0.49
+ 
+142 El Boqueron --------------     17-Jul-2026 09:57:15          0.49
+ 
+143 Pampa Honda --------------     17-Jul-2026 09:54:00          1.05
+ 
+144 Barra Zacapulco ----------     17-Jul-2026 09:55:00          0.6
+ 
+144 La Mona ------------------     17-Jul-2026 09:58:00          0.6
+ 
+145 Barra San Juan -----------     17-Jul-2026 09:53:45          0.36
+ 
+145 Los Carritos -------------     17-Jul-2026 09:51:45          0.36
+ 
+146 Brisas del Huayate -------     17-Jul-2026 09:58:45          0.36
+ 
+147 Barra de San Jose --------     17-Jul-2026 09:57:45          0.42
+ 
+148 Barra San Simon ----------     17-Jul-2026 09:59:30          0.38
+ 
+149 Puerto Chiapas -----------     17-Jul-2026 09:57:00          0.35
+ 
+150 Brisas del Mar -----------     17-Jul-2026 09:57:30          0.29
+ 
+151 El Gancho-----------------     17-Jul-2026 09:52:30          0.28
+ 
+ 
+
+SSN (09:01 hrs. "S")
+
+MER/PJHG/NRP/NPG
+
+NOTA: EL MENSAJE FUE ESCRITO SIN ACENTOS

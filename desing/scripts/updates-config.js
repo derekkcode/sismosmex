@@ -2,7 +2,7 @@
  * ============================================================================
  * CONFIGURACIÓN DE ACTUALIZACIONES (ESTILO SIMPLE JQUAKE / KYOSHIN)
  * ============================================================================
- * Página con la versión oficial del monitor v1.0
+ * Página con la versión oficial del monitor v1.1
  */
 
 export const UPDATES_CONFIG = {
@@ -12,6 +12,53 @@ export const UPDATES_CONFIG = {
       page: 1,
       title: "ⓘ Información",
       versions: [
+        {
+          version: "v1.1",
+          changes: [
+            "Nueva vigilancia de tsunamis con los boletines oficiales del Centro de Alerta de Tsunamis de la Marina (México) y del PTWC (Pacífico y Caribe): costas coloreadas según la altura de las olas y hora de llegada a cada estado.",
+            "Nuevo motor de detección: compara las estaciones que registraron el sismo con las que debieron registrarlo, para evitar falsas detecciones.",
+            "La llegada de la onda P se mide con mayor precisión, para un epicentro más exacto.",
+            "Los sismos lejanos de otros países ya no se confunden con sismos locales.",
+            "Nueva animación mientras se estima el epicentro: círculos amarillos que parpadean antes de confirmarse el sismo.",
+            "Nuevo pulso en la estación que detecta movimiento, con el color de su intensidad. Sale una vez y solo se repite si la intensidad aumenta.",
+            "Las ondas sísmicas y la X del epicentro se muestran por encima de las estaciones, y la X parpadea durante el sismo.",
+            "Nuevo diseño del panel lateral: sismo en curso, sacudida detectada, último sismo e historial.",
+            "Durante un sismo confirmado, cada estado se colorea según la intensidad máxima esperada; se quitó el contorno de los estados en alerta.",
+            "Al terminar la alerta sísmica, el sismo en curso ya no desaparece del mapa.",
+            "El sonido meow suena en sismos moderados y mayores; se quitó el sonido de sismo extremo.",
+            "Se eliminó el recuadro de coincidencia de estaciones."
+          ],
+          translations: {
+            en: [
+              "New tsunami monitoring with the official bulletins of the Mexican Navy's Tsunami Warning Center (Mexico) and the PTWC (Pacific and Caribbean): coasts colored by wave height and arrival time for each state.",
+              "New detection engine: compares the stations that recorded the earthquake with those that should have, to avoid false detections.",
+              "The P-wave arrival is measured more precisely, for a more accurate epicenter.",
+              "Distant earthquakes from other countries are no longer mistaken for local ones.",
+              "New animation while the epicenter is being estimated: yellow circles that flash before the earthquake is confirmed.",
+              "New pulse at the station that detects motion, in the color of its intensity. It appears once and repeats only if the intensity rises.",
+              "Seismic waves and the epicenter X are shown above the stations, and the X blinks during the earthquake.",
+              "New side panel design: ongoing earthquake, detected shaking, latest earthquake and history.",
+              "During a confirmed earthquake, each state is colored by its expected maximum intensity; removed the outline of states on alert.",
+              "When the earthquake alert ends, the ongoing earthquake no longer disappears from the map.",
+              "The meow sound plays for moderate and larger earthquakes; removed the extreme earthquake sound.",
+              "Removed the station coincidence box."
+            ],
+            ja: [
+              "メキシコ海軍の津波警報センター（CAT）と太平洋津波警報センター（PTWC）の公式情報による津波の監視を追加：波の高さに応じた海岸の色分けと、各州への到達予想時刻。",
+              "新しい検出エンジン：地震を記録した観測点と、記録するはずだった観測点を比較し、誤検出を防ぎます。",
+              "P波の到達時刻をより正確に測定し、震央の精度を向上。",
+              "遠方の海外の地震を国内の地震と誤認しなくなりました。",
+              "震央の推定中に表示される新しいアニメーション：地震の確定前に黄色い円が点滅します。",
+              "揺れを検知した観測点に、震度の色の新しいパルスを表示。一度だけ表示され、震度が上がった場合のみ繰り返します。",
+              "地震波と震央の×印を観測点より前面に表示し、地震の発生中は×印が点滅します。",
+              "サイドパネルのデザインを一新：発生中の地震、揺れの検出、最新の地震、地震履歴。",
+              "確定した地震の発生中は、予想される最大震度に応じて各州を色分けします。警報中の州の輪郭線は削除しました。",
+              "地震警報の終了時に、発生中の地震が地図から消えなくなりました。",
+              "中規模以上の地震で meow の音を再生します。極端な地震の音は削除しました。",
+              "観測点の一致を示す枠を削除しました。"
+            ]
+          }
+        },
         {
           version: "v1.0",
           changes: [

@@ -219,13 +219,6 @@ export class SeismicNarratorService {
     return `Aviso de intensidad. Se observó intensidad ${intensityName.toLowerCase()} en ${regions.join(', ')}.`;
   }
 
-  public generateTsunamiNoticePhrase(hasRisk: boolean, regionName: string = 'Pacífico central'): string {
-    if (hasRisk) {
-      return `Atención: Se ha emitido un aviso preventivo de maremoto para las costas del ${regionName}.`;
-    }
-    return `Este sismo no representa riesgo de tsunami para el litoral mexicano.`;
-  }
-
   private numberToWords(n: number): string {
     const units = ['cero', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez',
       'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte',

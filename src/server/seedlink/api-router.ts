@@ -378,52 +378,21 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/tsunami/status y /api/seedlink/tsunami/status
-  if ((url === '/api/tsunami/status' || url === '/api/seedlink/tsunami/status') && method === 'GET') {
-    const activeAlert = service.getActiveTsunamiAlert();
-    sendJson(200, {
-      ok: true,
-      active: !!activeAlert,
-      alert: activeAlert,
-    });
+  // GET /api/tsunami/status: alertas oficiales vigentes y estado de las fuentes
+  if (url === '/api/tsunami/status' && method === 'GET') {
+    sendJson(200, { ok: true, ...service.tsunami.getState() });
     return true;
   }
 
-  // POST /api/tsunami/alert y /api/seedlink/tsunami/alert (Activar / Emitir Alerta de Tsunami)
-  if ((url === '/api/tsunami/alert' || url === '/api/seedlink/tsunami/alert') && method === 'POST') {
-    let body = '';
-    req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
-      try {
-        const payload = JSON.parse(body || '{}');
-        if (!isAuthorizedAdmin(null, payload.key || payload.apiKey)) {
-          sendJson(403, { ok: false, error: 'No autorizado para emitir alertas de tsunami.' });
-          return;
-        }
-        const emitted = service.emitTsunamiAlert(payload);
-        sendJson(200, {
-          ok: true,
-          message: 'Alerta de Tsunami emitida exitosamente a todos los monitores',
-          alert: emitted,
-        });
-      } catch (err: any) {
-        sendJson(400, { ok: false, error: err.message });
-      }
-    });
-    return true;
-  }
-
-  // POST /api/tsunami/stop y /api/seedlink/tsunami/stop (Detener / Cancelar Alerta de Tsunami)
-  if ((url === '/api/tsunami/stop' || url === '/api/seedlink/tsunami/stop') && method === 'POST') {
+  // POST /api/tsunami/drill y /api/tsunami/drill/stop: simulacro en todos los monitores
+  if ((url === '/api/tsunami/drill' || url === '/api/tsunami/drill/stop') && method === 'POST') {
     if (!isAuthorizedAdmin()) {
-      sendJson(403, { ok: false, error: 'No autorizado para detener alertas de tsunami.' });
+      sendJson(403, { ok: false, error: 'No autorizado para iniciar o detener un simulacro de tsunami.' });
       return true;
     }
-    service.stopTsunamiAlert();
-    sendJson(200, {
-      ok: true,
-      message: 'Alerta de Tsunami cancelada en todos los monitores',
-    });
+    if (url.endsWith('/stop')) service.tsunami.stopDrill();
+    else service.tsunami.startDrill();
+    sendJson(200, { ok: true });
     return true;
   }
 

@@ -1,0 +1,31 @@
+BOLETIN DE CANCELACION 004
+
+CENTRO DE ALERTA DE TSUNAMIS (CAT-SEMAR)
+
+FECHA Y HORA DE EMISION: 17 de julio de 2026, 11:32 hrs. "S", (17:32 hrs. "Z").
+
+DIRIGIDO EXCLUSIVAMENTE A LAS AUTORIDADES DE PROTECCION CIVIL DEL GOBIERNO
+FEDERAL, ESTATAL, MUNICIPAL, MARITIMAS Y NAVALES, PARA QUE EN EL AMBITO DE SUS
+ATRIBUCIONES IMPLEMENTEN LAS ACCIONES CORRESPONDIENTES.
+
+EL USO DE LA INFORMACION ES RESPONSABILIDAD DE QUIEN LA CONSULTA.
+
+INFORMACION DEL SISMO:
+TIEMPO DE ORIGEN DEL SISMO: 17 de julio de 2026, 08:49 hrs. "S", (14:49 hrs. "Z").
+REGION DEL EPICENTRO: 135 km al Suroeste de Ciudad Hidalgo, Chiapas
+LOCALIZACION: Lat 14.59 N, Lon 93.15 W
+PROFUNDIDAD: 10 km
+MAGNITUD: 7.4
+
+
+EVALUACION:
+En base a la informacion analizada y observaciones del nivel del mar en la zona costera del Pacifico Mexicano y en las costas cercanas al epicentro del sismo, NO se esperan variaciones significativas, por lo que se da por CANCELADA la ALERTA de Tsunami para el Pacifico Mexicano.
+
+RECOMENDACION
+Mantener precauciones en las entradas de los puertos y durante las actividades portuarias, turisticas y pesqueras, debido a la persistencia de corrientes fuertes en zonas costeras. 
+
+SSN (09:01 hrs. "S")
+
+MER/PJHG/NRP/NPG
+
+NOTA: EL MENSAJE FUE ESCRITO SIN ACENTOS

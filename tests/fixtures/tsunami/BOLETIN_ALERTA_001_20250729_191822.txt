@@ -1,0 +1,31 @@
+--------------    BOLETIN DE ALERTA DE TSUNAMI 001   -----------------
+
+CENTRO DE ALERTA DE TSUNAMIS (CAT-SEMAR)
+
+FECHA Y HORA DE EMISION: 29 de julio de 2025, 19:18 hrs. "S", (01:18 hrs. "Z").
+
+DIRIGIDO EXCLUSIVAMENTE A LAS AUTORIDADES DE PROTECCION CIVIL DEL GOBIERNO
+FEDERAL, ESTATAL, MUNICIPAL, MARITIMAS Y NAVALES, PARA QUE EN EL AMBITO DE SUS
+ATRIBUCIONES IMPLEMENTEN LAS ACCIONES CORRESPONDIENTES.
+
+EL USO DE LA INFORMACION ES RESPONSABILIDAD DE QUIEN LA CONSULTA.
+
+INFORMACION CONFIRMADA DEL SISMO:
+TIEMPO DE ORIGEN DEL SISMO: 29 de julio de 2025, 18:56 hrs. "S", (00:56 hrs. "Z").
+REGION DEL EPICENTRO: 122 km AL ESTE SURESTE DE PETROPAVLOSVKY-KAMCHATSKIY, RUSIA
+LOCALIZACION: Lat 51.84 N, Lon 169.322 E
+PROFUNDIDAD: 18 km
+MAGNITUD: 8.7
+
+
+En base a la evaluacion del sismo y los datos obtenidos, se espera el arribo de alturas  menores a 20 centimetros a partir de las 02:00 horas del centro de Mexico del dia 30 de julio.
+RECOMENDACIONES:
+Mantener a la poblacion alejada de las playas hasta la cancelacion de
+la alerta; se esperan corrientes fuertes en la entrada de los puertos.
+
+Alturas menores a 20 centimetros.
+CISN DISPLAY, USGS, PTWC (19:00 hrs. "S")
+
+MLMP/NSM
+
+NOTA: EL MENSAJE FUE ESCRITO SIN ACENTOS

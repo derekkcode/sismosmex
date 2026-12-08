@@ -69,6 +69,8 @@ export interface GqPipelineParams {
   obviousDeleteMin: number;
   /** Separación mínima (s) entre búsquedas de un grupo cuando solo cambiaron los tiempos de llegada */
   researchIntervalMs: number;
+  /** Evidencia mínima para dar un epicentro tentativo a un candidato (tres sitios con llegadas casi perfectas suman 3) */
+  minEstimateScore: number;
 }
 
 export const DEFAULT_PIPELINE_PARAMS: GqPipelineParams = {
@@ -89,6 +91,7 @@ export const DEFAULT_PIPELINE_PARAMS: GqPipelineParams = {
   obviousCorrectMin: 0.3,
   obviousDeleteMin: 0.2,
   researchIntervalMs: 4000,
+  minEstimateScore: 2.4,
 };
 
 export type PipelineChange =
@@ -100,6 +103,8 @@ export interface GqCandidateCluster {
   cluster: GqCluster;
   stations: GqStation[];
   firstPickMs: number;
+  /** Hipocentro tentativo, si las llegadas forman uno coherente y pocas estaciones lo contradicen */
+  estimate: Association | null;
 }
 
 /** Lectura de la red lista para asociar, con su estación y evento */
@@ -113,6 +118,10 @@ const PICK_POOL_MS = 180_000;
 // Mientras la señal de un evento es reciente su claridad aún crece: se vuelve a considerar con cambios de este tamaño
 const FRESH_WEIGHT_CHANGE = 0.02;
 const MAX_NEW_QUAKES_PER_RUN = 3;
+// Un candidato solo se estima mientras es reciente y no es el eco de un sismo en curso
+const ESTIMATE_MAX_AGE_MS = 60_000;
+const ESTIMATE_QUAKE_WINDOW_MS = 90_000;
+const ESTIMATE_QUAKE_DISTANCE_KM = 400;
 // Un sismo recién declarado con pocas llegadas se contrasta con ubicaciones alternativas de toda la red
 const REASSOCIATE_AGE_MS = 60_000;
 const REASSOCIATE_MAX_PICKS = 14;
@@ -148,6 +157,7 @@ export class GqPipeline {
   private pending: PipelineChange[] = [];
   private readonly lastSearchMs = new Map<number, number>();
   private readonly associator: PickAssociator;
+  private readonly candidateAssociator: PickAssociator;
   // Lecturas ya consideradas por el asociador (por evento): solo se busca de nuevo cuando algo cambió
   private seenPicks = new Map<number, { pWaveMs: number; weight: number }>();
   private fronts: Array<{ wave: PlaneWave; expiresMs: number }> = [];
@@ -159,6 +169,7 @@ export class GqPipeline {
       finder: { ...DEFAULT_FINDER_SETTINGS, ...params.finder },
     };
     this.associator = new PickAssociator({ minSites: this.params.minStations, ...this.params.associator });
+    this.candidateAssociator = new PickAssociator({ ...this.params.associator, minSites: 3 });
     const clusterParams: ClusterParams = { ...DEFAULT_CLUSTER_PARAMS, ...this.params.cluster };
     this.clusterAnalysis = new GqClusterAnalysis(
       () => this.stationList,
@@ -264,9 +275,25 @@ export class GqPipeline {
         cluster,
         stations: stations.map(([s]) => s),
         firstPickMs: Math.min(...stations.map(([, e]) => e.pWaveMs)),
+        estimate: this.estimateCandidate(stations, nowMs),
       });
     }
     return result;
+  }
+
+  /** Epicentro tentativo de un candidato, o null si sus llegadas no forman uno creíble */
+  private estimateCandidate(members: Array<[GqStation, GqStationEvent]>, nowMs: number): Association | null {
+    const events = new Set(members.map(([, e]) => e));
+    const picks = this.networkPicks(nowMs).filter((p) => events.has(p.event) && !this.isTeleseismic(p));
+    if (picks.length < 3 || nowMs - Math.min(...picks.map((p) => p.pWaveMs)) > ESTIMATE_MAX_AGE_MS) return null;
+    const found = this.candidateAssociator.search(picks, this.associationStations(), { minScore: this.params.minEstimateScore });
+    if (!found || found.score < this.params.minEstimateScore) return null;
+    const isEcho = this.quakes.some(
+      ({ hypocenter: h }) =>
+        Math.abs(h.originMs - found.originMs) < ESTIMATE_QUAKE_WINDOW_MS &&
+        greatCircleKm(h.lat, h.lon, found.lat, found.lon) < ESTIMATE_QUAKE_DISTANCE_KM
+    );
+    return isEcho ? null : found;
   }
 
   /** Mayor subconjunto cuyas llegadas son compatibles por pares: |dt| <= d / 5.5 km/s + 1.8 s */

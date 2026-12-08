@@ -1,0 +1,45 @@
+BOLETIN DE SEGUIMIENTO 008
+
+CENTRO DE ALERTA DE TSUNAMIS (CAT-SEMAR)
+
+FECHA Y HORA DE EMISION: 30 de julio de 2025, 10:18 hrs. "S", (16:18 hrs. "Z").
+
+DIRIGIDO EXCLUSIVAMENTE A LAS AUTORIDADES DE PROTECCION CIVIL DEL GOBIERNO
+FEDERAL, ESTATAL, MUNICIPAL, MARITIMAS Y NAVALES, PARA QUE EN EL AMBITO DE SUS
+ATRIBUCIONES IMPLEMENTEN LAS ACCIONES CORRESPONDIENTES.
+
+EL USO DE LA INFORMACION ES RESPONSABILIDAD DE QUIEN LA CONSULTA.
+
+INFORMACION CONFIRMADA DEL SISMO:
+TIEMPO DE ORIGEN DEL SISMO: 29 de julio de 2025, 18:56 hrs. "S", (00:56 hrs. "Z").
+REGION DEL EPICENTRO: 115 km AL ESTE SURESTE DE PETROPAVLOSVKY-KAMCHATSKIY, RUSIA
+LOCALIZACION: Lat 52.53 N, Lon 160.165 E
+PROFUNDIDAD: 20 km
+MAGNITUD: 8.8
+
+
+De acuerdo a la actualizacion de la informacion de seguimiento de la propagacion del tsunami generado, para las costas nacionales se registro una altura de 0.50 metros en Ensenada, B.C., 0.70 metros en Manzanillo, Colima, 0.10 metros en Acapulco, Guerrero y 0.25 metros en Salina Cruz, Oaxaca. Se continuara con el monitoreo del nivel del mar.
+RECOMENDACIONES:
+Mantener a la poblacion alejada de las playas hasta la cancelacion de la alerta;
+Se esperan corrientes fuertes e inusuales en la entrada de los puertos.
+Extremar precauciones para las operaciones portuarias.
+
+LOCALIDAD         TIEMPO DE ARRIBO        ALTURAS REGISTRADAS
+             (hora del centro de Mexico)       (metros)
+
+BAJA CALIFORNIA
+Ensenada ------------------ 30-Jul-2025 09:42   0.50
+
+COLIMA
+Manzanillo ---------------- 30-Jul-2025 09:09   0.70
+
+GUERRERO
+Acapulco   ---------------- 30-Jul-2025 09:09   0.10
+ 
+OAXACA
+Salina Cruz---------------- 30-Jul-2025 09:08   0.10
+CISN DISPLAY, USGS, PTWC (22:41 hrs. "S")
+
+HOL/NSM
+
+NOTA: EL MENSAJE FUE ESCRITO SIN ACENTOS

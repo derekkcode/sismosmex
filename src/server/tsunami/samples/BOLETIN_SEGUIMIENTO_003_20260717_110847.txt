@@ -1,0 +1,55 @@
+BOLETIN DE SEGUIMIENTO 003
+
+CENTRO DE ALERTA DE TSUNAMIS (CAT-SEMAR)
+
+FECHA Y HORA DE EMISION: 17 de julio de 2026, 11:08 hrs. "S", (17:08 hrs. "Z").
+
+DIRIGIDO EXCLUSIVAMENTE A LAS AUTORIDADES DE PROTECCION CIVIL DEL GOBIERNO
+FEDERAL, ESTATAL, MUNICIPAL, MARITIMAS Y NAVALES, PARA QUE EN EL AMBITO DE SUS
+ATRIBUCIONES IMPLEMENTEN LAS ACCIONES CORRESPONDIENTES.
+
+EL USO DE LA INFORMACION ES RESPONSABILIDAD DE QUIEN LA CONSULTA.
+
+INFORMACION DEL SISMO:
+TIEMPO DE ORIGEN DEL SISMO: 17 de julio de 2026, 08:49 hrs. "S", (14:49 hrs. "Z").
+REGION DEL EPICENTRO: 135 km al Suroeste de Ciudad Hidalgo, Chiapas
+LOCALIZACION: Lat 14.59 N, Lon 93.15 W
+PROFUNDIDAD: 10 km
+MAGNITUD: 7.4
+
+
+EVALUACION: En base a la informacion de la Red Mareografica Nacional y a las observaciones del nivel de mar en las costas cercanas al epicentro para el estado de Chiapas se presento una variacion del nivel del mar maxima de 40 centimetros.
+Se mantendra el monitoreo de la Red Mareografica Nacional hasta la cancelacion de la alerta.
+Se descarta la Alerta de Tsunamis para el estado de: Guerrero.
+RECOMENDACIONES:
+Mantener a la poblacion alejada de las playas hasta la cancelacion de
+la alerta; se esperan corrientes fuertes en la entrada de los puertos.
+
+===========================================================================
+ 
+ALTURA ESPERADA DEL TSUNAMI SOBRE LA MAREA A LO LARGO DEL LITORAL: 
+ 
+LOCALIDAD                            TIEMPO DE ARRIBO     ALTURAS OBSERVADAS
+                                 (hora del centro de Mex)     HASTA DE:
+                                                               (metros)
+------------------------------     --------------------   -----------------
+  
+OAXACA*********************
+ 
+113 Huatulco------------------     17-Jul-2026 10:30:15          0.15
+122 Salina Cruz---------------     17-Jul-2026 10:58:30          0.20 
+ 
+  
+CHIAPAS*******************
+  
+149 Puerto Chiapas -----------     17-Jul-2026 10:45:00          0.40
+ 
+
+ 
+ 
+
+SSN (09:01 hrs. "S")
+
+MER/PJHG/NRP/NPG
+
+NOTA: EL MENSAJE FUE ESCRITO SIN ACENTOS

@@ -4,13 +4,9 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const elements = new Map([
-  ['seismicCandidate', { hidden: true }],
-  ['seismicCandidateCount', { textContent: '' }],
-]);
 globalThis.document = {
   documentElement: {},
-  getElementById: (id) => elements.get(id) ?? null,
+  getElementById: () => null,
 };
 globalThis.window = { matchMedia: () => ({ matches: false }) };
 globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
@@ -21,9 +17,9 @@ const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-
   .replaceAll("'/desing/scripts/", `'${scriptsUrl}`);
 const { SeismicMonitorEngine } = await import(asModuleUrl(engineSource));
 const uiSource = (await readFile(path.resolve('desing', 'scripts', 'seedlink-ui.js'), 'utf8'))
-  .replace("import { getIntensityTheme } from './monitor-engine.js';", 'const getIntensityTheme = () => ({});')
   .replaceAll("'./i18n.js'", `'${scriptsUrl}i18n.js'`)
-  .replaceAll("'./display-settings.js'", `'${scriptsUrl}display-settings.js'`);
+  .replaceAll("'./display-settings.js'", `'${scriptsUrl}display-settings.js'`)
+  .replaceAll("'./quake-panel.js'", `'${scriptsUrl}quake-panel.js'`);
 const { SeedLinkUIManager } = await import(asModuleUrl(uiSource));
 
 function createEngine() {
@@ -33,6 +29,8 @@ function createEngine() {
     alertBoxes: [], highestIntensity: 0, realtimeMaxInt: 0, realtimeMaxPga: 0,
   };
   engine.stations = [];
+  engine.stationPulses = [];
+  engine.resetStationMotions();
   engine.audioManager = {
     playEarthquakeDeclared: () => {},
     playEstimationUpdate: () => {},
@@ -46,24 +44,142 @@ function createEngine() {
   return engine;
 }
 
-test('a candidate is visible but does not activate an event, history or audio', () => {
+test('a candidate does not activate an event, history or audio', () => {
   const manager = Object.create(SeedLinkUIManager.prototype);
   let audio = 0;
   manager.earthquakes = [];
-  manager.engine = { state: { activeEvent: null }, audioManager: { playDeteccion: () => audio++ } };
-  manager.handleWsMessage({
-    type: 'seismic_candidate',
-    candidate: { stationCount: 3, stations: ['IG.A', 'IG.B', 'IG.C'], firstTriggerTime: new Date().toISOString() },
-  });
-  assert.equal(elements.get('seismicCandidate').hidden, false);
-  assert.match(elements.get('seismicCandidateCount').textContent, /3/);
-  assert.equal(manager.engine.state.activeEvent, null);
-  assert.equal(manager.earthquakes.length, 0);
-  assert.equal(audio, 0);
+  manager.engine = createEngine();
+  manager.engine.audioManager = new Proxy({}, { get: () => () => audio++ });
+  const candidate = { stationCount: 3, stations: ['IG.A', 'IG.B', 'IG.C'], firstTriggerTime: new Date().toISOString() };
+  const estimate = { latitude: 16.8, longitude: -99.6, originTime: new Date().toISOString() };
+  for (const value of [candidate, { ...candidate, estimate }, null]) {
+    manager.handleWsMessage({ type: 'seismic_candidate', candidate: value, serverTime: Date.now() });
+    assert.equal(manager.engine.state.activeEvent, null);
+    assert.equal(manager.earthquakes.length, 0);
+    assert.equal(audio, 0);
+  }
+});
 
-  manager.handleWsMessage({ type: 'seismic_candidate', candidate: null });
-  assert.equal(elements.get('seismicCandidate').hidden, true);
-  assert.equal(audio, 0);
+test('only a candidate with an estimated epicenter is animated, until it is withdrawn, declared or stale', () => {
+  const manager = Object.create(SeedLinkUIManager.prototype);
+  const engine = createEngine();
+  manager.engine = engine;
+  const serverTime = 1_800_000_000_000; // el reloj del navegador no interviene
+  const candidate = { stationCount: 3, stations: ['IG.A', 'IG.B', 'IG.C'], firstTriggerTime: new Date(serverTime).toISOString() };
+  const estimate = { latitude: 16.8, longitude: -99.6, originTime: new Date(serverTime - 10_000).toISOString() };
+  const send = (value) => manager.handleWsMessage({ type: 'seismic_candidate', candidate: value, serverTime });
+
+  send(candidate);
+  assert.deepEqual(engine.getEstimations([], performance.now()), []);
+
+  send({ ...candidate, estimate });
+  const [shown] = engine.getEstimations([], performance.now());
+  assert.ok(Math.abs(shown.pRadiusKm - 60) < 3, `P radius ${shown.pRadiusKm} km`);
+  assert.ok(Math.abs(shown.sRadiusKm - 35) < 3, `S radius ${shown.sRadiusKm} km`);
+  assert.equal(engine.hasActiveShakingDetection(), true);
+
+  assert.deepEqual(engine.getEstimations([], performance.now() + 61_000), []);
+  engine.state.activeEvent = { id: 'real' };
+  assert.equal(engine.getCandidateEstimate(performance.now()), null);
+  engine.state.activeEvent = null;
+  send(null);
+  assert.equal(engine.getCandidateEstimate(performance.now()), null);
+});
+
+test('an event is animated as an estimate only until it is confirmed', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  engine.triggerEvent({
+    id: 'real-3', latitude: 16, longitude: -99, depth: 10, magnitude: 4.1, status: 'PRELIMINARY', isAlert: false,
+  });
+  const estimations = () => engine.getEstimations(engine.state.activeEvents, performance.now());
+  assert.equal(estimations().length, 1);
+  engine.confirmCurrentEvent({ id: 'real-3', status: 'CONFIRMED' });
+  assert.deepEqual(estimations(), []);
+});
+
+test('the estimate flashes once per second', () => {
+  const alpha = (ms) => SeismicMonitorEngine.estimationAlpha(ms);
+  assert.equal(alpha(0), 1);
+  assert.ok(alpha(800) < 0.2);
+  assert.equal(alpha(5000), 1);
+});
+
+test('a motion pulses once, and again only when some station records a higher intensity', (t) => {
+  const engine = createEngine();
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const sounds = [];
+  engine.audioManager.playStationIntensityPulseSound = (_tier, intensity) => sounds.push(intensity);
+  const station = (code, lat) => ({ code, fullCode: `IG.${code}`, network: 'IG', lat, lon: -99.6, staLtaRatio: 8, triggered: true });
+  const [a, b, c, remote] = [station('A', 16.8), station('B', 17.5), station('C', 18.2), station('R', 27)];
+  const shake = (st, intensity) => {
+    const before = engine.stationPulses.length;
+    engine.checkAndTriggerStationIntensityPulse(st, intensity, 5);
+    return engine.stationPulses.length - before;
+  };
+
+  assert.equal(shake(a, 1), 1);
+  assert.deepEqual([engine.stationPulses[0].lat, engine.stationPulses[0].lon], [16.8, -99.6]);
+  assert.equal(engine.stationPulses[0].color, '#007aff');
+  assert.equal(shake(a, 1), 0);
+  assert.equal(shake(b, 1), 0);
+  now += 5000;
+  assert.equal(shake(c, 2), 1);
+  assert.equal(engine.stationPulses[1].color, '#00d4ba');
+  assert.equal(shake(a, 2), 0);
+  assert.equal(shake(b, 1), 0);
+
+  // La intensidad sube de golpe: un solo pulso más, con la mayor, al terminar el anterior
+  assert.equal(shake(b, 3), 0);
+  assert.equal(shake(b, 4), 0);
+  now += 1500;
+  engine.firePendingPulses(now);
+  assert.equal(engine.stationPulses.at(-1).color, '#f97316');
+  assert.deepEqual(sounds, [1, 2, 4]);
+
+  // El sismo que se declara es ese mismo movimiento; otro a mil kilómetros es distinto
+  engine.triggerEvent({ id: 'real-4', latitude: 16.8, longitude: -99.6, depth: 10, magnitude: 4.1, status: 'PRELIMINARY', isAlert: false });
+  assert.equal(shake(a, 4), 0);
+  assert.equal(shake(remote, 1), 1);
+  const distant = station('D', 22.5);
+  engine.state.activeEvent.pRadiusKm = 700; // la onda del sismo ya llegó a esta estación: es el mismo movimiento
+  assert.equal(shake(distant, 2), 0);
+  engine.clearActiveEvent();
+
+  // Una estación que no deja de vibrar no repite el pulso; tras un minuto en calma, sí es otro movimiento
+  for (let i = 0; i < 10; i++) {
+    now += 30_000;
+    assert.equal(shake(a, 1), 0);
+  }
+  now += 61_000;
+  assert.equal(shake(a, 1), 1);
+});
+
+test('states are colored by the highest intensity a confirmed earthquake causes in them', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  const square = (name, lon, lat) => ({
+    properties: { state_name: name },
+    geometry: { type: 'Polygon', coordinates: [[[lon, lat], [lon + 1, lat], [lon + 1, lat + 1], [lon, lat + 1], [lon, lat]]] },
+  });
+  const [near, middle, far] = [square('near', -95, 16), square('middle', -95, 18), square('far', -115, 30)];
+  Object.assign(engine, { maps: { mexico: { features: [near, middle, far] } }, stationRegions: new Map() });
+  engine.triggerEvent({ id: 'real-5', latitude: 16.5, longitude: -94.5, depth: 30, magnitude: 7.5, maxIntensity: 8, status: 'PRELIMINARY', isAlert: false });
+  assert.equal(engine.computeRegionIntensities().size, 0);
+
+  engine.confirmCurrentEvent({ id: 'real-5', status: 'CONFIRMED' });
+  let colors = engine.computeRegionIntensities();
+  assert.ok(colors.get(near) > colors.get(middle), `${colors.get(near)} > ${colors.get(middle)}`);
+  assert.ok(colors.get(near) <= 8);
+  assert.equal(colors.has(far), false);
+
+  engine.state.activeEvent.recordedStations.MID = { code: 'MID', lat: 18.5, lon: -94.5, int: 8 };
+  colors = engine.computeRegionIntensities();
+  assert.equal(colors.get(middle), 8);
+
+  engine.clearActiveEvent();
+  assert.equal(engine.computeRegionIntensities().size, 0);
 });
 
 test('real preliminary events cannot self-confirm, drift, or be archived as confirmed', (t) => {
@@ -138,4 +254,20 @@ test('an explicit confirmation stays confirmed and cannot affect a different eve
   assert.equal(event.serverConfirmed, true);
   assert.equal(event.lat, 16);
   assert.equal(event.lon, -99);
+});
+
+test('meow plays once per earthquake from moderate ones upwards', () => {
+  const engine = createEngine();
+  let meows = 0;
+  engine.audioManager.playMeowOnce = () => meows++;
+  const countFor = (event) => {
+    meows = 0;
+    engine.checkAndPlayModerateMeow(event);
+    engine.checkAndPlayModerateMeow(event);
+    return meows;
+  };
+  assert.equal(countFor({ id: 'light', mag: 4.9, maxIntensity: 3 }), 0);
+  assert.equal(countFor({ id: 'moderate-intensity', mag: 4.3, maxIntensity: 4 }), 1);
+  assert.equal(countFor({ id: 'moderate-magnitude', mag: 5, maxIntensity: 2 }), 1);
+  assert.equal(countFor({ id: 'great', mag: 8.2, maxIntensity: 10 }), 1);
 });

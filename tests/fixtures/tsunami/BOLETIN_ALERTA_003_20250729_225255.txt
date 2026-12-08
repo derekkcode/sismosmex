@@ -1,0 +1,66 @@
+--------------    BOLETIN DE SEGUIMIENTO 003   -----------------
+
+CENTRO DE ALERTA DE TSUNAMIS (CAT-SEMAR)
+
+FECHA Y HORA DE EMISION: 29 de julio de 2025, 22:52 hrs. "S", (04:52 hrs. "Z").
+
+DIRIGIDO EXCLUSIVAMENTE A LAS AUTORIDADES DE PROTECCION CIVIL DEL GOBIERNO
+FEDERAL, ESTATAL, MUNICIPAL, MARITIMAS Y NAVALES, PARA QUE EN EL AMBITO DE SUS
+ATRIBUCIONES IMPLEMENTEN LAS ACCIONES CORRESPONDIENTES.
+
+EL USO DE LA INFORMACION ES RESPONSABILIDAD DE QUIEN LA CONSULTA.
+
+INFORMACION CONFIRMADA DEL SISMO:
+TIEMPO DE ORIGEN DEL SISMO: 29 de julio de 2025, 18:56 hrs. "S", (00:56 hrs. "Z").
+REGION DEL EPICENTRO: 115 km AL ESTE SURESTE DE PETROPAVLOSVKY-KAMCHATSKIY, RUSIA
+LOCALIZACION: Lat 52.53 N, Lon 160.165 E
+PROFUNDIDAD: 20 km
+MAGNITUD: 8.8
+
+
+De acuerdo a la actualizacion de la informacion de seguimiento de la propagacion del tsunami generado, para las costas nacionales se mantiene la alerta con alturas de 0.30 a 1.0 metro.
+RECOMENDACIONES:
+Mantener a la poblacion alejada de las playas hasta la cancelacion de la alerta; 
+Se esperan corrientes fuertes e inusuales en la entrada de los puertos.
+Extremar precauciones para las operaciones portuarias.
+
+
+LOCALIDAD    TIEMPO DE ARRIBO      ALTURAS ESPERADAS
+         (hora del centro de Mexico)  HASTA DE: (metros)
+
+BAJA CALIFORNIA
+Ensenada       ----------- 30-Jul-2025  02:22   1.0
+Punta Abreojos ----------- 30-Jul-2025  03:12   1.0
+
+BAJA CALIFORNIA SUR
+Cabo San Lucas ----------- 30-Jul-2025 03:50    1.0
+
+SINALOA
+Mazatlan ----------------- 30-Jul-2025 04:39    1.0
+
+NAYARIT
+San Blas ----------------- 30-Jul-2025 05:11    1.0
+
+JALISCO
+Puerto Vallarta----------- 30-Jul-2025 04:47    1.0
+
+COLIMA
+Manzanillo -------------- 30-Jul-2025 05:05     1.0
+
+MICHOACAN
+Lazaro Cardenas---------- 30-Jul-2025 05:26     1.0
+
+GUERRERO
+Acapulco --------------- 30-Jul-2025 05:40      1.0
+
+OAXACA
+Salina Cruz ------------ 30-Jul-2025 06:56      1.0
+
+CHIAPAS
+Puerto Chiapas --------- 30-Jul-2025 07:15      1.0
+
+CISN DISPLAY, USGS, PTWC (22:41 hrs. "S")
+
+MLMP/NSM
+
+NOTA: EL MENSAJE FUE ESCRITO SIN ACENTOS

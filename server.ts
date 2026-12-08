@@ -152,6 +152,17 @@ try {
           break;
         }
 
+        case 'tsunami': {
+          if (args[0]?.toLowerCase() === 'stop') {
+            seedLinkService.tsunami.stopDrill();
+            console.log(`\n[Terminal CLI] Simulacro de tsunami terminado.`);
+          } else {
+            seedLinkService.tsunami.startDrill();
+            console.log(`\n[Terminal CLI] Simulacro de tsunami en todos los monitores. Termina con: tsunami stop`);
+          }
+          break;
+        }
+
         case 'narrar':
         case 'voz':
         case 'speak': {
@@ -179,6 +190,7 @@ try {
           console.log(`  sim [mag] [lat lon] - Simula un sismo de prueba (ej: sim 6.5)`);
           console.log(`  alerta [duracion]   - Emite la Alerta Sísmica`);
           console.log(`  alerta stop         - Detiene la Alerta Sísmica`);
+          console.log(`  tsunami [stop]      - Inicia o termina un simulacro de tsunami`);
           console.log(`  narrar [frase]      - Emite locución robótica del narrador sísmico`);
           console.log(`  clear               - Limpia la pantalla de la consola`);
           console.log(`=====================================================================`);

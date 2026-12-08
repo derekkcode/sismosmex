@@ -5,8 +5,8 @@
  * y visualizador de oscilogramas estilo USGS Swarm con STA/LTA.
  */
 
-import { getIntensityTheme } from './monitor-engine.js';
 import { t, getLocale, formatEventDate } from './i18n.js';
+import { historyItemHtml, panelTheme, magnitudeColor, depthColor } from './quake-panel.js';
 import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT } from './display-settings.js';
 
 const SWARM_MOBILE_QUERY = window.matchMedia('(max-width: 768px)');
@@ -43,8 +43,6 @@ export class SeedLinkUIManager {
     this.servers = [];
     this.earthquakes = [];
     this.historyRequestSequence = 0;
-    this.seismicCandidate = null;
-    window.addEventListener('sismosmex:languagechange', () => this.renderSeismicCandidate());
 
     // Al cambiar la fuente del historial en ajustes, recargar la lista desde el endpoint elegido
     window.addEventListener(DISPLAY_SETTINGS_EVENT, (e) => {
@@ -254,7 +252,7 @@ export class SeedLinkUIManager {
     this.ws.onclose = () => {
       console.log('[SeedLinkUI] WebSocket cerrado. Reintentando en 3s...');
       this.setConnectionState('disconnected');
-      this.setSeismicCandidate(null);
+      this.engine.setCandidateEstimate(null);
       setTimeout(() => this.initWebSocket(), 3000);
     };
 
@@ -272,23 +270,19 @@ export class SeedLinkUIManager {
     }
   }
 
-  setSeismicCandidate(candidate) {
-    if (candidate !== null && (!candidate || !Number.isInteger(candidate.stationCount) || candidate.stationCount < 3)) {
-      console.warn('[SeedLinkUI] Candidato sísmico inválido:', candidate);
-      candidate = null;
+  /** Muestra en el mapa la estimación del epicentro mientras no hay un sismo declarado (sin sonido ni historial) */
+  handleSeismicCandidate(candidate, serverTime) {
+    const estimate = candidate?.estimate;
+    if (!estimate) {
+      this.engine.setCandidateEstimate(null);
+      return;
     }
-    this.seismicCandidate = candidate;
-    this.renderSeismicCandidate();
-  }
-
-  renderSeismicCandidate() {
-    const banner = document.getElementById('seismicCandidate');
-    const count = document.getElementById('seismicCandidateCount');
-    if (!banner || !count) return;
-    banner.hidden = !this.seismicCandidate;
-    count.textContent = this.seismicCandidate
-      ? t('candidate.count', { count: this.seismicCandidate.stationCount })
-      : '';
+    this.engine.setCandidateEstimate({
+      lat: estimate.latitude,
+      lon: estimate.longitude,
+      // Con el reloj del servidor en ambos extremos: el del navegador puede estar desfasado
+      elapsedMs: (serverTime ?? Date.now()) - Date.parse(estimate.originTime),
+    });
   }
 
   fetchInitialData() {
@@ -546,7 +540,6 @@ export class SeedLinkUIManager {
     }
 
     if (msg.type === 'initial_state') {
-      this.setSeismicCandidate(msg.seismicCandidate ?? null);
       if (Array.isArray(msg.stations)) {
         for (const st of msg.stations) {
           this.stations.set(st.code, st);
@@ -559,12 +552,16 @@ export class SeedLinkUIManager {
       if (Array.isArray(msg.events)) {
         // Regla: al reiniciar el servidor o reconectar, reiniciar los eventos activos (no cargarlos en propagación activa)
         this.engine.clearActiveEvent();
+        this.handleSeismicCandidate(msg.seismicCandidate, msg.serverTime);
         // El endpoint también informa el respaldo SSN cuando MongoDB no está disponible.
         if (getHistorySource() !== 'ssn') this.loadEarthquakeHistory();
       }
       this.renderSummaryCounters();
       this.renderStationsTable();
       this.renderServersTable();
+      this.onTsunamiState?.(msg.tsunami);
+    } else if (msg.type === 'tsunami_state') {
+      this.onTsunamiState?.(msg.state);
     } else if (msg.type === 'sismosmp_signal') {
       this.showSismosMpNotification(msg);
     } else if (msg.type === 'narrator_speak') {
@@ -585,7 +582,7 @@ export class SeedLinkUIManager {
         this.handleEarthquakeDetected(msg.event);
       }
     } else if (msg.type === 'seismic_candidate') {
-      this.setSeismicCandidate(msg.candidate ?? null);
+      this.handleSeismicCandidate(msg.candidate, msg.serverTime);
     } else if (msg.type === 'earthquake_cancelled') {
       this.handleEarthquakeCancelled(msg);
     } else if (msg.type === 'earthquake_history_cleared') {
@@ -1538,7 +1535,7 @@ export class SeedLinkUIManager {
         if (event.status === 'CONFIRMED' || event.confirmed) {
           this.engine.confirmCurrentEvent(event);
         }
-        this.engine.checkAndPlayModerateExceededMeow?.(event);
+        this.engine.checkAndPlayModerateMeow?.(event);
         return;
       }
     } else {
@@ -1560,7 +1557,7 @@ export class SeedLinkUIManager {
     // Si el evento recibido es una confirmación de un evento post-propagación:
     if (isConfirmed && this.engine.state.activeEvents?.some((active) => active.id === event.id)) {
       this.engine.confirmCurrentEvent(event);
-      this.engine.checkAndPlayModerateExceededMeow?.(event);
+      this.engine.checkAndPlayModerateMeow?.(event);
       this.engine.focusOnCoordinates(event.latitude, event.longitude, 1.4);
       if (typeof window.switchSidebarTab === 'function') {
         window.switchSidebarTab('activity');
@@ -1570,7 +1567,7 @@ export class SeedLinkUIManager {
 
     // Activar en el motor de mapa con el desfase temporal real
     this.engine.triggerEvent(event, elapsedMs);
-    this.engine.checkAndPlayModerateExceededMeow?.(event);
+    this.engine.checkAndPlayModerateMeow?.(event);
     this.engine.focusOnCoordinates(event.latitude, event.longitude, 1.4);
 
     // Garantizar que suene deteccion.mp3 de forma inmediata al detectar un sismo en vivo
@@ -1818,54 +1815,10 @@ export class SeedLinkUIManager {
     const eventEpoch = (e) => e.timeEpoch || Date.parse(e.time) || 0;
     const sortedEvents = [...this.earthquakes].sort((a, b) => eventEpoch(b) - eventEpoch(a));
 
-    listEl.innerHTML = sortedEvents
-      .map((ev) => {
-        const intKnown = ev.intensityKnown !== false;
-        const intVal = Math.max(1, Math.min(10, Math.round(ev.maxIntensity || 1)));
-        const roman = intKnown ? formatIntensity(intVal) : '—';
-        const theme = getIntensityTheme(intKnown ? intVal : 1);
-
-        const d = ev.time ? new Date(ev.time) : new Date();
-        const dateStr = d.toLocaleDateString(getLocale(), { month: 'short', day: 'numeric' });
-        const timeStr = d.toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-
-        const isInter = Boolean(
-          ev.isInter ||
-          ev.category === 'inter' ||
-          (ev.source && (ev.source.toLowerCase().includes('inter') || ev.source.toLowerCase().includes('usgs')))
-        );
-
-        const interBadge = isInter
-          ? `<span class="history-inter-chip" style="background: rgba(56, 189, 248, 0.22); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.55); padding: 1px 6px; border-radius: 4px; font-size: 9.5px; font-weight: 700; display: inline-flex; align-items: center; gap: 3px;"><span style="font-size: 11px;">🌐</span> INTER</span>`
-          : '';
-
-        return `
-          <div class="history-card-item ${isInter ? 'history-card-inter' : ''}" data-eq-id="${ev.id}">
-            <div class="history-int-badge" style="background: ${theme.bg}; color: ${theme.text}; box-shadow: 0 0 8px ${theme.bg}55;">
-              <span class="history-int-label" style="color: ${theme.text}; opacity: 0.85;">INT</span>
-              <span class="history-int-number" style="color: ${theme.text};">${roman}</span>
-            </div>
-            <div class="history-details">
-              <div class="history-loc-text" title="${ev.location}">${ev.location}</div>
-              <div class="history-time-text">${dateStr} ${timeStr}</div>
-              <div class="history-metrics-row">
-                <span class="history-metric-chip">
-                  <span class="chip-bar-yellow"></span>
-                  M ${Number(ev.magnitude || ev.mag || 0).toFixed(1)}
-                </span>
-                <span class="history-metric-chip">
-                  <span class="chip-bar-cyan"></span>
-                  ${ev.depth} km
-                </span>
-                ${interBadge}
-                ${ev.status === 'PRELIMINARY' ? '<span style="background: rgba(245, 158, 11, 0.2); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.4); padding: 1px 5px; border-radius: 4px; font-size: 9px; font-weight: 700;">PRELIMINAR</span>' : ''}
-                ${!isInter ? `<span style="color: #64748b; font-size: 10px; margin-left: auto;">${ev.stationCount || (ev.stations ? ev.stations.length : 1)} est</span>` : ''}
-              </div>
-            </div>
-          </div>
-        `;
-      })
-      .join('');
+    const isInternational = (ev) => Boolean(
+      ev.isInter || ev.category === 'inter' || /inter|usgs/i.test(ev.source || '')
+    );
+    listEl.innerHTML = sortedEvents.map((ev) => historyItemHtml(ev, isInternational(ev))).join('');
 
     // Evento clic para centrar en el mapa y desplegar la información del sismo
     listEl.querySelectorAll('.history-card-item').forEach((item) => {
@@ -1889,10 +1842,7 @@ export class SeedLinkUIManager {
           }
 
           // Resaltar visualmente la tarjeta seleccionada
-          listEl.querySelectorAll('.history-card-item').forEach((c) => {
-            c.style.borderColor = '#233448';
-          });
-          item.style.borderColor = '#38bdf8';
+          listEl.querySelectorAll('.history-card-item').forEach((c) => c.classList.toggle('selected', c === item));
         }
       });
     });
@@ -1912,7 +1862,7 @@ export class SeedLinkUIManager {
           const intKnown = ev.intensityKnown !== false;
           const intVal = Math.max(1, Math.min(10, Math.round(ev.maxIntensity || 1)));
           const roman = intKnown ? formatIntensity(intVal) : '—';
-          const theme = getIntensityTheme(intKnown ? intVal : 1);
+          const theme = panelTheme(intKnown ? intVal : 1);
 
           const d = ev.time ? new Date(ev.time) : new Date();
           const dateStr = formatEventDate(d);
@@ -1939,11 +1889,11 @@ export class SeedLinkUIManager {
                 <div class="mob-hist-time">${dateStr} ${timeStr}</div>
                 <div class="mob-hist-metrics">
                   <span class="mob-chip">
-                    <span class="mob-bar-cyan"></span>
+                    <i class="quake-bar" style="background: ${depthColor(ev.depth)};"></i>
                     ${ev.depth} km
                   </span>
                   <span class="mob-chip">
-                    <span class="mob-bar-yellow"></span>
+                    <i class="quake-bar" style="background: ${magnitudeColor(ev.magnitude || ev.mag)};"></i>
                     M ${Number(ev.magnitude || ev.mag || 0).toFixed(1)}
                   </span>
                   ${isInter ? '<span style="background: rgba(56, 189, 248, 0.22); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.55); padding: 0 3px; border-radius: 3px; font-size: 8px; font-weight: 700;">🌐 INTER</span>' : ''}

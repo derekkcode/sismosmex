@@ -1,0 +1,313 @@
+/* ==========================================================================
+   TSUNAMIS: PANEL DE ALERTAS Y LEYENDA DE COSTAS
+   ========================================================================== */
+
+.tsunami-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.tsunami-badge-dot {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #ff2020;
+}
+
+.tsunami-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 4px 10px;
+  font-size: 19px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.tsunami-time {
+  font-size: 13px;
+}
+
+.tsunami-place {
+  margin-top: 2px;
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.tsunami-quake {
+  margin: 9px 0 4px;
+  padding: 2px 10px;
+  border-radius: 10px;
+  background: var(--panel-head);
+}
+
+.tsunami-quake .quake-metric {
+  min-height: 38px;
+}
+
+.tsunami-quake .quake-metric-label {
+  font-size: 15px;
+}
+
+.tsunami-quake .quake-metric-value {
+  font-size: 27px;
+}
+
+.tsunami-quake .quake-bar {
+  width: 13px;
+  height: 27px;
+}
+
+/* Zonas agrupadas por altura */
+
+.tsunami-level {
+  margin-top: 10px;
+}
+
+.tsunami-level-head {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 18px;
+}
+
+.tsunami-level-head b {
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.tsunami-badge {
+  flex-shrink: 0;
+  min-width: 54px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: var(--level);
+  color: var(--level-text);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.tsunami-area {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin-left: 2px;
+  padding: 7px 0 2px 10px;
+  border-left: 5px solid var(--level);
+}
+
+.tsunami-level-head + .tsunami-area {
+  margin-top: 6px;
+  padding-top: 1px;
+}
+
+.tsunami-area-name {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+.tsunami-area-name small {
+  flex-shrink: 0;
+  color: #b7ccf2;
+  font-size: 13px;
+}
+
+.tsunami-chip {
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #2f62c9;
+  font-size: 13px;
+  line-height: 1.25;
+}
+
+.tsunami-chip.is-now {
+  background: #ffe000;
+  color: #1a1606;
+}
+
+.tsunami-chip.is-observed {
+  background: #ffffff;
+  color: #14202f;
+}
+
+.tsunami-official {
+  margin-top: 12px;
+  color: #d5e0f5;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.tsunami-official p {
+  margin: 0 0 6px;
+}
+
+.tsunami-bulletins {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-top: 8px;
+}
+
+.tsunami-bulletins a,
+.tsunami-source a {
+  color: #8fc2ff;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.tsunami-bulletins a:hover,
+.tsunami-source a:hover {
+  text-decoration: underline;
+}
+
+/* Fuentes oficiales */
+
+.tsunami-source + .tsunami-source {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.tsunami-source-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.tsunami-source-name i {
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #ff4a3d;
+}
+
+.tsunami-source-name i.is-ok {
+  background: #3ddc84;
+}
+
+.tsunami-source .tsunami-source-name a {
+  flex: 1;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.tsunami-source-name small,
+.tsunami-source-bulletin small {
+  color: #9fb2d4;
+  font-size: 12px;
+}
+
+.tsunami-source .tsunami-source-bulletin {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 5px;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1.25;
+}
+
+/* Leyenda del mapa */
+
+.coast-legend {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  z-index: 105;
+  overflow: hidden;
+  min-width: 150px;
+  border-radius: 9px;
+  background: rgba(11, 15, 22, 0.92);
+  color: #ffffff;
+  font-family: var(--panel-font);
+  font-size: 13px;
+}
+
+.coast-legend:empty {
+  display: none;
+}
+
+.mercalli-legend-card:not(.legend-hidden) + .coast-legend {
+  right: 152px;
+}
+
+.coast-legend-title {
+  padding: 4px 10px;
+  background: var(--panel-head);
+  font-weight: 600;
+  text-align: center;
+}
+
+.coast-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 10px;
+}
+
+.coast-legend-row:last-child {
+  padding-bottom: 6px;
+}
+
+.coast-legend-row i {
+  flex-shrink: 0;
+  width: 26px;
+  height: 5px;
+  border-radius: 3px;
+}
+
+/* Teléfonos */
+
+@media (max-width: 768px) {
+  .mobile-bottom-nav {
+    grid-template-columns: repeat(4, 1fr) !important;
+  }
+
+  .mobile-nav-icon {
+    position: relative;
+  }
+
+  .mobile-nav-icon .tsunami-badge-dot {
+    top: -3px;
+    right: -7px;
+    width: 9px;
+    height: 9px;
+  }
+
+  #mobileTsunamiScroll {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .coast-legend,
+  .mercalli-legend-card:not(.legend-hidden) + .coast-legend {
+    top: 56px;
+    right: 8px;
+    bottom: auto;
+    min-width: 0;
+    font-size: 11px;
+  }
+}

@@ -22,7 +22,7 @@ import { USGSEarthquakeService } from './usgs-service.js';
 import { EarthquakeHistoryStore } from './history-store.js';
 import { NoiseCalibrator, NoiseClass } from './noise-calibrator.js';
 import { SeismicDspEngine, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp.js';
-import { GqPipeline, PipelineChange } from './gq-pipeline.js';
+import { GqCandidateCluster, GqPipeline, PipelineChange } from './gq-pipeline.js';
 import { GqQuake, GqStation, QuakeRemovalReason } from './gq-cluster.js';
 import { GqStationEvent } from './gq-analysis.js';
 import { greatCircleKm } from './gq-geo.js';
@@ -819,16 +819,26 @@ export class SeismicDetectorEngine {
 
   private updateCandidate(nowMs: number): void {
     const found = this.pipeline.candidates(3, nowMs);
+    const rank = (c: GqCandidateCluster) => (c.estimate ? 1000 + c.estimate.score : c.stations.length);
     let best = found[0];
-    for (const candidate of found) if (candidate.stations.length > (best?.stations.length ?? 0)) best = candidate;
+    for (const candidate of found) if (rank(candidate) > rank(best)) best = candidate;
 
-    const candidate: SeismicCandidate | null = best
-      ? {
-          stationCount: best.stations.length,
-          stations: best.stations.map((s) => `${s.info.network}.${s.info.code}`).sort(),
-          firstTriggerTime: new Date(best.firstPickMs).toISOString(),
-        }
-      : null;
+    let candidate: SeismicCandidate | null = null;
+    if (best) {
+      candidate = {
+        stationCount: best.stations.length,
+        stations: best.stations.map((s) => `${s.info.network}.${s.info.code}`).sort(),
+        firstTriggerTime: new Date(best.firstPickMs).toISOString(),
+      };
+      if (best.estimate) {
+        // Redondeado: un ajuste imperceptible no se vuelve a difundir
+        candidate.estimate = {
+          latitude: Number(best.estimate.lat.toFixed(2)),
+          longitude: Number(best.estimate.lon.toFixed(2)),
+          originTime: new Date(Math.round(best.estimate.originMs / 500) * 500).toISOString(),
+        };
+      }
+    }
     if (JSON.stringify(this.currentCandidate ?? null) === JSON.stringify(candidate)) return;
     this.currentCandidate = candidate;
     this.onCandidateChangedCallback?.(this.getSeismicCandidate());

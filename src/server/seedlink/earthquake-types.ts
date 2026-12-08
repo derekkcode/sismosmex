@@ -47,6 +47,14 @@ export interface SeismicCandidate {
   stationCount: number;
   stations: string[];
   firstTriggerTime: string;
+  /** Epicentro tentativo, solo para la animación del mapa: no es un sismo declarado ni tiene magnitud */
+  estimate?: CandidateEstimate;
+}
+
+export interface CandidateEstimate {
+  latitude: number;
+  longitude: number;
+  originTime: string;
 }
 
 export function generateDisplayId(id?: string): string {

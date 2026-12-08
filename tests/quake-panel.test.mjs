@@ -1,0 +1,46 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+globalThis.document = { documentElement: {} };
+globalThis.window = {};
+globalThis.localStorage = { getItem: () => null, setItem: () => {} };
+
+const { estimatedIntensity, historyItemHtml, quakeCardHtml, shakingCardHtml, shakingRegions } =
+  await import('../desing/scripts/quake-panel.js');
+
+const quake = { mag: 5.2, depth: 15, maxIntensity: 5, location: 'San Marcos, Gro', reportNumber: 2, timeEpoch: 0, confirmed: true };
+
+test('the quake card turns to the strong style from intensity VI', () => {
+  assert.ok(!quakeCardHtml(quake).includes('is-strong'));
+  assert.ok(quakeCardHtml({ ...quake, mag: 7.1, maxIntensity: 8 }).includes('is-strong'));
+});
+
+test('the panel never uses seismic alert or tsunami titles', () => {
+  const strong = { ...quake, mag: 9.1, maxIntensity: 10 };
+  const html = [quake, strong, { ...quake, confirmed: false }].map((ev) => quakeCardHtml(ev)).join('') + shakingCardHtml([], 7) + historyItemHtml(strong, false);
+  assert.doesNotMatch(html, /alerta|tsunami|maremoto/i);
+});
+
+test('estimated intensity stays within what the magnitude allows', () => {
+  assert.equal(estimatedIntensity({ mag: 9.1, maxIntensity: 10 }), 9);
+  assert.equal(estimatedIntensity({ mag: 3, maxIntensity: 8 }), 2);
+  assert.equal(estimatedIntensity({ mag: 6 }), 6);
+});
+
+test('shaking stations are grouped by region with their highest intensity', () => {
+  const regions = shakingRegions([
+    { state: 'Oaxaca', int: 3, pga: 4 },
+    { state: 'Chiapas', int: 4, pga: 9 },
+    { state: 'Oaxaca', int: 5, pga: 2 },
+    { state: 'Red Ciudadana UNAM', site: 'Coyoacán', int: 1, pga: 0.8 },
+  ]);
+  assert.deepEqual(regions, [
+    { name: 'Oaxaca', int: 5, pga: 4 },
+    { name: 'Chiapas', int: 4, pga: 9 },
+    { name: 'Coyoacán', int: 1, pga: 0.8 },
+  ]);
+});
+
+test('event text is escaped', () => {
+  assert.ok(!quakeCardHtml({ ...quake, location: '<img src=x>' }).includes('<img'));
+});

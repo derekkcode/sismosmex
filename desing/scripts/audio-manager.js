@@ -33,13 +33,9 @@ export class SeismicAudioManager {
       { id: 'mm_5_6', url: '/desing/audio/mm_5_6.mp3', vol: 0.90 },
       { id: 'mm_7_8', url: '/desing/audio/mm_7_8.mp3', vol: 0.95 },
       { id: 'mm_9_10', url: '/desing/audio/mm_9_10.mp3', vol: 1.0 },
-      { id: 'extreme', url: '/desing/audio/extreme.mp3', vol: 0.95 },
       { id: 'desconfirmacion', url: '/desing/audio/desconfirmacion.mp3', vol: 0.85 },
       { id: 'tsunami', url: '/desing/audio/tsunami.mp3', vol: 1.0 },
     ];
-
-    this.tsunamiAudioElement = null;
-    this.isTsunamiPlaying = false;
 
     this.initAudioElements();
   }
@@ -112,19 +108,12 @@ export class SeismicAudioManager {
   /**
    * Alerta inicial al declarar/detectar un sismo
    */
-  playEarthquakeDeclared(magnitude = 5.0, intensity = 4) {
+  playEarthquakeDeclared() {
     if (!this.enabled) return;
     this.lastVoiceIntensity = 0;
 
     // Reproducir tono principal de detección sísmica (deteccion.mp3)
     this.playDeteccion();
-
-    // Si es severo o extremo
-    if (magnitude >= 7.5 || intensity >= 9) {
-      setTimeout(() => {
-        this.play('extreme');
-      }, 700);
-    }
   }
 
   /**
@@ -236,14 +225,6 @@ export class SeismicAudioManager {
   }
 
   /**
-   * Alerta para intensidades destructivas extremas
-   */
-  playExtremeAlert() {
-    if (!this.enabled) return;
-    this.play('extreme');
-  }
-
-  /**
    * Desconfirmación o cancelación de evento sísmico
    */
   playDisconfirmation() {
@@ -309,53 +290,17 @@ export class SeismicAudioManager {
     this.play('pip');
   }
 
-  /**
-   * Inicia la alarma sonora de Alerta de Tsunami en bucle continuo (tsunami.mp3)
-   */
-  startTsunamiAudio() {
-    if (!this.enabled) return;
-    try {
-      if (!this.tsunamiAudioElement) {
-        this.tsunamiAudioElement = new Audio('/desing/audio/tsunami.mp3');
-        this.tsunamiAudioElement.loop = true;
-        this.tsunamiAudioElement.volume = 1.0;
-      }
-      this.tsunamiAudioElement.currentTime = 0;
-      const playPromise = this.tsunamiAudioElement.play();
-      if (playPromise !== undefined) {
-        playPromise.catch((err) => {
-          console.warn('[AudioManager] No se pudo reproducir tsunami.mp3 automáticamente:', err);
-        });
-      }
-      this.isTsunamiPlaying = true;
-    } catch (err) {
-      console.warn('[AudioManager] Error iniciando audio tsunami:', err);
-    }
-  }
-
-  /**
-   * Detiene la alarma sonora de Tsunami
-   */
-  stopTsunamiAudio() {
-    this.isTsunamiPlaying = false;
-    if (this.tsunamiAudioElement) {
-      try {
-        this.tsunamiAudioElement.pause();
-        this.tsunamiAudioElement.currentTime = 0;
-      } catch (_) {}
-    }
-  }
-
-  playTsunamiOnce() {
-    if (!this.enabled) return;
+  playTsunami() {
     this.play('tsunami');
+  }
+
+  stopTsunami() {
+    this.audioCache.get('tsunami')?.pause();
   }
 
   toggle() {
     this.enabled = !this.enabled;
-    if (!this.enabled && this.isTsunamiPlaying) {
-      this.stopTsunamiAudio();
-    }
+    if (!this.enabled) this.stopTsunami();
     return this.enabled;
   }
 
@@ -388,9 +333,9 @@ export class SeismicAudioManager {
     this.narrator.announceIntensity(intensityName, regions);
   }
 
-  narrateTsunamiRisk(hasRisk, region) {
-    if (!this.canNarrateSeismicEvent()) return;
-    this.narrator.announceTsunamiRisk(hasRisk, region);
+  /** `key` evita que varias pestañas abiertas lean el mismo aviso */
+  narrateTsunami(phrase, key) {
+    this.narratePhrase(phrase, { category: 'tsunami', urgent: true, shareKey: `tsunami:${key}`, shareWindowMs: 60000 });
   }
 
   narratePhrase(phrase, options = {}) {

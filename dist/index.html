@@ -8,9 +8,9 @@
   <meta property="og:title" content="Monitor de Intensidad Sísmica en Tiempo Real">
   <meta property="og:description" content="Sistema de monitoreo e intensidad sísmica SismosMex">
 
-  <!-- Estilos del Sistema de Diseño -->
-  <script type="module" crossorigin src="/assets/main-CTfId_GY.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/main-CF6jFWyo.css">
+  <!-- Estilos del Sistema de Diseño -->
+  <script type="module" crossorigin src="/assets/main-CiPn93si.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/main-BOxkXERr.css">
 </head>
 <body>
   <div class="monitor-app-layout" id="appRoot">
@@ -25,21 +25,13 @@
            (Eventos en progreso movidos a la sección Actividad)
            ------------------------------------------------------------------ -->
       <div class="monitor-sidebar-panel" id="panelIntensities" style="display: flex;">
-        <!-- Encabezado Superior -->
-        <div class="sidebar-section-header" style="display: flex; align-items: center;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 15px;">ⓘ</span>
-            <span data-i18n="sidebar.intensitiesView">Vista de Intensidades</span>
-          </div>
-        </div>
-
         <!-- Tarjeta del Último Sismo Registrado en Vista de Intensidades (Diseño Réplica JQuake / Kyoshin) -->
         <div class="sidebar-live-section">
           <div class="event-hero-card" id="eventHeroCard">
             <!-- Header superior de la tarjeta -->
-            <div class="jma-card-top-header">
-              <span class="jma-top-header-icon">ⓘ</span>
-              <span class="jma-top-header-title" data-i18n="sidebar.intensityInfo">Información de Intensidades</span>
+            <div class="panel-card-head">
+              <span>ⓘ</span>
+              <span data-i18n="sidebar.intensityInfo">Información de Intensidades</span>
             </div>
 
             <div class="jma-card-body">
@@ -57,23 +49,15 @@
               <!-- Subtítulo: で地震がありました -> Ocurrió un sismo -->
               <div class="jma-event-subtitle" id="jquakeEventSubtitle"></div>
 
-              <!-- Métricas en orden exacto: 1. Magnitud con barra cian, 2. Profundidad con barra ámbar -->
-              <div class="jma-metrics-stack">
-                <div class="jma-metric-row">
-                  <span class="jma-metric-label" data-i18n="sidebar.magnitude">Magnitud</span>
-                  <div class="jma-metric-val-group">
-                    <span class="jma-metric-number" id="jquakeMagVal">—</span>
-                    <span class="jma-accent-bar bar-cyan" id="jquakeMagBar"></span>
-                  </div>
-                </div>
-
-                <div class="jma-metric-row">
-                  <span class="jma-metric-label" data-i18n="sidebar.depth">Profundidad</span>
-                  <div class="jma-metric-val-group">
-                    <span class="jma-metric-number jma-metric-depth" id="jquakeDepthVal">—</span>
-                    <span class="jma-accent-bar bar-amber" id="jquakeDepthBar"></span>
-                  </div>
-                </div>
+              <div class="quake-metric">
+                <span class="quake-metric-label" data-i18n="sidebar.magnitude">Magnitud</span>
+                <span class="quake-metric-value" id="jquakeMagVal">—</span>
+                <i class="quake-bar" id="jquakeMagBar"></i>
+              </div>
+              <div class="quake-metric">
+                <span class="quake-metric-label" data-i18n="sidebar.depth">Profundidad</span>
+                <span class="quake-metric-value" id="jquakeDepthVal">—</span>
+                <i class="quake-bar" id="jquakeDepthBar"></i>
               </div>
             </div>
           </div>
@@ -81,10 +65,7 @@
 
         <!-- Historial de Sismos Registrados -->
         <div class="sidebar-history-section">
-          <div class="sidebar-section-header" style="border-top: 1px solid #1a2838; font-size: 12px; padding: 6px 12px; display: flex; justify-content: space-between; align-items: center;">
-            <span data-i18n="sidebar.history">Historial de Sismos</span>
-            <span style="font-size: 10px; color: #64748b;" data-i18n="sidebar.historyNote">(Solo reportes del monitor)</span>
-          </div>
+          <header class="panel-card-head" data-i18n="sidebar.history">Historial de Sismos</header>
 
           <div class="history-scroll-list" id="historyList">
             <div class="history-empty-state" id="historyEmpty">
@@ -99,103 +80,20 @@
            PANEL 2: ACTIVIDAD (EVENTOS SÍSMICOS EN VIVO Y SACUDIDA EN TIEMPO REAL)
            ------------------------------------------------------------------ -->
       <div class="monitor-sidebar-panel" id="panelActivity" style="display: none;">
-        <!-- Encabezado Superior -->
-        <div class="sidebar-section-header" style="display: flex; align-items: center; justify-content: space-between;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color: #38bdf8;">
-              <path d="M2 12h4l2-6 4 13 3-9 2 4 1-2h4" />
-            </svg>
-            <span data-i18n="sidebar.activity">Actividad</span>
-          </div>
-          <span id="activityLiveIndicator" data-i18n="sidebar.live" style="font-size: 10px; font-weight: 800; color: #38bdf8; background: rgba(56,189,248,0.15); padding: 1px 6px; border-radius: 4px;">EN VIVO</span>
-        </div>
-
         <!-- Estado Vacío cuando no hay actividad sísmica (En Español) -->
         <div class="activity-empty-screen" id="activityEmptyScreen">
           <div class="activity-empty-text" data-i18n="sidebar.noActivity">Sin actividad sísmica para mostrar</div>
         </div>
 
-        <!-- Contenedor con actividad sísmica activa -->
-        <div class="activity-active-scroll" id="activityActiveScroll" style="display: none;">
-          
-          <!-- Contenedor dinámico de sismos activos (soporta hasta 2 sismos en paralelo) -->
-          <div id="activityEqContainer" style="display: none; flex-direction: column; width: 100%;"></div>
+        <!-- Tarjetas de los sismos en curso y de la sacudida detectada -->
+        <div class="activity-active-scroll" id="activityActiveScroll" style="display: none;"></div>
+      </div>
 
-          <!-- 1. Tarjeta de Sismo en Progreso -->
-          <div class="jquake-eew-card" id="activityEqCard" style="display: none;">
-            <!-- Header con dos bloques: "Sismo" y "En Progreso" + Reporte # en lugar de ID -->
-            <div class="jquake-eew-header">
-              <div class="jquake-eew-pill-sismo" data-i18n="activity.quake">Sismo</div>
-              <div class="jquake-eew-pill-report" id="activityEqReportPill" data-i18n="activity.inProgress" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">En Progreso</div>
-              <span id="activityEqReportNumber" style="font-size: 11px; color: #38bdf8; font-family: monospace; font-weight: 700; margin-left: auto; letter-spacing: 0.5px; text-transform: uppercase;">Reporte #01</span>
-            </div>
-            
-            <div class="jquake-eew-body">
-              <!-- Epicentro / Ubicación del sismo -->
-              <div class="jquake-eew-location-row">
-                <span class="jquake-eew-loc-name" id="activityEqLocation">Costa de Guerrero</span>
-              </div>
-              
-              <!-- Fecha y hora de ocurrencia -->
-              <div class="jquake-eew-datetime" id="activityEqTime">2026/09/18 23:30:37 (Hora local)</div>
-              
-              <!-- Recuadro de Intensidad Máxima Estimada -->
-              <div class="jquake-eew-est-box" id="activityEqEstBox">
-                <div class="jquake-eew-est-label">
-                  <span data-i18n="activity.intensity">Intensidad</span>
-                  <span data-i18n="activity.maxEstimated">Máx. Estimada</span>
-                </div>
-                <div class="jquake-eew-est-num" id="activityEqEstNum">5</div>
-              </div>
-
-              <!-- Magnitud con barra morada -->
-              <div class="jquake-eew-metric-row">
-                <span class="jquake-eew-metric-lbl" data-i18n="sidebar.magnitude">Magnitud</span>
-                <div class="jquake-eew-metric-val-wrap">
-                  <span class="jquake-eew-metric-val" id="activityEqMag">7.9</span>
-                  <span class="jquake-eew-bar bar-purple"></span>
-                </div>
-              </div>
-
-              <!-- Profundidad con barra roja -->
-              <div class="jquake-eew-metric-row">
-                <span class="jquake-eew-metric-lbl" data-i18n="sidebar.depth">Profundidad</span>
-                <div class="jquake-eew-metric-val-wrap">
-                  <span class="jquake-eew-metric-val" id="activityEqDepth">10 km</span>
-                  <span class="jquake-eew-bar bar-red"></span>
-                </div>
-              </div>
-
-              <!-- Aviso legal / aclaración al pie de la tarjeta -->
-              <div class="jquake-eew-disclaimer" data-i18n="activity.disclaimer">
-                Estimación preliminar automatizada. La precisión del epicentro depende del número de estaciones disponibles.
-              </div>
-            </div>
-          </div>
-
-          <!-- 2. Tarjeta de Sacudida Detectada -->
-          <div class="jquake-shaking-card" id="activityShakingCard" style="display: none;">
-            <div class="jquake-shaking-header">
-              <span data-i18n="activity.shakingDetected">Sacudida Detectada</span>
-            </div>
-            <div class="jquake-shaking-body">
-              <div class="jquake-shaking-top-row">
-                <div class="jquake-shaking-label-stack">
-                  <span data-i18n="activity.realTime">Tiempo Real</span>
-                  <span>Intensidad Máxima</span>
-                </div>
-                <div class="jquake-shaking-int-square" id="activityShakingIntSquare">
-                  <span id="activityShakingIntNum">1</span>
-                </div>
-              </div>
-
-              <!-- Lista de estaciones/regiones que detectan sacudida -->
-              <div class="jquake-shaking-stations-list" id="activityShakingList">
-              </div>
-            </div>
-          </div>
-
-        </div>
+      <!-- ------------------------------------------------------------------
+           PANEL DE TSUNAMIS (ALERTAS OFICIALES DEL CAT-SEMAR Y DEL PTWC)
+           ------------------------------------------------------------------ -->
+      <div class="monitor-sidebar-panel" id="panelTsunami" style="display: none;">
+        <div class="tsunami-scroll" id="tsunamiScroll"></div>
       </div>
 
       <!-- ------------------------------------------------------------------
@@ -304,12 +202,24 @@
          2. BARRA DE HERRAMIENTAS VERTICAL FLOTANTE
          ==================================================================== -->
     <div class="vertical-icon-toolbar">
-      <button class="vert-icon-btn active" id="btnLive" data-i18n-title="sidebar.intensitiesView" title="Vista de Intensidades">ⓘ</button>
+      <button class="vert-icon-btn active" id="btnLive" data-i18n-title="sidebar.intensitiesView" title="Vista de Intensidades">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M12 11v5M12 7.6v.1" />
+        </svg>
+      </button>
             <button class="vert-icon-btn" id="btnActivity" data-i18n-title="toolbar.activity" title="Actividad">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M2 12h4l2-6 4 13 3-9 2 4 1-2h4" />
         </svg>
         <span class="activity-badge-dot" id="activityBadgeDot" style="display: none;"></span>
+      </button>
+      <button class="vert-icon-btn" id="btnTsunami" data-i18n-title="toolbar.tsunami" title="Tsunamis">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.2 2.4 20h19.2z" />
+          <path d="M7.4 16.2c1.1-1.5 2.1-1.5 3.1 0s2 1.5 3 0 2-1.5 3.1 0" />
+        </svg>
+        <span class="tsunami-badge-dot" id="tsunamiBadgeDot" style="display: none;"></span>
       </button>
       <button class="vert-icon-btn" id="btnToggleNarrator" data-i18n-title="toolbar.narrator" title="Narrador Activo" style="display: none; color: #38bdf8;">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -357,12 +267,6 @@
         <canvas id="mapCanvas"></canvas>
       </div>
 
-      <div class="seismic-candidate-banner" id="seismicCandidate" role="status" aria-live="polite" hidden>
-        <strong data-i18n="candidate.title">Coincidencia de estaciones (experimental)</strong>
-        <span id="seismicCandidateCount"></span>
-        <span data-i18n="candidate.disclaimer">No confirma un sismo. Sin epicentro ni magnitud; puede ser ruido.</span>
-      </div>
-
       <!-- Leyenda flotante (siempre visible): colores de estaciones por intensidad MMI y símbolo de epicentro -->
       <div class="mercalli-legend-card" id="mercalliLegend">
         <div class="mercalli-legend-title">
@@ -385,6 +289,9 @@
         <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="1">Intensidad 1</span><span class="legend-color-chip" style="background: #007aff;"></span></div>
         <div class="legend-scale-row"><span data-i18n="legend.rest">Reposo</span><span class="legend-color-chip" style="background: #001ee0;"></span></div>
       </div>
+
+      <!-- Color de las costas durante una alerta de tsunami -->
+      <div class="coast-legend" id="coastLegend"></div>
     </main>
 
     <!-- ====================================================================
@@ -419,14 +326,14 @@
                   <span class="mobile-metric-lbl" data-i18n="sidebar.magnitude">Magnitud</span>
                   <div class="mobile-metric-val-wrap">
                     <span class="mobile-metric-val" id="mobileMagVal">—</span>
-                    <span class="mobile-metric-bar bar-green" id="mobileMagBar"></span>
+                    <span class="mobile-metric-bar" id="mobileMagBar"></span>
                   </div>
                 </div>
                 <div class="mobile-metric-row">
                   <span class="mobile-metric-lbl" data-i18n="sidebar.depth">Profundidad</span>
                   <div class="mobile-metric-val-wrap">
                     <span class="mobile-metric-val" id="mobileDepthVal">—</span>
-                    <span class="mobile-metric-bar bar-cyan" id="mobileDepthBar"></span>
+                    <span class="mobile-metric-bar" id="mobileDepthBar"></span>
                   </div>
                 </div>
               </div>
@@ -478,6 +385,10 @@
           </div>
         </div>
         <!-- PESTAÑA 3: AJUSTES (EL CONTENIDO SE REUBICA AQUÍ EN MÓVIL, Y EN EL PANEL LATERAL EN ESCRITORIO) -->
+        <div class="mobile-tab-view" id="mobileViewTsunami">
+          <div class="mobile-card-scroll-body" id="mobileTsunamiScroll"></div>
+        </div>
+
         <div class="mobile-tab-view" id="mobileViewSettings">
           <div class="mobile-single-card">
             <div class="mobile-card-header" style="padding: 6px 10px;">
@@ -502,6 +413,16 @@
             </svg>
           </div>
           <span class="mobile-nav-label" data-i18n="mobile.nav.live">Tiempo Real</span>
+        </button>
+        <button class="mobile-nav-btn" data-tab="tsunami" id="mobNavBtnTsunami">
+          <div class="mobile-nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3.2 2.4 20h19.2z" />
+              <path d="M7.4 16.2c1.1-1.5 2.1-1.5 3.1 0s2 1.5 3 0 2-1.5 3.1 0" />
+            </svg>
+            <span class="tsunami-badge-dot" id="mobileTsunamiBadgeDot" style="display: none;"></span>
+          </div>
+          <span class="mobile-nav-label" data-i18n="mobile.nav.tsunami">Tsunami</span>
         </button>
         <button class="mobile-nav-btn" data-tab="settings" id="mobNavBtnSettings">
           <div class="mobile-nav-icon">⚙</div>
@@ -724,6 +645,6 @@
     </div>
   </div>
 
-  <!-- Script del Motor Gráfico y Control de Datos -->
+  <!-- Script del Motor Gráfico y Control de Datos -->
 </body>
 </html>

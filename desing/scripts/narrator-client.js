@@ -541,17 +541,6 @@ export class SeismicNarratorClient {
     this.speak(phrase, { category: 'intensidad', urgent: false, shareKey: `intensidad:${intensityName}:${regions.join('|')}`, shareWindowMs: 60000 });
   }
 
-  announceTsunamiRisk(hasRisk, region = null) {
-    if (!this.enabled) return;
-    let phrase = '';
-    if (hasRisk) {
-      phrase = t('narr.tsunami.alert', { region: region || t('narr.tsunami.defaultRegion') });
-    } else {
-      phrase = t('narr.tsunami.none');
-    }
-    this.speak(phrase, { category: 'tsunami', urgent: true, shareKey: `tsunami:${hasRisk}:${region || ''}`, shareWindowMs: 60000 });
-  }
-
   announceNoNews() {
     if (!this.enabled) return;
     const phrase = t('narr.noNews');

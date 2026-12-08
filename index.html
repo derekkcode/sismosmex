@@ -13,6 +13,8 @@
   <link rel="stylesheet" href="/desing/styles/intensity.css">
   <link rel="stylesheet" href="/desing/styles/monitor.css">
   <link rel="stylesheet" href="/desing/styles/mobile.css">
+  <link rel="stylesheet" href="/desing/styles/quake-panel.css">
+  <link rel="stylesheet" href="/desing/styles/tsunami.css">
 </head>
 <body>
   <div class="monitor-app-layout" id="appRoot">
@@ -27,21 +29,13 @@
            (Eventos en progreso movidos a la sección Actividad)
            ------------------------------------------------------------------ -->
       <div class="monitor-sidebar-panel" id="panelIntensities" style="display: flex;">
-        <!-- Encabezado Superior -->
-        <div class="sidebar-section-header" style="display: flex; align-items: center;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 15px;">ⓘ</span>
-            <span data-i18n="sidebar.intensitiesView">Vista de Intensidades</span>
-          </div>
-        </div>
-
         <!-- Tarjeta del Último Sismo Registrado en Vista de Intensidades (Diseño Réplica JQuake / Kyoshin) -->
         <div class="sidebar-live-section">
           <div class="event-hero-card" id="eventHeroCard">
             <!-- Header superior de la tarjeta -->
-            <div class="jma-card-top-header">
-              <span class="jma-top-header-icon">ⓘ</span>
-              <span class="jma-top-header-title" data-i18n="sidebar.intensityInfo">Información de Intensidades</span>
+            <div class="panel-card-head">
+              <span>ⓘ</span>
+              <span data-i18n="sidebar.intensityInfo">Información de Intensidades</span>
             </div>
 
             <div class="jma-card-body">
@@ -59,23 +53,15 @@
               <!-- Subtítulo: で地震がありました -> Ocurrió un sismo -->
               <div class="jma-event-subtitle" id="jquakeEventSubtitle"></div>
 
-              <!-- Métricas en orden exacto: 1. Magnitud con barra cian, 2. Profundidad con barra ámbar -->
-              <div class="jma-metrics-stack">
-                <div class="jma-metric-row">
-                  <span class="jma-metric-label" data-i18n="sidebar.magnitude">Magnitud</span>
-                  <div class="jma-metric-val-group">
-                    <span class="jma-metric-number" id="jquakeMagVal">—</span>
-                    <span class="jma-accent-bar bar-cyan" id="jquakeMagBar"></span>
-                  </div>
-                </div>
-
-                <div class="jma-metric-row">
-                  <span class="jma-metric-label" data-i18n="sidebar.depth">Profundidad</span>
-                  <div class="jma-metric-val-group">
-                    <span class="jma-metric-number jma-metric-depth" id="jquakeDepthVal">—</span>
-                    <span class="jma-accent-bar bar-amber" id="jquakeDepthBar"></span>
-                  </div>
-                </div>
+              <div class="quake-metric">
+                <span class="quake-metric-label" data-i18n="sidebar.magnitude">Magnitud</span>
+                <span class="quake-metric-value" id="jquakeMagVal">—</span>
+                <i class="quake-bar" id="jquakeMagBar"></i>
+              </div>
+              <div class="quake-metric">
+                <span class="quake-metric-label" data-i18n="sidebar.depth">Profundidad</span>
+                <span class="quake-metric-value" id="jquakeDepthVal">—</span>
+                <i class="quake-bar" id="jquakeDepthBar"></i>
               </div>
             </div>
           </div>
@@ -83,10 +69,7 @@
 
         <!-- Historial de Sismos Registrados -->
         <div class="sidebar-history-section">
-          <div class="sidebar-section-header" style="border-top: 1px solid #1a2838; font-size: 12px; padding: 6px 12px; display: flex; justify-content: space-between; align-items: center;">
-            <span data-i18n="sidebar.history">Historial de Sismos</span>
-            <span style="font-size: 10px; color: #64748b;" data-i18n="sidebar.historyNote">(Solo reportes del monitor)</span>
-          </div>
+          <header class="panel-card-head" data-i18n="sidebar.history">Historial de Sismos</header>
 
           <div class="history-scroll-list" id="historyList">
             <div class="history-empty-state" id="historyEmpty">
@@ -101,103 +84,20 @@
            PANEL 2: ACTIVIDAD (EVENTOS SÍSMICOS EN VIVO Y SACUDIDA EN TIEMPO REAL)
            ------------------------------------------------------------------ -->
       <div class="monitor-sidebar-panel" id="panelActivity" style="display: none;">
-        <!-- Encabezado Superior -->
-        <div class="sidebar-section-header" style="display: flex; align-items: center; justify-content: space-between;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color: #38bdf8;">
-              <path d="M2 12h4l2-6 4 13 3-9 2 4 1-2h4" />
-            </svg>
-            <span data-i18n="sidebar.activity">Actividad</span>
-          </div>
-          <span id="activityLiveIndicator" data-i18n="sidebar.live" style="font-size: 10px; font-weight: 800; color: #38bdf8; background: rgba(56,189,248,0.15); padding: 1px 6px; border-radius: 4px;">EN VIVO</span>
-        </div>
-
         <!-- Estado Vacío cuando no hay actividad sísmica (En Español) -->
         <div class="activity-empty-screen" id="activityEmptyScreen">
           <div class="activity-empty-text" data-i18n="sidebar.noActivity">Sin actividad sísmica para mostrar</div>
         </div>
 
-        <!-- Contenedor con actividad sísmica activa -->
-        <div class="activity-active-scroll" id="activityActiveScroll" style="display: none;">
-          
-          <!-- Contenedor dinámico de sismos activos (soporta hasta 2 sismos en paralelo) -->
-          <div id="activityEqContainer" style="display: none; flex-direction: column; width: 100%;"></div>
+        <!-- Tarjetas de los sismos en curso y de la sacudida detectada -->
+        <div class="activity-active-scroll" id="activityActiveScroll" style="display: none;"></div>
+      </div>
 
-          <!-- 1. Tarjeta de Sismo en Progreso -->
-          <div class="jquake-eew-card" id="activityEqCard" style="display: none;">
-            <!-- Header con dos bloques: "Sismo" y "En Progreso" + Reporte # en lugar de ID -->
-            <div class="jquake-eew-header">
-              <div class="jquake-eew-pill-sismo" data-i18n="activity.quake">Sismo</div>
-              <div class="jquake-eew-pill-report" id="activityEqReportPill" data-i18n="activity.inProgress" style="background: rgba(245, 158, 11, 0.2); color: #fbbf24; border: 1px solid #f59e0b;">En Progreso</div>
-              <span id="activityEqReportNumber" style="font-size: 11px; color: #38bdf8; font-family: monospace; font-weight: 700; margin-left: auto; letter-spacing: 0.5px; text-transform: uppercase;">Reporte #01</span>
-            </div>
-            
-            <div class="jquake-eew-body">
-              <!-- Epicentro / Ubicación del sismo -->
-              <div class="jquake-eew-location-row">
-                <span class="jquake-eew-loc-name" id="activityEqLocation">Costa de Guerrero</span>
-              </div>
-              
-              <!-- Fecha y hora de ocurrencia -->
-              <div class="jquake-eew-datetime" id="activityEqTime">2026/09/18 23:30:37 (Hora local)</div>
-              
-              <!-- Recuadro de Intensidad Máxima Estimada -->
-              <div class="jquake-eew-est-box" id="activityEqEstBox">
-                <div class="jquake-eew-est-label">
-                  <span data-i18n="activity.intensity">Intensidad</span>
-                  <span data-i18n="activity.maxEstimated">Máx. Estimada</span>
-                </div>
-                <div class="jquake-eew-est-num" id="activityEqEstNum">5</div>
-              </div>
-
-              <!-- Magnitud con barra morada -->
-              <div class="jquake-eew-metric-row">
-                <span class="jquake-eew-metric-lbl" data-i18n="sidebar.magnitude">Magnitud</span>
-                <div class="jquake-eew-metric-val-wrap">
-                  <span class="jquake-eew-metric-val" id="activityEqMag">7.9</span>
-                  <span class="jquake-eew-bar bar-purple"></span>
-                </div>
-              </div>
-
-              <!-- Profundidad con barra roja -->
-              <div class="jquake-eew-metric-row">
-                <span class="jquake-eew-metric-lbl" data-i18n="sidebar.depth">Profundidad</span>
-                <div class="jquake-eew-metric-val-wrap">
-                  <span class="jquake-eew-metric-val" id="activityEqDepth">10 km</span>
-                  <span class="jquake-eew-bar bar-red"></span>
-                </div>
-              </div>
-
-              <!-- Aviso legal / aclaración al pie de la tarjeta -->
-              <div class="jquake-eew-disclaimer" data-i18n="activity.disclaimer">
-                Estimación preliminar automatizada. La precisión del epicentro depende del número de estaciones disponibles.
-              </div>
-            </div>
-          </div>
-
-          <!-- 2. Tarjeta de Sacudida Detectada -->
-          <div class="jquake-shaking-card" id="activityShakingCard" style="display: none;">
-            <div class="jquake-shaking-header">
-              <span data-i18n="activity.shakingDetected">Sacudida Detectada</span>
-            </div>
-            <div class="jquake-shaking-body">
-              <div class="jquake-shaking-top-row">
-                <div class="jquake-shaking-label-stack">
-                  <span data-i18n="activity.realTime">Tiempo Real</span>
-                  <span>Intensidad Máxima</span>
-                </div>
-                <div class="jquake-shaking-int-square" id="activityShakingIntSquare">
-                  <span id="activityShakingIntNum">1</span>
-                </div>
-              </div>
-
-              <!-- Lista de estaciones/regiones que detectan sacudida -->
-              <div class="jquake-shaking-stations-list" id="activityShakingList">
-              </div>
-            </div>
-          </div>
-
-        </div>
+      <!-- ------------------------------------------------------------------
+           PANEL DE TSUNAMIS (ALERTAS OFICIALES DEL CAT-SEMAR Y DEL PTWC)
+           ------------------------------------------------------------------ -->
+      <div class="monitor-sidebar-panel" id="panelTsunami" style="display: none;">
+        <div class="tsunami-scroll" id="tsunamiScroll"></div>
       </div>
 
       <!-- ------------------------------------------------------------------
@@ -306,12 +206,24 @@
          2. BARRA DE HERRAMIENTAS VERTICAL FLOTANTE
          ==================================================================== -->
     <div class="vertical-icon-toolbar">
-      <button class="vert-icon-btn active" id="btnLive" data-i18n-title="sidebar.intensitiesView" title="Vista de Intensidades">ⓘ</button>
+      <button class="vert-icon-btn active" id="btnLive" data-i18n-title="sidebar.intensitiesView" title="Vista de Intensidades">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+          <circle cx="12" cy="12" r="9"></circle>
+          <path d="M12 11v5M12 7.6v.1" />
+        </svg>
+      </button>
             <button class="vert-icon-btn" id="btnActivity" data-i18n-title="toolbar.activity" title="Actividad">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M2 12h4l2-6 4 13 3-9 2 4 1-2h4" />
         </svg>
         <span class="activity-badge-dot" id="activityBadgeDot" style="display: none;"></span>
+      </button>
+      <button class="vert-icon-btn" id="btnTsunami" data-i18n-title="toolbar.tsunami" title="Tsunamis">
+        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 3.2 2.4 20h19.2z" />
+          <path d="M7.4 16.2c1.1-1.5 2.1-1.5 3.1 0s2 1.5 3 0 2-1.5 3.1 0" />
+        </svg>
+        <span class="tsunami-badge-dot" id="tsunamiBadgeDot" style="display: none;"></span>
       </button>
       <button class="vert-icon-btn" id="btnToggleNarrator" data-i18n-title="toolbar.narrator" title="Narrador Activo" style="display: none; color: #38bdf8;">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -359,12 +271,6 @@
         <canvas id="mapCanvas"></canvas>
       </div>
 
-      <div class="seismic-candidate-banner" id="seismicCandidate" role="status" aria-live="polite" hidden>
-        <strong data-i18n="candidate.title">Coincidencia de estaciones (experimental)</strong>
-        <span id="seismicCandidateCount"></span>
-        <span data-i18n="candidate.disclaimer">No confirma un sismo. Sin epicentro ni magnitud; puede ser ruido.</span>
-      </div>
-
       <!-- Leyenda flotante (siempre visible): colores de estaciones por intensidad MMI y símbolo de epicentro -->
       <div class="mercalli-legend-card" id="mercalliLegend">
         <div class="mercalli-legend-title">
@@ -387,6 +293,9 @@
         <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="1">Intensidad 1</span><span class="legend-color-chip" style="background: #007aff;"></span></div>
         <div class="legend-scale-row"><span data-i18n="legend.rest">Reposo</span><span class="legend-color-chip" style="background: #001ee0;"></span></div>
       </div>
+
+      <!-- Color de las costas durante una alerta de tsunami -->
+      <div class="coast-legend" id="coastLegend"></div>
     </main>
 
     <!-- ====================================================================
@@ -421,14 +330,14 @@
                   <span class="mobile-metric-lbl" data-i18n="sidebar.magnitude">Magnitud</span>
                   <div class="mobile-metric-val-wrap">
                     <span class="mobile-metric-val" id="mobileMagVal">—</span>
-                    <span class="mobile-metric-bar bar-green" id="mobileMagBar"></span>
+                    <span class="mobile-metric-bar" id="mobileMagBar"></span>
                   </div>
                 </div>
                 <div class="mobile-metric-row">
                   <span class="mobile-metric-lbl" data-i18n="sidebar.depth">Profundidad</span>
                   <div class="mobile-metric-val-wrap">
                     <span class="mobile-metric-val" id="mobileDepthVal">—</span>
-                    <span class="mobile-metric-bar bar-cyan" id="mobileDepthBar"></span>
+                    <span class="mobile-metric-bar" id="mobileDepthBar"></span>
                   </div>
                 </div>
               </div>
@@ -480,6 +389,10 @@
           </div>
         </div>
         <!-- PESTAÑA 3: AJUSTES (EL CONTENIDO SE REUBICA AQUÍ EN MÓVIL, Y EN EL PANEL LATERAL EN ESCRITORIO) -->
+        <div class="mobile-tab-view" id="mobileViewTsunami">
+          <div class="mobile-card-scroll-body" id="mobileTsunamiScroll"></div>
+        </div>
+
         <div class="mobile-tab-view" id="mobileViewSettings">
           <div class="mobile-single-card">
             <div class="mobile-card-header" style="padding: 6px 10px;">
@@ -504,6 +417,16 @@
             </svg>
           </div>
           <span class="mobile-nav-label" data-i18n="mobile.nav.live">Tiempo Real</span>
+        </button>
+        <button class="mobile-nav-btn" data-tab="tsunami" id="mobNavBtnTsunami">
+          <div class="mobile-nav-icon">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3.2 2.4 20h19.2z" />
+              <path d="M7.4 16.2c1.1-1.5 2.1-1.5 3.1 0s2 1.5 3 0 2-1.5 3.1 0" />
+            </svg>
+            <span class="tsunami-badge-dot" id="mobileTsunamiBadgeDot" style="display: none;"></span>
+          </div>
+          <span class="mobile-nav-label" data-i18n="mobile.nav.tsunami">Tsunami</span>
         </button>
         <button class="mobile-nav-btn" data-tab="settings" id="mobNavBtnSettings">
           <div class="mobile-nav-icon">⚙</div>
@@ -730,6 +653,8 @@
   <script type="module">
     import { SeismicMonitorEngine } from '/desing/scripts/monitor-engine.js';
     import { SeedLinkUIManager } from '/desing/scripts/seedlink-ui.js';
+    import { panelTheme, magnitudeColor, depthColor, quakeCardHtml, shakingCardHtml, shakingRegions } from '/desing/scripts/quake-panel.js';
+    import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
     import { UpdatesUIManager } from '/desing/scripts/updates-ui.js';
     import { applyTranslations, setLanguage, getLanguage, formatEventDate, t } from '/desing/scripts/i18n.js';
     import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource } from '/desing/scripts/display-settings.js';
@@ -746,6 +671,20 @@
 
     // 3. Inicializar Gestor de Actualizaciones (UI al inicio del monitor con paginación)
     const updatesUI = new UpdatesUIManager();
+
+    // 4. Alertas oficiales de tsunami
+    const tsunami = new TsunamiMonitor(engine, {
+      onShow: () => {
+        switchSidebarTab('tsunami');
+        switchMobileTab('tsunami');
+      },
+      onEnd: () => {
+        if (currentSidebarTab !== 'tsunami') return;
+        switchSidebarTab('intensities');
+        switchMobileTab('info');
+      },
+    });
+    seedlinkUI.onTsunamiState = (state) => tsunami.update(state);
 
     // =========================================================================
     // CONTROL DE PESTAÑAS (VISTA DE INTENSIDADES VS ACTIVIDAD)
@@ -850,8 +789,8 @@
     }
 
     function switchSidebarTab(tab) {
-      const panels = { intensities: 'panelIntensities', activity: 'panelActivity', settings: 'panelSettings' };
-      const buttons = { intensities: 'btnLive', activity: 'btnActivity', settings: 'btnSettings' };
+      const panels = { intensities: 'panelIntensities', activity: 'panelActivity', tsunami: 'panelTsunami', settings: 'panelSettings' };
+      const buttons = { intensities: 'btnLive', activity: 'btnActivity', tsunami: 'btnTsunami', settings: 'btnSettings' };
       if (!panels[tab]) tab = 'intensities';
       currentSidebarTab = tab;
 
@@ -869,21 +808,8 @@
 
     document.getElementById('btnLive')?.addEventListener('click', () => switchSidebarTab('intensities'));
     document.getElementById('btnActivity')?.addEventListener('click', () => switchSidebarTab('activity'));
+    document.getElementById('btnTsunami')?.addEventListener('click', () => switchSidebarTab('tsunami'));
     document.getElementById('btnSettings')?.addEventListener('click', () => switchSidebarTab('settings'));
-
-    function getIntensityTheme(intVal) {
-      if (intVal >= 10) return { bg: '#a855f7', text: '#ffffff' }; // X+: Púrpura
-      if (intVal >= 9) return { bg: '#880e4f', text: '#ffffff' };  // IX: Carmesí violento
-      if (intVal >= 8) return { bg: '#be0f0f', text: '#ffffff' };  // VIII: Rojo oscuro
-      if (intVal >= 7) return { bg: '#ff2626', text: '#ffffff' };  // VII: Rojo brillante
-      if (intVal >= 6) return { bg: '#ea580c', text: '#ffffff' };  // VI: Naranja rojizo fuerte
-      if (intVal >= 5) return { bg: '#ffd200', text: '#0f172a' };  // V: Amarillo cálido
-      if (intVal >= 4) return { bg: '#f97316', text: '#ffffff' };  // IV: Naranja brillante
-      if (intVal >= 3) return { bg: '#059669', text: '#ffffff' };  // III: Verde esmeralda suave
-      if (intVal >= 2) return { bg: '#00d4ba', text: '#0f172a' };  // II: Cian / Turquesa
-      if (intVal >= 1) return { bg: '#1f759c', text: '#ffffff' };  // I: Azul / Cian característico JQuake (como la imagen)
-      return { bg: '#001ee0', text: '#ffffff' };
-    }
 
     function isAmStation(st) {
       if (!st) return false;
@@ -932,6 +858,13 @@
              netName.includes('marn') ||
              source.includes('salvador') ||
              source.includes('marn');
+    }
+
+    // Solo reescribe el contenido si cambió, para no perder el desplazamiento ni redibujar de más
+    function setHtml(el, html) {
+      if (el.lastHtml === html) return;
+      el.lastHtml = html;
+      el.innerHTML = html;
     }
 
     function handleEngineStateChange(snapshot, { rerender = false } = {}) {
@@ -1028,10 +961,10 @@
       // 2. Cuando FINALIZA toda la actividad (transición de activo a inactivo), si estaba en Actividad, regresa a Vista de Intensidades
       else if (!isCurrentlyActive && hadActivityBefore) {
         if (currentSidebarTab === 'activity') {
-          switchSidebarTab('intensities');
+          switchSidebarTab(tsunami.isActive ? 'tsunami' : 'intensities');
         }
         if (typeof switchMobileTab === 'function') {
-          switchMobileTab('info');
+          switchMobileTab(tsunami.isActive ? 'tsunami' : 'info');
         }
       }
 
@@ -1042,173 +975,26 @@
       // =======================================================================
       const activityEmpty = document.getElementById('activityEmptyScreen');
       const activityScroll = document.getElementById('activityActiveScroll');
-      const activityEqCard = document.getElementById('activityEqCard');
-      const activityShakingCard = document.getElementById('activityShakingCard');
+      const activeEventsList = (snapshot.activeEvents && snapshot.activeEvents.length > 0)
+        ? snapshot.activeEvents
+        : (snapshot.activeEvent ? [snapshot.activeEvent] : []);
 
-      if (!hasAbnormal && !hasActiveEvent) {
-        // Estado Vacío (Sin actividad sísmica para mostrar)
-        if (activityEmpty) activityEmpty.style.display = 'flex';
-        if (activityScroll) activityScroll.style.display = 'none';
-        if (activityEqCard) activityEqCard.style.display = 'none';
-        if (activityShakingCard) activityShakingCard.style.display = 'none';
-      } else {
-        // Hay actividad en curso
-        if (activityEmpty) activityEmpty.style.display = 'none';
-        if (activityScroll) activityScroll.style.display = 'flex';
+      // Tarjetas de los sismos en curso y de la sacudida detectada (escritorio y móvil)
+      let activityHtml = activeEventsList
+        .map((ev, idx) => quakeCardHtml(ev, activeEventsList.length > 1 ? idx + 1 : null))
+        .join('');
+      const eventRegions = hasActiveEvent ? snapshot.topRegions || [] : [];
+      const shaking = shakingRegions([...activeNonAmStations, ...eventRegions.map((r) => ({ state: r.name, int: r.int, pga: r.pga }))]);
+      if (shaking.length > 0) {
+        let maxInt = Math.max(1, ...activeNonAmStations.map((st) => Number(st.int) || 1));
+        if (hasActiveEvent && snapshot.realtimeMaxInt > maxInt) maxInt = snapshot.realtimeMaxInt;
+        activityHtml += shakingCardHtml(shaking, maxInt);
+      }
 
-        // 1. Tarjetas de Sismos en Progreso (Soporte simultáneo de hasta 2 sismos)
-        const activeEventsList = (snapshot.activeEvents && snapshot.activeEvents.length > 0)
-          ? snapshot.activeEvents
-          : (snapshot.activeEvent ? [snapshot.activeEvent] : []);
-
-        const eqContainer = document.getElementById('activityEqContainer');
-        if (activeEventsList.length > 0) {
-          if (activityEqCard) activityEqCard.style.display = 'none'; // Usar contenedor dinámico
-
-          if (eqContainer) {
-            eqContainer.style.display = 'flex';
-            eqContainer.innerHTML = activeEventsList.map((ev, idx) => {
-              const d = ev.startTimeEpoch ? new Date(ev.startTimeEpoch) : (ev.timeEpoch ? new Date(ev.timeEpoch) : new Date());
-              const pad = (n) => String(n).padStart(2, '0');
-              const timeText = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())} ${t('activity.localTime')}`;
-
-              const maxTheor = (ev.mag >= 7.8 ? 9
-                : ev.mag >= 7.2 ? 8
-                : ev.mag >= 6.5 ? 7
-                : ev.mag >= 5.8 ? 6
-                : ev.mag >= 5.0 ? 5
-                : ev.mag >= 4.2 ? 4
-                : ev.mag >= 3.4 ? 3
-                : ev.mag >= 2.6 ? 2 : 1);
-              const estInt = Math.min(maxTheor, Math.max(1, Math.round(Number(ev.maxIntensity || maxTheor))));
-              const theme = getIntensityTheme(estInt);
-              const estStr = formatIntensity(estInt);
-              const estBg = theme.bg;
-              const estColor = theme.text;
-
-              const depthVal = ev.depth !== undefined && ev.depth !== null ? Math.round(ev.depth) : 10;
-              const reportNum = ev.reportNumber || 1;
-
-              return `
-                <div class="jquake-eew-card" style="display: flex; margin-bottom: 8px;">
-                  <div class="jquake-eew-header">
-                    <div class="jquake-eew-pill-sismo">${t('activity.quake')} ${activeEventsList.length > 1 ? `#${idx + 1}` : ''}</div>
-                    <div class="jquake-eew-pill-report" style="background: ${ev.status === 'CONFIRMED' || ev.confirmed ? 'rgba(34, 197, 94, 0.2)' : 'rgba(245, 158, 11, 0.2)'}; color: ${ev.status === 'CONFIRMED' || ev.confirmed ? '#4ade80' : '#fbbf24'}; border: 1px solid ${ev.status === 'CONFIRMED' || ev.confirmed ? '#22c55e' : '#f59e0b'};">${ev.status === 'CONFIRMED' || ev.confirmed ? t('activity.confirmedBadge') : t('activity.inProgress')}</div>
-                                        <span style="font-size: 11px; color: #38bdf8; font-family: monospace; font-weight: 700; margin-left: auto; letter-spacing: 0.5px; text-transform: uppercase;">${t('activity.report')} #${reportNum}</span>
-                  </div>
-                  <div class="jquake-eew-body">
-                    <div class="jquake-eew-location-row">
-                      <span class="jquake-eew-loc-name">${ev.location || t('activity.defaultLocation')}</span>
-                    </div>
-                    <div class="jquake-eew-datetime">${timeText}</div>
-                    <div class="jquake-eew-est-box" style="background: ${estBg}; color: ${estColor};">
-                      <div class="jquake-eew-est-label" style="color: ${estColor};">
-                        <span>${t('activity.intensity')}</span>
-                        <span>${t('activity.maxEstimated')}</span>
-                      </div>
-                      <div class="jquake-eew-est-num" style="color: ${estColor};">${estStr}</div>
-                    </div>
-                    <div class="jquake-eew-metric-row">
-                      <span class="jquake-eew-metric-lbl">${t('activity.magnitude')}</span>
-                      <div class="jquake-eew-metric-val-wrap">
-                        <span class="jquake-eew-metric-val">${Number(ev.mag || 0).toFixed(1)}</span>
-                        <span class="jquake-eew-bar bar-purple"></span>
-                      </div>
-                    </div>
-                    <div class="jquake-eew-metric-row">
-                      <span class="jquake-eew-metric-lbl">${t('activity.depth')}</span>
-                      <div class="jquake-eew-metric-val-wrap">
-                        <span class="jquake-eew-metric-val">${depthVal} km</span>
-                        <span class="jquake-eew-bar bar-red"></span>
-                      </div>
-                    </div>
-                    <div class="jquake-eew-disclaimer">${ev.status === 'CONFIRMED' || ev.confirmed ? t('activity.confirmed', { level: ev.clusterLevel || 3 }) : t('activity.refining', { level: ev.clusterLevel || 1 })}</div>
-                  </div>
-                </div>
-              `;
-            }).join('');
-          }
-        } else {
-          if (eqContainer) {
-            eqContainer.style.display = 'none';
-            eqContainer.innerHTML = '';
-          }
-          if (activityEqCard) activityEqCard.style.display = 'none';
-        }
-
-        // 2. Tarjeta de Sacudida Detectada
-        if (activityShakingCard) {
-          const hasShakingData = activeNonAmStations.length > 0 || (snapshot.activeEvent && snapshot.topRegions && snapshot.topRegions.length > 0);
-
-          if (hasShakingData) {
-            activityShakingCard.style.display = 'flex';
-
-            // Calcular máxima intensidad registrada en tiempo real por estaciones no-AM
-            let maxInt = 1;
-            activeNonAmStations.forEach(s => {
-              const val = Number(s.int || 1);
-              if (val > maxInt) maxInt = val;
-            });
-            if (snapshot.realtimeMaxInt && snapshot.realtimeMaxInt > maxInt && snapshot.activeEvent) {
-              maxInt = snapshot.realtimeMaxInt;
-            }
-
-            const intSquare = document.getElementById('activityShakingIntSquare');
-            const intNum = document.getElementById('activityShakingIntNum');
-            const theme = getIntensityTheme(maxInt);
-
-            if (intSquare) {
-              intSquare.style.background = theme.bg;
-              intSquare.style.color = theme.text;
-            }
-            if (intNum) {
-              intNum.innerText = formatIntensity(maxInt);
-            }
-
-            // Lista de estaciones/regiones con sacudida real (filtradas)
-            const shakingList = document.getElementById('activityShakingList');
-            if (shakingList) {
-              const sorted = [...activeNonAmStations].sort((a, b) => (b.int || 0) - (a.int || 0) || (b.pga || 0) - (a.pga || 0));
-
-              if (sorted.length > 0) {
-                shakingList.innerHTML = sorted.slice(0, 8).map(st => {
-                  const sInt = st.int || 1;
-                  const sTheme = getIntensityTheme(sInt);
-                  const sRoman = formatIntensity(sInt);
-                  const name = st.state ? `${st.state} — ${st.site || st.code}` : (st.site || st.name || st.code);
-                  const pgaVal = `${Math.max(0.1, Number(st.pga || 0.1)).toFixed(1)} gal`;
-                  return `
-                    <div class="jquake-shaking-station-row">
-                      <div class="jquake-shaking-station-chip" style="background: ${sTheme.bg}; color: ${sTheme.text};">
-                        ${sRoman}
-                      </div>
-                      <span class="jquake-shaking-station-name" title="${name} (${st.code})">${name}</span>
-                      <span class="jquake-shaking-station-sub">${pgaVal}</span>
-                    </div>
-                  `;
-                }).join('');
-              } else if (snapshot.topRegions && snapshot.topRegions.length > 0) {
-                shakingList.innerHTML = snapshot.topRegions.map(reg => {
-                  const rTheme = getIntensityTheme(reg.int);
-                  const rRoman = formatIntensity(reg.int);
-                  return `
-                    <div class="jquake-shaking-station-row">
-                      <div class="jquake-shaking-station-chip" style="background: ${rTheme.bg}; color: ${rTheme.text};">
-                        ${rRoman}
-                      </div>
-                      <span class="jquake-shaking-station-name">${reg.name}</span>
-                      <span class="jquake-shaking-station-sub">${reg.pga.toFixed(1)} gal</span>
-                    </div>
-                  `;
-                }).join('');
-              } else {
-                shakingList.innerHTML = `<div style="font-size: 11px; color: #94a3b8; font-style: italic;">${t('activity.monitoring')}</div>`;
-              }
-            }
-          } else {
-            activityShakingCard.style.display = 'none';
-          }
-        }
+      if (activityEmpty) activityEmpty.style.display = isCurrentlyActive ? 'none' : 'flex';
+      if (activityScroll) {
+        activityScroll.style.display = isCurrentlyActive ? 'flex' : 'none';
+        setHtml(activityScroll, activityHtml);
       }
 
       // =======================================================================
@@ -1219,7 +1005,7 @@
       const jLocationTitle = document.getElementById('jquakeLocationTitle');
       const jBigIntBox = document.getElementById('jquakeBigIntBox');
       const jIntensityNum = document.getElementById('jquakeIntensityNum');
-      const jDepthVal = document.getElementById('jquakeDepthVal') || document.getElementById('jquakeLastReportTime');
+      const jDepthVal = document.getElementById('jquakeDepthVal');
       const jMagVal = document.getElementById('jquakeMagVal');
       const jEventSubtitle = document.getElementById('jquakeEventSubtitle');
 
@@ -1244,8 +1030,14 @@
 
       const depthKm = savedEv ? Math.round(Number(savedEv.depth)) : null;
       const magNum = savedEv ? Number(savedEv.mag ?? savedEv.magnitude) : null;
-      if (jDepthVal) jDepthVal.innerText = depthKm !== null ? `${depthKm}km` : '—';
+      if (jDepthVal) jDepthVal.innerHTML = depthKm !== null ? `${depthKm}<small>km</small>` : '—';
       if (jMagVal) jMagVal.innerText = magNum !== null ? magNum.toFixed(1) : '—';
+      const magBarColor = magNum !== null ? magnitudeColor(magNum) : 'transparent';
+      const depthBarColor = depthKm !== null ? depthColor(depthKm) : 'transparent';
+      const jMagBar = document.getElementById('jquakeMagBar');
+      const jDepthBar = document.getElementById('jquakeDepthBar');
+      if (jMagBar) jMagBar.style.background = magBarColor;
+      if (jDepthBar) jDepthBar.style.background = depthBarColor;
       
       if (jEventSubtitle) {
         const isInter = Boolean(savedEv && (
@@ -1263,7 +1055,7 @@
       if (jBigIntBox && jIntensityNum) {
         if (savedEv && savedEv.intensityKnown !== false) {
           const intVal = Math.max(1, Math.min(10, Math.round(Number(savedEv.maxIntensity || 1))));
-          const theme = getIntensityTheme(intVal);
+          const theme = panelTheme(intVal);
           jBigIntBox.style.background = theme.bg;
           jBigIntBox.style.color = theme.text;
           jIntensityNum.innerText = formatIntensity(intVal);
@@ -1296,12 +1088,8 @@
       if (mobDepthVal) mobDepthVal.innerText = depthKm !== null ? `${depthKm}km` : '—';
       if (mobMagVal) mobMagVal.innerText = magNum !== null ? magNum.toFixed(1) : '—';
 
-      if (mobMagBar) {
-        mobMagBar.className = 'mobile-metric-bar ' + (magNum >= 6.5 ? 'bar-amber' : (magNum >= 5.0 ? 'bar-cyan' : 'bar-green'));
-      }
-      if (mobDepthBar) {
-        mobDepthBar.className = 'mobile-metric-bar ' + (depthKm > 70 ? 'bar-red' : (depthKm > 30 ? 'bar-amber' : 'bar-cyan'));
-      }
+      if (mobMagBar) mobMagBar.style.background = magBarColor;
+      if (mobDepthBar) mobDepthBar.style.background = depthBarColor;
 
       const isInterEvent = Boolean(savedEv && (
         savedEv.isInter ||
@@ -1320,7 +1108,7 @@
       if (mobBigIntBox && mobIntensityNum) {
         if (savedEv && savedEv.intensityKnown !== false) {
           const intVal = Math.max(1, Math.min(10, Math.round(Number(savedEv.maxIntensity || 1))));
-          const theme = getIntensityTheme(intVal);
+          const theme = panelTheme(intVal);
           mobBigIntBox.style.background = theme.bg;
           mobBigIntBox.style.color = theme.text;
           mobIntensityNum.innerText = formatIntensity(intVal);
@@ -1350,74 +1138,9 @@
       const mobActEmpty = document.getElementById('mobileActivityEmptyScreen');
       const mobActActive = document.getElementById('mobileActivityActiveContainer');
       if (mobActEmpty && mobActActive) {
-        if (!hasAbnormal && !hasActiveEvent) {
-          mobActEmpty.style.display = 'block';
-          mobActActive.style.display = 'none';
-          mobActActive.innerHTML = '';
-        } else {
-          mobActEmpty.style.display = 'none';
-          mobActActive.style.display = 'flex';
-          const activeEventsList = (snapshot.activeEvents && snapshot.activeEvents.length > 0)
-            ? snapshot.activeEvents
-            : (snapshot.activeEvent ? [snapshot.activeEvent] : []);
-
-          let html = '';
-          if (activeEventsList.length > 0) {
-            html += activeEventsList.map((ev, idx) => {
-              const maxTheor = (ev.mag >= 7.8 ? 9 : ev.mag >= 7.2 ? 8 : ev.mag >= 6.5 ? 7 : ev.mag >= 5.8 ? 6 : ev.mag >= 5.0 ? 5 : ev.mag >= 4.2 ? 4 : ev.mag >= 3.4 ? 3 : ev.mag >= 2.6 ? 2 : 1);
-              const estInt = Math.min(maxTheor, Math.max(1, Math.round(Number(ev.maxIntensity || maxTheor))));
-              const theme = getIntensityTheme(estInt);
-              const estStr = formatIntensity(estInt);
-              const d = ev.startTimeEpoch ? new Date(ev.startTimeEpoch) : (ev.timeEpoch ? new Date(ev.timeEpoch) : new Date());
-              const pad = (n) => String(n).padStart(2, '0');
-              const timeTxt = `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
-              return `
-                <div style="background: #182332; border: 1px solid #202d3e; border-radius: 7px; padding: 8px 10px;">
-                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                    <span style="font-size: 11px; font-weight: 800; color: #f1f5f9;">${t('activity.quake').toUpperCase()} ${activeEventsList.length > 1 ? `#${idx + 1}` : ''}</span>
-                    <span style="font-size: 9px; font-weight: 700; color: #38bdf8; background: rgba(56,189,248,0.18); padding: 1px 5px; border-radius: 3px;">${t('activity.report')} #${ev.reportNumber || 1}</span>
-                  </div>
-                  <div style="font-size: 12px; font-weight: 700; color: #ffffff; margin-bottom: 2px;">${ev.location || t('activity.defaultLocation')}</div>
-                  <div style="font-size: 9.5px; color: #94a3b8; margin-bottom: 6px;">${timeTxt}${t('activity.hrsSuffix')}</div>
-                  <div style="display: flex; align-items: center; justify-content: space-between; background: #0f1723; padding: 4px 8px; border-radius: 5px;">
-                    <span style="font-size: 10px; color: #cbd5e1;">${t('activity.maxIntensityShort')}</span>
-                    <span style="font-size: 13px; font-weight: 900; background: ${theme.bg}; color: ${theme.text}; padding: 1px 6px; border-radius: 4px;">${estStr}</span>
-                  </div>
-                  <div style="display: flex; justify-content: space-between; margin-top: 4px; font-size: 10px; color: #94a3b8;">
-                    <span>${t('activity.magnitudeShort')} <b style="color: #38bdf8;">${Number(ev.mag || 0).toFixed(1)}</b></span>
-                    <span>${t('activity.depthShort')} <b style="color: #f59e0b;">${Math.round(ev.depth || 10)} km</b></span>
-                  </div>
-                </div>
-              `;
-            }).join('');
-          }
-          if (activeNonAmStations.length > 0) {
-            html += `
-              <div style="background: #182332; border: 1px solid #202d3e; border-radius: 7px; padding: 8px;">
-                <div style="font-size: 10px; font-weight: 800; color: #cbd5e1; margin-bottom: 5px;">${t('activity.stationsShaking')}</div>
-                <div style="display: flex; flex-direction: column; gap: 4px;">
-                  ${activeNonAmStations.slice(0, 5).map(st => {
-                    const sInt = st.int || 1;
-                    const sTheme = getIntensityTheme(sInt);
-                    const sRoman = formatIntensity(sInt);
-                    const stName = st.site || st.name || st.code;
-                    const pgaVal = `${Math.max(0.1, Number(st.pga || 0.1)).toFixed(1)} gal`;
-                    return `
-                      <div style="display: flex; align-items: center; justify-content: space-between; background: #0e1622; padding: 3px 6px; border-radius: 4px;">
-                        <div style="display: flex; align-items: center; gap: 5px;">
-                          <span style="background: ${sTheme.bg}; color: ${sTheme.text}; font-size: 8px; font-weight: 800; padding: 1px 4px; border-radius: 3px;">${sRoman}</span>
-                          <span style="font-size: 10px; color: #f1f5f9; max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">${stName}</span>
-                        </div>
-                        <span style="font-size: 9.5px; font-family: monospace; color: #38bdf8;">${pgaVal}</span>
-                      </div>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
-            `;
-          }
-          mobActActive.innerHTML = html;
-        }
+        mobActEmpty.style.display = isCurrentlyActive ? 'none' : 'block';
+        mobActActive.style.display = isCurrentlyActive ? 'flex' : 'none';
+        setHtml(mobActActive, isCurrentlyActive ? activityHtml : '');
       }
     }
 
@@ -1490,15 +1213,17 @@
     // CONTROLADOR DE NAVEGACIÓN MÓVIL (DOCK INFERIOR: INFORMACIÓN Y TIEMPO REAL)
     // =========================================================================
     function switchMobileTab(tabKey) {
-      const tabs = ['info', 'live', 'settings'];
+      const tabs = ['info', 'live', 'tsunami', 'settings'];
       const viewMap = {
         info: document.getElementById('mobileViewInfo'),
         live: document.getElementById('mobileViewLive'),
+        tsunami: document.getElementById('mobileViewTsunami'),
         settings: document.getElementById('mobileViewSettings'),
       };
       const btnMap = {
         info: document.getElementById('mobNavBtnInfo'),
         live: document.getElementById('mobNavBtnLive'),
+        tsunami: document.getElementById('mobNavBtnTsunami'),
         settings: document.getElementById('mobNavBtnSettings'),
       };
 
@@ -1526,6 +1251,7 @@
 
     document.getElementById('mobNavBtnInfo')?.addEventListener('click', () => switchMobileTab('info'));
     document.getElementById('mobNavBtnLive')?.addEventListener('click', () => switchMobileTab('live'));
+    document.getElementById('mobNavBtnTsunami')?.addEventListener('click', () => switchMobileTab('tsunami'));
     document.getElementById('mobNavBtnSettings')?.addEventListener('click', () => switchMobileTab('settings'));
 
     // =========================================================================
@@ -1642,6 +1368,7 @@
 
     window.addEventListener('sismosmex:languagechange', () => {
       syncSettingsForm();
+      tsunami.render();
       if (lastEngineSnapshot) handleEngineStateChange(lastEngineSnapshot, { rerender: true });
       seedlinkUI.renderEarthquakeHistory();
     });
@@ -1702,6 +1429,7 @@
         levelEl.style.border = `1px solid ${color}`;
       }
 
+      let alertEventId = null;
       let remainingSec = Math.round(duracion);
       if (timerEl) timerEl.innerText = `${remainingSec}s`;
 
@@ -1710,9 +1438,8 @@
         if (timerEl) timerEl.innerText = `${Math.max(0, remainingSec)}s`;
         if (remainingSec <= 0) {
           detenerAlertaSismica(true);
-          if (engine && engine.state.activeEvent) {
-            engine.clearActiveEvent();
-          }
+          // Solo retira el evento que inició la propia alerta, nunca un sismo que ya estaba en curso
+          if (alertEventId && engine.state.activeEvent?.id === alertEventId) engine.clearActiveEvent();
         }
       }, 1000);
 
@@ -1755,6 +1482,7 @@
         };
         const simMag = magMap[nivel.trim().toUpperCase()] || 7.2;
         engine.triggerEvent(16.85, -99.90, simMag, 16, `Costa de Guerrero (Alerta ${nivel})`);
+        alertEventId = engine.state.activeEvent?.id ?? null;
       }
 
       console.log(
@@ -1838,9 +1566,12 @@
       alerta: (zonas = 'Guerrero, Michoacán y Valle de México', segundos = 40) => engine.audioManager?.narrateEarlyAlert({ estados: zonas, seconds: segundos }),
       boletin: (loc = '20 km al sureste de Acapulco, Guerrero', mag = 5.7, prof = 15) => engine.audioManager?.narrateBulletin({ location: loc, magnitude: mag, depth: prof }),
       intensidad: (int = 'fuerte', reg = ['Guerrero', 'Oaxaca']) => engine.audioManager?.narrateIntensity(int, reg),
-      tsunami: (riesgo = false) => engine.audioManager?.narrateTsunamiRisk(riesgo),
       sinNovedad: () => engine.audioManager?.narrator?.announceNoNews(),
     };
+
+    // Simulacro de tsunami en todos los monitores
+    window.simularTsunami = () => fetch('/api/tsunami/drill', { method: 'POST' });
+    window.detenerTsunami = () => fetch('/api/tsunami/drill/stop', { method: 'POST' });
 
     // Simular sismo y guardado de eventos
     window.simularSismo = (lat = 16.85, lon = -99.90, mag = 6.8, depth = 15, location = 'Costa de Guerrero') => {
@@ -1909,7 +1640,7 @@
     window.abrirActualizaciones = (pageIndex) => updatesUI.open(pageIndex);
     window.switchSidebarTab = switchSidebarTab;
     window.reproducirMeow = () => engine.audioManager.playMeowOnce();
-    window.verificarIntensidadModerada = (ev, intVal) => engine.checkAndPlayModerateExceededMeow(ev, intVal);
+    window.verificarIntensidadModerada = (ev, intVal) => engine.checkAndPlayModerateMeow(ev, intVal);
   </script>
 </body>
 </html>

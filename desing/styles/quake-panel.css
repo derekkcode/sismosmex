@@ -1,0 +1,602 @@
+/* ==========================================================================
+   PANEL LATERAL AL ESTILO DE LOS MONITORES JAPONESES
+   Sismo en curso, sacudida detectada, último sismo e historial
+   ========================================================================== */
+
+:root {
+  --panel-font: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Segoe UI", "Yu Gothic UI", "Noto Sans JP", sans-serif;
+  --panel-bg: #0b0f16;
+  --panel-card: #1c2941;
+  --panel-head: #30466f;
+}
+
+.monitor-sidebar {
+  background-color: var(--panel-bg);
+  border-right: none;
+  font-family: var(--panel-font);
+}
+
+.monitor-sidebar .settings-select,
+.monitor-sidebar .settings-btn {
+  font-family: inherit;
+}
+
+.sidebar-section-header {
+  background: var(--panel-head);
+  border-bottom: none;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+/* Tarjetas ---------------------------------------------------------------- */
+
+.quake-card,
+.event-hero-card,
+.sidebar-history-section {
+  background: var(--panel-card);
+  border-radius: 12px;
+  overflow: hidden;
+  font-family: var(--panel-font);
+  color: #ffffff;
+}
+
+.quake-card {
+  flex-shrink: 0;
+}
+
+.panel-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 4px 10px;
+  background: var(--panel-head);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.quake-card-head {
+  display: flex;
+  align-items: stretch;
+  height: 36px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.quake-head-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  background: #4b4e10;
+  color: #ffffff;
+  font-size: 16px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quake-head-report {
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  background: #e7e600;
+  color: #14140a;
+  font-size: 16px;
+}
+
+.quake-card.is-strong .quake-head-title {
+  background: repeating-linear-gradient(-55deg, #7d0f0f 0 14px, #1d0c0e 14px 28px);
+  text-shadow: 0 0 4px #000000, 0 0 4px #000000;
+}
+
+.quake-card.is-strong .quake-head-report {
+  background: #e31313;
+  color: #fff3b0;
+}
+
+.quake-card-body,
+.jma-card-body {
+  display: flex;
+  flex-direction: column;
+  padding: 12px;
+}
+
+.quake-place,
+.jma-location-text {
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.quake-time,
+.jma-time-text {
+  margin-top: 5px;
+  font-size: 15px;
+  line-height: 1.2;
+}
+
+.quake-time small {
+  font-size: 11px;
+  opacity: 0.8;
+}
+
+/* Recuadro de intensidad -------------------------------------------------- */
+
+.quake-intensity,
+.jma-intensity-banner {
+  display: flex;
+  align-items: center;
+  min-height: 84px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: #1f759c;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.quake-intensity {
+  margin: 10px 0 8px;
+}
+
+.quake-intensity-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 15px;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.quake-intensity-label b {
+  font-size: 24px;
+  font-weight: 600;
+}
+
+.jma-intensity-label {
+  flex: 1;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.quake-intensity-num,
+.jma-intensity-num {
+  flex: 0 0 auto;
+  min-width: 90px;
+  font-size: 54px;
+  font-weight: 500;
+  line-height: 1;
+  text-align: center;
+}
+
+/* Magnitud y profundidad -------------------------------------------------- */
+
+.quake-metric {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+}
+
+.quake-metric-label {
+  flex: 1;
+  font-size: 17px;
+}
+
+.quake-metric-value {
+  font-size: 40px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.quake-metric-value small {
+  margin-left: 2px;
+  font-size: 0.72em;
+}
+
+.quake-bar {
+  flex-shrink: 0;
+  width: 18px;
+  height: 40px;
+}
+
+.quake-note {
+  margin-top: 8px;
+  color: #b7ccf2;
+  font-size: 14px;
+  line-height: 1.3;
+}
+
+.quake-card.is-strong .quake-note {
+  color: #ffd24a;
+}
+
+/* Sacudida detectada ------------------------------------------------------ */
+
+.shaking-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+}
+
+.shaking-label {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: center;
+}
+
+.shaking-square {
+  flex: 0 0 88px;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  font-size: 46px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.shaking-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 3px 0;
+}
+
+.shaking-chip {
+  flex: 0 0 34px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.shaking-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 17px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shaking-pga {
+  flex-shrink: 0;
+  color: #9fb2d4;
+  font-size: 12px;
+}
+
+/* Panel de actividad ------------------------------------------------------ */
+
+.activity-active-scroll {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.activity-empty-screen {
+  min-height: 0;
+  background: transparent;
+}
+
+/* Último sismo e historial ------------------------------------------------ */
+
+#panelIntensities {
+  gap: 8px;
+  padding: 8px;
+  overflow-y: auto;
+}
+
+.sidebar-live-section {
+  display: block;
+  flex-shrink: 0;
+  padding: 0;
+}
+
+.event-hero-card {
+  display: block;
+}
+
+.jma-time-text {
+  margin-top: 10px;
+}
+
+.jma-location-text {
+  margin-top: 3px;
+}
+
+.jma-event-subtitle {
+  margin-top: 3px;
+  font-size: 14px;
+}
+
+.jma-event-subtitle:empty {
+  display: none;
+}
+
+.sidebar-history-section {
+  flex: 1 0 260px;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.history-scroll-list {
+  flex: 1;
+  display: block;
+  padding: 4px 8px;
+  overflow-y: auto;
+}
+
+.history-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 30px 16px;
+  color: #9fb2d4;
+  font-size: 14px;
+  text-align: center;
+}
+
+.history-card-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 5px;
+  border-radius: 9px;
+  cursor: pointer;
+}
+
+.history-card-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.history-card-item.selected {
+  background: rgba(122, 162, 235, 0.2);
+}
+
+.history-badge {
+  flex: 0 0 60px;
+  height: 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  border-radius: 10px;
+}
+
+.history-badge-label {
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.history-badge-num {
+  font-size: 34px;
+  font-weight: 500;
+  line-height: 1;
+}
+
+.history-details {
+  flex: 1;
+  min-width: 0;
+}
+
+.history-place {
+  display: -webkit-box;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.12;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.history-time {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 13px;
+}
+
+.history-chip {
+  padding: 0 4px;
+  border-radius: 4px;
+  background: rgba(86, 178, 255, 0.25);
+  color: #8fd0ff;
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.history-chip.is-preliminary {
+  background: rgba(245, 158, 11, 0.25);
+  color: #ffc25c;
+}
+
+.history-metrics {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin-top: 2px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.history-depth-label {
+  font-size: 12px;
+}
+
+.history-depth {
+  font-size: 16px;
+}
+
+.history-mag {
+  margin-left: auto;
+  font-size: 24px;
+  line-height: 0.95;
+}
+
+.history-mag small {
+  margin-right: 5px;
+  font-size: 17px;
+}
+
+.history-metrics .quake-bar {
+  width: 10px;
+  height: 18px;
+}
+
+.history-mag + .quake-bar {
+  height: 24px;
+}
+
+/* Barra de iconos, reloj y botones del mapa -------------------------------- */
+
+.vertical-icon-toolbar {
+  top: 0;
+  left: 280px;
+  gap: 4px;
+  padding: 6px;
+  background: var(--panel-bg);
+  border: none;
+  border-radius: 0 0 10px 0;
+  backdrop-filter: none;
+}
+
+.vert-icon-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  color: #a4a9b3;
+}
+
+.vert-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.vert-icon-btn.active {
+  background: #4b5160;
+  color: #ffffff;
+}
+
+.vert-icon-btn svg {
+  width: 23px;
+  height: 23px;
+}
+
+.activity-badge-dot {
+  top: 1px;
+  right: 1px;
+  width: 11px;
+  height: 11px;
+  background-color: #ffe600;
+  box-shadow: none;
+  animation: none;
+}
+
+.top-floating-header {
+  top: 10px;
+  left: 340px;
+}
+
+.top-timestamp-pill {
+  padding: 6px 14px;
+  background: var(--panel-bg);
+  border: none;
+  border-radius: 9px;
+  font-family: var(--panel-font);
+  font-size: 18px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.map-control-buttons {
+  left: 291px;
+}
+
+.map-control-btn {
+  width: 42px;
+  height: 42px;
+  background: var(--panel-bg);
+  border: none;
+  border-radius: 10px;
+  font-size: 26px;
+  font-weight: 400;
+}
+
+/* Teléfonos --------------------------------------------------------------- */
+
+@media (max-width: 768px) {
+  .mobile-bottom-container {
+    font-family: var(--panel-font);
+  }
+
+  .mobile-card-col,
+  .mobile-single-card {
+    background: var(--panel-card) !important;
+    border: none !important;
+    border-radius: 12px !important;
+  }
+
+  .mobile-card-header {
+    background: var(--panel-head) !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+  }
+
+  .mobile-big-int-num,
+  .mobile-metric-val {
+    font-family: inherit;
+    font-weight: 500;
+  }
+
+  .mobile-metric-bar {
+    width: 9px;
+    height: 18px;
+    border-radius: 0;
+  }
+
+  .mob-history-card {
+    background: rgba(255, 255, 255, 0.04);
+    border-color: transparent;
+  }
+
+  .mob-hist-metrics {
+    font-family: inherit;
+    font-size: 11px;
+  }
+
+  .mob-chip .quake-bar {
+    width: 6px;
+    height: 12px;
+  }
+
+  #mobileActivityScroll .quake-card {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+  }
+}

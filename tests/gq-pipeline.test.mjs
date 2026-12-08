@@ -125,6 +125,13 @@ test('three coherent stations remain a candidate and never become a located eart
   const candidates = pipeline.candidates(3, endMs - 40_000);
   assert.equal(candidates.length, 1);
   assert.equal(candidates[0].stations.length, 3);
+
+  // Mientras es reciente lleva un epicentro tentativo, solo para la animación del mapa
+  const [recent] = pipeline.candidates(3, candidates[0].firstPickMs + 30_000);
+  assert.ok(recent.estimate);
+  assert.ok(greatCircleKm(SAN_MARCOS.lat, SAN_MARCOS.lon, recent.estimate.lat, recent.estimate.lon) < 60);
+  const [old] = pipeline.candidates(3, candidates[0].firstPickMs + 61_000);
+  assert.equal(old?.estimate ?? null, null);
 });
 
 test('triggers whose arrival times cannot come from one source do not form a group', () => {
