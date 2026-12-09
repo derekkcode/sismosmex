@@ -78,10 +78,10 @@ test('una alerta que termina antes de enviarse no llega a los grupos', (t) => {
   assert.equal(sent.length, 0);
 });
 
-test('el mensaje de tsunami trae el peligro por estado, la indicación oficial y el crédito de las fuentes', () => {
+test('el mensaje de tsunami trae su imagen, el peligro por estado, la indicación oficial y el crédito de las fuentes', () => {
   const [alert] = buildAlerts(catEvents(CAT.slice(0, 1)), [PTWC], at('15:10:00'));
   const { text, picture } = buildTsunamiMessage(alert);
-  assert.equal(picture, undefined);
+  assert.deepEqual([...picture.image.subarray(0, 2)], [0xff, 0xd8], 'lleva la imagen con las costas en peligro');
   const lines = text.split('\n');
   assert.deepEqual(lines.slice(0, 3), ['*Alerta de tsunami*', 'Peligro alto en las costas de México', 'Sismo M 7.4: 135 km al Suroeste de Ciudad Hidalgo, Chiapas']);
   assert.match(text, /Hora del sismo: 17 de julio de 2026 a las 08:49:00 \(centro de México\)/);

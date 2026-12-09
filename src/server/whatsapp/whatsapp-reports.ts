@@ -264,11 +264,11 @@ export class WhatsAppReports {
 
   /** Con los boletines del sismo de Chiapas de julio de 2026 */
   private async sendTsunamiTest(chat: string): Promise<string> {
-    const { text } = buildTsunamiMessage(buildDrill(), 'PRUEBA: alerta de tsunami');
-    const [title, ...rest] = text.split('\n');
-    const message = [title, '_Esto es una prueba: no hay ninguna alerta de tsunami vigente._', ...rest].join('\n');
+    const message = buildTsunamiMessage(buildDrill(), 'PRUEBA: alerta de tsunami');
+    const [title, ...rest] = message.text.split('\n');
+    message.text = [title, '_Esto es una prueba: no hay ninguna alerta de tsunami vigente._', ...rest].join('\n');
     const { testGroup } = this.state;
-    await this.client.send(testGroup?.id || chat || await this.client.ownChat(), { text: message });
+    await this.client.send(testGroup?.id || chat || await this.client.ownChat(), message);
     return `[WhatsApp] Alerta de tsunami de prueba enviada ${testGroup ? `al grupo de prueba "${testGroup.name}"` : chat ? 'a este chat' : 'al chat del propio número'}.`;
   }
 

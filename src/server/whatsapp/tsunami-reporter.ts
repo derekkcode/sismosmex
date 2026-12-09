@@ -8,6 +8,7 @@
 import type { TsunamiAlert, TsunamiArea, TsunamiLevel } from '../tsunami/bulletins';
 import type { TsunamiState } from '../tsunami/tsunami-service';
 import { DATE_FORMAT, HOUR_FORMAT, type OutgoingMessage, type ReporterState } from './quake-reporter';
+import { renderReportImage } from './report-image';
 
 // La tabla de alturas por estado puede publicarse poco después del primer boletín: se espera para no exagerar el peligro
 const SETTLE_MS = 60_000;
@@ -80,7 +81,24 @@ export function buildTsunamiMessage(alert: TsunamiAlert, heading = 'Alerta de ts
     '',
     `Fuente: ${list(sources.map((source) => SOURCES[source]))}. Difundido por SismosMex; todos los créditos corresponden a los centros de alerta.`,
   ];
-  return { text: lines.join('\n') };
+  const message: OutgoingMessage = { text: lines.join('\n') };
+  try {
+    message.picture = renderReportImage({
+      latitude: alert.quake.lat,
+      longitude: alert.quake.lon,
+      magnitude: alert.quake.magnitude,
+      depth: alert.quake.depthKm,
+      place: alert.quake.place,
+      timeText: `${DATE_FORMAT.format(quakeMs(alert))} (centro de México)`,
+      title: heading,
+      intensity: 0,
+      intensityText: '',
+      tsunami: { coast: alert.coast, areas: alert.areas },
+    });
+  } catch (err) {
+    console.error('[WhatsApp] No se pudo crear la imagen de la alerta de tsunami; va sin ella:', err);
+  }
+  return message;
 }
 
 function endMessage(sent: SentTsunami): OutgoingMessage {
