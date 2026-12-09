@@ -86,8 +86,21 @@ En la consola del servidor:
 3. `whatsapp grupos` y `whatsapp grupo 1 4 5` eligen hasta tres grupos; `whatsapp activar` empieza a enviar.
 
 `whatsapp magnitud`, `whatsapp pausar` y `whatsapp desvincular` cambian la magnitud mínima (4.5), detienen los envíos y
-cierran la sesión. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`): equivale a una
-contraseña. Se conserva al reiniciar o actualizar el servidor.
+cierran la sesión. Los mismos comandos, sin la palabra `whatsapp`, se pueden escribir en el chat del número consigo
+mismo, y la respuesta llega ahí. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`):
+equivale a una contraseña. Se conserva al reiniciar o actualizar el servidor.
+
+En Railway, donde no hay consola:
+
+1. Agrega un volumen al servicio. La sesión y los ajustes se guardan en él (`whatsapp/`) y no se pierden al actualizar.
+2. En las variables del servicio agrega `WHATSAPP_NUMERO` con el número del chip, con código de país y sin `+` ni
+   espacios. `whatsapp` en la consola de una computadora donde ya esté vinculado muestra el número como lo usa WhatsApp.
+3. Al arrancar aparece en los registros un código de 8 letras. En el teléfono del chip: WhatsApp > Dispositivos
+   vinculados > Vincular un dispositivo > Vincular con el número de teléfono, y escribe el código.
+4. En el chat del chip consigo mismo escribe `grupos`, `grupo 1 2 3` y `activar`.
+
+Usa un solo servidor con el número (`whatsapp desvincular` en la computadora). Si la computadora ve que otro servidor
+envía reportes a los grupos, pausa los suyos para que no lleguen repetidos.
 
 Se reportan los sismos que publica el SSN, a menos de 150 km de México o desde M 6. Si el monitor detecta y confirma uno
 mayor a M 5.0 se adelanta un reporte preliminar, 45 s después de confirmarse para que la magnitud se estabilice, y se

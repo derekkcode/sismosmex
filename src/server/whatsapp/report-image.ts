@@ -8,7 +8,7 @@ import path from 'path';
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import { depthColor, magnitudeColor, panelTheme } from '../../../desing/scripts/quake-colors.js';
 import { greatCircleKm } from '../seedlink/gq-geo';
-import { REFERENCE_CITIES } from '../seedlink/location-names';
+import { MAP_CITIES } from './map-cities';
 
 export interface ReportImageData {
   latitude: number;
@@ -132,26 +132,33 @@ function drawMap(ctx: SKRSContext2D, quake: ReportImageData, centerY: number): v
   drawEpicenter(ctx, SIZE / 2, centerY);
 }
 
-/** Localidades de referencia, de la más cercana a la más lejana, sin que se encimen sus nombres */
+/** Capitales y ciudades grandes, de la más cercana a la más lejana, sin que se encimen sus nombres */
 function drawCities(ctx: SKRSContext2D, quake: ReportImageData, height: number, xOf: (lon: number) => number, yOf: (lat: number) => number): void {
   type Box = [left: number, top: number, right: number, bottom: number];
   const overlaps = (a: Box, b: Box) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
   const taken: Box[] = [
-    [SIZE / 2 - 60, height / 2 - 60, SIZE / 2 + 60, height / 2 + 60], // la X del epicentro
+    [SIZE / 2 - 50, height / 2 - 50, SIZE / 2 + 50, height / 2 + 50], // la X del epicentro
     [0, 0, 360, 100], // el logo y el nombre del monitor
   ];
   const distance = (city: { lat: number; lon: number }) => greatCircleKm(quake.latitude, quake.longitude, city.lat, city.lon);
 
+  const fits = (box: Box) => box[0] >= 10 && box[1] >= 10 && box[2] <= SIZE - 10 && box[3] <= height - 10 && !taken.some((other) => overlaps(box, other));
+
   ctx.font = font(26, 500);
-  ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   let drawn = 0;
-  for (const city of [...REFERENCE_CITIES].sort((a, b) => distance(a) - distance(b))) {
+  for (const city of [...MAP_CITIES].sort((a, b) => distance(a) - distance(b))) {
     const x = xOf(city.lon);
     const y = yOf(city.lat);
     const width = ctx.measureText(city.name).width;
-    const box: Box = [x - 10, y - 20, x + width + 24, y + 20];
-    if (box[0] < 10 || box[1] < 10 || box[2] > SIZE - 10 || box[3] > height - 10 || taken.some((other) => overlaps(box, other))) continue;
+    // El nombre va a la derecha del punto o, si ahí estorba, a la izquierda
+    const placements: [Box, number, CanvasTextAlign][] = [
+      [[x - 10, y - 20, x + width + 24, y + 20], x + 14, 'left'],
+      [[x - width - 24, y - 20, x + 10, y + 20], x - 14, 'right'],
+    ];
+    const placement = placements.find(([box]) => fits(box));
+    if (!placement) continue;
+    const [box, textX, align] = placement;
     taken.push(box);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath();
@@ -160,8 +167,9 @@ function drawCities(ctx: SKRSContext2D, quake: ReportImageData, height: number, 
     ctx.strokeStyle = COLORS.panel;
     ctx.lineWidth = 6;
     ctx.lineJoin = 'round';
-    ctx.strokeText(city.name, x + 14, y);
-    ctx.fillText(city.name, x + 14, y);
+    ctx.textAlign = align;
+    ctx.strokeText(city.name, textX, y);
+    ctx.fillText(city.name, textX, y);
     if (++drawn === MAX_CITIES) break;
   }
   ctx.textBaseline = 'alphabetic';

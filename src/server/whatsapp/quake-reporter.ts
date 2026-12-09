@@ -28,6 +28,10 @@ const GROUP_PAUSE_MS = 3000;
 const RETRY_MS = 60_000;
 const MAX_REMEMBERED = 100;
 
+// Los datos del SSN se difunden con su crédito
+const SSN_CREDIT = 'Esta información fue obtenida del sitio oficial del Servicio Sismológico Nacional (http://www.ssn.unam.mx/) ' +
+  'y difundida por el servicio de SismosMex. Todos los créditos corresponden al SSN.';
+
 const ROMAN = ['—', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 
 export interface SentReport {
@@ -69,7 +73,7 @@ export function buildReport(event: DetectedEarthquake, heading: string): Outgoin
     `Profundidad: ${Math.round(event.depth)} km`,
     ...(intensity ? [`Intensidad máxima estimada: ${ROMAN[intensity]}`] : []),
     '',
-    fromSsn ? '_Confirmado por el Servicio Sismológico Nacional._' : '_Reporte automático preliminar: los datos pueden cambiar._',
+    fromSsn ? SSN_CREDIT : '_Reporte automático preliminar de SismosMex: los datos pueden cambiar._',
   ];
   const message: OutgoingMessage = { text: lines.join('\n') };
   try {

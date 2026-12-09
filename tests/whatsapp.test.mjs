@@ -7,7 +7,9 @@ import { SeismicDetectorEngine } from '../src/server/seedlink/detector.ts';
 import { buildReport, QuakeReporter } from '../src/server/whatsapp/quake-reporter.ts';
 import { distanceToMexicoKm } from '../src/server/whatsapp/report-image.ts';
 import { WhatsAppClient } from '../src/server/whatsapp/whatsapp-client.ts';
-import { WhatsAppReports } from '../src/server/whatsapp/whatsapp-reports.ts';
+import { defaultWhatsAppDir, normalizePhone, parseChatCommand, WhatsAppReports } from '../src/server/whatsapp/whatsapp-reports.ts';
+
+const NO_EVENTS = { onOpen() {}, onOwnChatMessage() {}, onOwnGroupMessage() {} };
 
 const NOW = Date.UTC(2026, 11, 9, 1, 30);
 const SETTLE_MS = 45_000;
@@ -204,6 +206,8 @@ test('el texto del reporte trae los datos del sismo, sin presentarse como alerta
   assert.match(text, /8 de diciembre de 2026.*19:28:14 \(centro de México\)/);
   assert.match(text, /Profundidad: 18 km\nIntensidad máxima estimada: IV\n/);
   assert.match(text, /preliminar/);
+  assert.doesNotMatch(text, /créditos/);
+  assert.match(buildReport(quake({ confirmationBasis: 'SSN' }), 'Sismo').text, /sitio oficial del Servicio Sismológico Nacional \(http:\/\/www\.ssn\.unam\.mx\/\)[\s\S]*Todos los créditos corresponden al SSN\.$/);
   assert.doesNotMatch(text, /alerta/i);
   assert.doesNotMatch(buildReport(quake({ intensityKnown: false }), 'Sismo').text, /Intensidad/);
 });
@@ -257,8 +261,8 @@ test('si WhatsApp cierra la sesión se borra; con otros cortes se reconecta', (t
   t.mock.method(console, 'warn', () => {});
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(dir, 'creds.json'), JSON.stringify({ me: { id: '1@s.whatsapp.net' } }));
-  const client = new WhatsAppClient(dir, () => false, () => {});
+  fs.writeFileSync(path.join(dir, 'creds.json'), JSON.stringify({ me: { id: '1@s.whatsapp.net', lid: '2@lid' } }));
+  const client = new WhatsAppClient(dir, () => false, NO_EVENTS);
   const connect = t.mock.method(client, 'connect', async () => {});
   assert.equal(client.status, 'desconectado');
 
@@ -273,4 +277,90 @@ test('si WhatsApp cierra la sesión se borra; con otros cortes se reconecta', (t
   client.handleClose(401);
   assert.equal(client.status, 'sin vincular');
   assert.equal(fs.existsSync(dir), false);
+});
+
+test('sin consola: la sesión va al volumen de Railway y el número se vincula con un código', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'warn', () => {});
+  assert.equal(defaultWhatsAppDir({ WHATSAPP_DIR: '/a', RAILWAY_VOLUME_MOUNT_PATH: '/data' }), '/a');
+  assert.equal(defaultWhatsAppDir({ RAILWAY_VOLUME_MOUNT_PATH: '/data' }), path.join('/data', 'whatsapp'));
+  assert.equal(defaultWhatsAppDir({}), path.join(os.homedir(), '.sismosmex', 'whatsapp'));
+  assert.equal(normalizePhone('+52 1 (55) 1234-5678'), '5215512345678');
+  assert.equal(normalizePhone('5512345678'), '', 'sin código de país');
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  // Pedir el código ya guarda el número, pero aún no está vinculado
+  fs.writeFileSync(path.join(dir, 'creds.json'), JSON.stringify({ me: { id: '5215512345678@s.whatsapp.net', name: '~' } }));
+  const client = new WhatsAppClient(dir, () => false, NO_EVENTS);
+  assert.equal(client.isLinked, false);
+  const connect = t.mock.method(client, 'connect', async () => {});
+  client.pairing = { phone: '5215512345678', codes: 1 };
+  client.handleClose(408);
+  t.mock.timers.tick(2000);
+  assert.equal(connect.mock.callCount(), 1, 'el código venció: se pide otro');
+  client.pairing.codes = 3;
+  client.handleClose(408);
+  t.mock.timers.tick(600_000);
+  assert.equal(connect.mock.callCount(), 1, 'no se piden códigos sin fin');
+});
+
+test('solo se atienden los mensajes del número en su chat consigo mismo y en los grupos de reportes', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const seen = [];
+  const client = new WhatsAppClient(dir, (jid) => jid === 'grupo@g.us', {
+    onOpen() {},
+    onOwnChatMessage: (text, chat) => seen.push(['chat', text, chat]),
+    onOwnGroupMessage: (text, group) => seen.push(['grupo', text, group]),
+  });
+  client.lib = await import('baileys');
+  const socket = { user: { id: '5215512345678:3@s.whatsapp.net', lid: '123456:3@lid' } };
+  const now = Math.floor(Date.now() / 1000);
+  const receive = (id, remoteJid, message, { fromMe = true, time = now } = {}) =>
+    client.handleOwnMessage(socket, { key: { id, remoteJid, fromMe }, messageTimestamp: time, message });
+
+  receive('1', '123456@lid', { conversation: 'grupos' });
+  receive('1', '123456@lid', { conversation: 'grupos' });
+  receive('2', '5215512345678@s.whatsapp.net', { extendedTextMessage: { text: ' activar ' } });
+  receive('3', '123456@lid', { conversation: 'pausar' }, { fromMe: false });
+  receive('4', 'otro@s.whatsapp.net', { conversation: 'pausar' });
+  receive('5', '123456@lid', { conversation: 'pausar' }, { time: now - 3600 });
+  receive('6', 'grupo@g.us', { imageMessage: { caption: '*Sismo M 5.1*' } });
+  client.remember('7');
+  receive('7', '123456@lid', { conversation: '[SismosMex · computadora] Grupos:' });
+  assert.deepEqual(seen, [
+    ['chat', 'grupos', '123456@lid'],
+    ['chat', 'activar', '5215512345678@s.whatsapp.net'],
+    ['grupo', '*Sismo M 5.1*', 'grupo@g.us'],
+  ]);
+});
+
+test('los comandos del chat responden en el mismo chat, y la computadora le deja los envíos a otro servidor', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(console, 'log', () => {});
+  t.mock.method(console, 'warn', () => {});
+  assert.deepEqual(parseChatCommand('Grupo 1 2'), { action: 'grupo', values: ['1', '2'] });
+  assert.deepEqual(parseChatCommand('whatsapp'), { action: 'estado', values: [] });
+  assert.equal(parseChatCommand('hola, nota para mí'), null);
+  assert.equal(parseChatCommand('*PRUEBA: sismo M 5.2*'), null);
+
+  const reports = new WhatsAppReports(dir);
+  const sent = [];
+  reports.client.send = async (jid, { text }) => sent.push([jid, text]);
+  reports.client.ownChat = async () => 'yo@s.whatsapp.net';
+  reports.client.groups = async () => [{ id: 'A@g.us', name: 'A', members: 438 }];
+  for (const text of ['hola', 'grupos', 'grupo 1', 'activar', 'whatsapp hola']) await reports.chatCommand(text, 'yo@lid');
+  assert.deepEqual(sent.map(([jid]) => jid), ['yo@lid', 'yo@lid', 'yo@lid', 'yo@lid']);
+  assert.match(sent[0][1], /^\[SismosMex · computadora\] Grupos:\n {2}1\. A \(438 personas\)/);
+  assert.match(sent[2][1], /Reportes activados/);
+  assert.match(sent[3][1], /No entendí "hola"/);
+  assert.equal(reports.state.enabled, true);
+
+  await reports.reportFromAnotherServer('Hola grupo');
+  assert.equal(reports.state.enabled, true);
+  await reports.reportFromAnotherServer('*Sismo M 4.8*\n12 km al Sur de Pinotepa');
+  assert.equal(reports.state.enabled, false);
+  assert.match(sent.at(-1)[1], /^\[SismosMex · computadora\] Otro servidor/);
 });

@@ -64,7 +64,7 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`   * whatsapp        -> Reportes de sismos en grupos de WhatsApp`);
   console.log(`   * help / ayuda    -> Muestra la lista de comandos`);
   console.log(`===================================================================`);
-  seedLinkService.whatsapp.start();
+  seedLinkService.whatsapp.start(() => seedLinkService.getDetector().getEarthquakeHistory());
 });
 
 // Inicializar interfaz de línea de comandos (Terminal CLI)

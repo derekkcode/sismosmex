@@ -1,24 +1,30 @@
 /**
  * CONEXIÓN CON WHATSAPP COMO DISPOSITIVO VINCULADO (EL MISMO MECANISMO DE WHATSAPP WEB)
  *
- * La sesión vinculada equivale a una contraseña: se guarda fuera del proyecto, y el código QR solo se muestra en la
- * consola del servidor, nunca por la red. No se leen ni se guardan los mensajes que recibe el número.
+ * La sesión vinculada equivale a una contraseña: se guarda fuera del proyecto, y el código QR o de vinculación solo se
+ * muestra en la consola del servidor, nunca por la red. De los mensajes del número solo se leen los del chat consigo
+ * mismo (los comandos) y los que el mismo número envía a los grupos de reportes; ninguno se guarda.
  */
 
 import fs from 'fs';
 import path from 'path';
-import type { proto, WASocket } from 'baileys';
+import type { proto, WAMessage, WASocket } from 'baileys';
 // @ts-expect-error no incluye tipos
 import qrcode from 'qrcode-terminal';
 import type { OutgoingMessage } from './quake-reporter';
 
 const MAX_RECONNECT_MS = 60_000;
 const MAX_RESENDABLE = 50;
+const MAX_KNOWN_IDS = 300;
+// Un comando escrito mientras el servidor estaba apagado ya no vale
+const MAX_COMMAND_AGE_MS = 10 * 60_000;
+// Cada código de vinculación llega como aviso al teléfono: no se piden sin fin
+const MAX_PAIRING_CODES = 3;
 
 const silentLogger: any = { level: 'silent', child: () => silentLogger };
 for (const level of ['trace', 'debug', 'info', 'warn', 'error']) silentLogger[level] = () => {};
 
-export type WhatsAppStatus = 'sin vincular' | 'conectando' | 'esperando el código QR' | 'conectado' | 'desconectado';
+export type WhatsAppStatus = 'sin vincular' | 'conectando' | 'esperando la vinculación' | 'conectado' | 'desconectado';
 
 export interface WhatsAppGroup {
   id: string;
@@ -26,24 +32,49 @@ export interface WhatsAppGroup {
   members: number;
 }
 
+export interface WhatsAppEvents {
+  onOpen: () => void;
+  /** Mensaje escrito en el chat del número consigo mismo */
+  onOwnChatMessage: (text: string, chat: string) => void;
+  /** Mensaje que este mismo número envió a un grupo de reportes desde otro dispositivo o servidor */
+  onOwnGroupMessage: (text: string, group: string) => void;
+}
+
 export class WhatsAppClient {
   status: WhatsAppStatus;
   private socket: WASocket | null = null;
+  private lib: typeof import('baileys') | null = null;
   private attempts = 0;
   private reconnectTimer: NodeJS.Timeout | null = null;
+  // Vinculación con código en vez de QR: el número y cuántos códigos se han pedido
+  private pairing: { phone: string; codes: number } | null = null;
+  private pairingSocket: WASocket | null = null;
   // Mensajes enviados que algún teléfono del grupo puede volver a pedir si no logró descifrarlos
   private readonly resendable = new Map<string, proto.IMessage>();
+  // Los mensajes que envía este servidor y los ya atendidos no se vuelven a procesar
+  private readonly knownIds = new Set<string>();
 
-  constructor(private readonly sessionDir: string, private readonly isReportGroup: (jid: string) => boolean, private readonly onOpen: () => void) {
+  constructor(private readonly sessionDir: string, private readonly isReportGroup: (jid: string) => boolean, private readonly events: WhatsAppEvents) {
     this.status = this.isLinked ? 'desconectado' : 'sin vincular';
   }
 
+  /** Al pedir un código de vinculación ya se guarda el número, pero no queda vinculado hasta escribirlo en el teléfono */
   get isLinked(): boolean {
-    try {
-      return Boolean(JSON.parse(fs.readFileSync(path.join(this.sessionDir, 'creds.json'), 'utf8')).me?.id);
-    } catch {
-      return false;
-    }
+    const me = this.readCreds()?.me;
+    return Boolean(me?.id && (me.lid || this.readCreds()?.registered));
+  }
+
+  /** El número vinculado, como lo usa WhatsApp */
+  get linkedNumber(): string {
+    return this.isLinked ? String(this.readCreds().me.id).split(/[:@]/)[0] : '';
+  }
+
+  /** Empieza a vincular un número: con código QR o, si se da el número, con un código de 8 letras */
+  async link(phone = ''): Promise<void> {
+    // Lo que haya quedado de un intento anterior no sirve
+    if (!this.isLinked) fs.rmSync(this.sessionDir, { recursive: true, force: true });
+    this.pairing = phone ? { phone, codes: 0 } : null;
+    await this.connect();
   }
 
   async connect(): Promise<void> {
@@ -52,7 +83,9 @@ export class WhatsAppClient {
     this.closeSocket();
     this.status = 'conectando';
 
-    const { Browsers, default: makeWASocket, makeCacheableSignalKeyStore, useMultiFileAuthState } = await import('baileys');
+    const lib = await import('baileys');
+    this.lib = lib;
+    const { Browsers, default: makeWASocket, makeCacheableSignalKeyStore, useMultiFileAuthState } = lib;
     fs.mkdirSync(this.sessionDir, { recursive: true });
     const { state, saveCreds } = await useMultiFileAuthState(this.sessionDir);
     const socket = makeWASocket({
@@ -70,20 +103,32 @@ export class WhatsAppClient {
     socket.ev.on('creds.update', saveCreds);
     socket.ev.on('connection.update', ({ connection, lastDisconnect, qr }) => {
       if (this.socket !== socket) return;
-      if (qr) this.showQr(qr);
+      if (qr) this.showLinking(socket, qr);
       if (connection === 'open') {
         this.attempts = 0;
+        this.pairing = null;
         this.status = 'conectado';
         console.log('[WhatsApp] Conectado.');
-        this.onOpen();
+        this.events.onOpen();
       }
       if (connection === 'close') this.handleClose((lastDisconnect?.error as any)?.output?.statusCode);
+    });
+    socket.ev.on('messages.upsert', ({ messages }) => {
+      if (this.socket !== socket) return;
+      for (const message of messages) {
+        try {
+          this.handleOwnMessage(socket, message);
+        } catch (err) {
+          console.warn(`[WhatsApp] No se pudo leer un mensaje: ${(err as Error).message}`);
+        }
+      }
     });
   }
 
   /** Cierra la sesión en WhatsApp y la borra de esta computadora */
   async unlink(): Promise<void> {
     if (this.status === 'conectado') await this.socket?.logout().catch(() => {});
+    this.pairing = null;
     this.forgetSession();
   }
 
@@ -96,15 +141,18 @@ export class WhatsAppClient {
 
   async send(jid: string, { text, picture }: OutgoingMessage): Promise<void> {
     const socket = this.connectedSocket();
+    // El id se conoce antes de enviar para reconocer el mensaje cuando WhatsApp lo devuelve
+    const messageId = this.lib!.generateMessageIDV2(socket.user?.id);
+    this.remember(messageId);
     const sent = await socket.sendMessage(jid, picture
       ? { image: picture.image, caption: text, mimetype: 'image/jpeg', jpegThumbnail: picture.thumbnail.toString('base64'), width: picture.size, height: picture.size }
-      : { text });
+      : { text }, { messageId });
     if (!sent?.key.id || !sent.message) return;
     this.resendable.set(sent.key.id, sent.message);
     if (this.resendable.size > MAX_RESENDABLE) this.resendable.delete(this.resendable.keys().next().value!);
   }
 
-  /** El chat del número vinculado consigo mismo, para las pruebas */
+  /** El chat del número vinculado consigo mismo, para las pruebas y las respuestas a los comandos */
   async ownChat(): Promise<string> {
     const { jidNormalizedUser } = await import('baileys');
     return jidNormalizedUser(this.connectedSocket().user!.id);
@@ -115,11 +163,55 @@ export class WhatsAppClient {
     return this.socket;
   }
 
-  private showQr(qr: string): void {
-    this.status = 'esperando el código QR';
-    qrcode.generate(qr, { small: true }, (code: string) => {
-      console.log(`\n${code}\n[WhatsApp] En el teléfono: WhatsApp > Dispositivos vinculados > Vincular un dispositivo, y escanea este código.`);
-    });
+  private readCreds(): any {
+    try {
+      return JSON.parse(fs.readFileSync(path.join(this.sessionDir, 'creds.json'), 'utf8'));
+    } catch {
+      return null;
+    }
+  }
+
+  private showLinking(socket: WASocket, qr: string): void {
+    this.status = 'esperando la vinculación';
+    if (!this.pairing) {
+      qrcode.generate(qr, { small: true }, (code: string) => {
+        console.log(`\n${code}\n[WhatsApp] En el teléfono: WhatsApp > Dispositivos vinculados > Vincular un dispositivo, y escanea este código.`);
+      });
+      return;
+    }
+    // Un solo código por conexión: el mismo sirve hasta que vence
+    if (this.pairingSocket === socket) return;
+    this.pairingSocket = socket;
+    this.pairing.codes++;
+    socket.requestPairingCode(this.pairing.phone).then((code) => {
+      console.log(`[WhatsApp] Código para vincular el número: ${code.slice(0, 4)}-${code.slice(4)}`);
+      console.log('[WhatsApp] En el teléfono del chip: WhatsApp > Dispositivos vinculados > Vincular un dispositivo > Vincular con el número de teléfono, y escribe el código.');
+    }).catch((err) => console.warn(`[WhatsApp] No se pudo pedir el código de vinculación: ${err.message}`));
+  }
+
+  private handleOwnMessage(socket: WASocket, message: WAMessage): void {
+    const { key } = message;
+    if (!key.fromMe || !key.id || !key.remoteJid || this.knownIds.has(key.id)) return;
+    this.remember(key.id);
+    const { normalizeMessageContent, toNumber } = this.lib!;
+    if (Date.now() - toNumber(message.messageTimestamp as number) * 1000 > MAX_COMMAND_AGE_MS) return;
+    const content = normalizeMessageContent(message.message);
+    const text = (content?.conversation || content?.extendedTextMessage?.text || content?.imageMessage?.caption || '').trim();
+    if (!text) return;
+    if (this.isReportGroup(key.remoteJid)) this.events.onOwnGroupMessage(text, key.remoteJid);
+    else if (this.isOwnChat(socket, key)) this.events.onOwnChatMessage(text, key.remoteJid);
+  }
+
+  /** El chat consigo mismo puede llegar con el número o con el identificador interno (LID) */
+  private isOwnChat(socket: WASocket, key: WAMessage['key']): boolean {
+    const { jidNormalizedUser } = this.lib!;
+    const own = [socket.user?.id, socket.user?.lid].filter((jid): jid is string => Boolean(jid)).map(jidNormalizedUser);
+    return [key.remoteJid, key.remoteJidAlt].some((jid) => jid && own.includes(jidNormalizedUser(jid)));
+  }
+
+  private remember(id: string): void {
+    this.knownIds.add(id);
+    if (this.knownIds.size > MAX_KNOWN_IDS) this.knownIds.delete(this.knownIds.values().next().value!);
   }
 
   private handleClose(reason: number | undefined): void {
@@ -129,15 +221,20 @@ export class WhatsAppClient {
     // Códigos de DisconnectReason de Baileys
     if (reason === 401 || reason === 403) {
       this.forgetSession();
-      console.warn('[WhatsApp] WhatsApp cerró la sesión de este número. Para vincularlo otra vez escribe: whatsapp vincular');
+      console.warn('[WhatsApp] WhatsApp cerró la sesión de este número. Para vincularlo otra vez escribe "whatsapp vincular" o reinicia el servidor.');
     } else if (reason === 440) {
-      console.warn('[WhatsApp] Otro programa usa esta misma sesión. Para volver a conectar escribe: whatsapp vincular');
+      console.warn('[WhatsApp] Otro programa usa esta misma sesión. Para volver a conectar escribe "whatsapp vincular" o reinicia el servidor.');
     } else if (reason === 515) {
-      this.reconnect(0); // paso normal justo después de escanear el código
+      this.reconnect(0); // paso normal justo después de vincular
     } else if (wasLinked) {
       this.reconnect(Math.min(MAX_RECONNECT_MS, 2000 * 2 ** this.attempts++));
+    } else if (this.pairing && this.pairing.codes < MAX_PAIRING_CODES) {
+      // El código venció sin usarse: se pide otro, desde cero
+      fs.rmSync(this.sessionDir, { recursive: true, force: true });
+      this.reconnect(2000);
     } else {
-      console.warn('[WhatsApp] El código venció o no se pudo conectar. Para intentar de nuevo escribe: whatsapp vincular');
+      this.pairing = null;
+      console.warn('[WhatsApp] El código venció o no se pudo conectar. Para intentar de nuevo escribe "whatsapp vincular" o reinicia el servidor.');
     }
   }
 
