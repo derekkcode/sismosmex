@@ -47,6 +47,9 @@ export function hexToRgba(hex, alpha = 1.0) {
 // Desde aquí un sismo es moderado y suena meow.mp3
 const MODERATE = { intensity: 4, magnitude: 5 };
 
+// Un epicentro se considera recalculado si se mueve al menos esta distancia (cerca de 1 km)
+const EPICENTER_STEP_DEG = 0.01;
+
 // Animación de estimación (antes de confirmarse el sismo), como en el monitor japonés: un destello por segundo
 const ESTIMATION = {
   periodMs: 1000,
@@ -1263,6 +1266,15 @@ export class SeismicMonitorEngine {
     this.onStateChange(this.getStateSnapshot());
   }
 
+  /** Cambia el epicentro de un sismo en curso. Un cambio real es lo único que hace sonar estimacion.mp3 */
+  recalculateEpicenter(ev, lat, lon) {
+    const moved = Math.abs(lat - ev.lat) >= EPICENTER_STEP_DEG || Math.abs(lon - ev.lon) >= EPICENTER_STEP_DEG;
+    ev.lat = Number(lat.toFixed(3));
+    ev.lon = Number(lon.toFixed(3));
+    if (moved) this.audioManager.playEstimationUpdate();
+    return moved;
+  }
+
   updateEventEstimation(estimate) {
     if (!this.state.activeEvents || this.state.activeEvents.length === 0 || !estimate) return;
     const targetId = estimate.id;
@@ -1276,15 +1288,10 @@ export class SeismicMonitorEngine {
 
     let changed = false;
 
-    if (estimate.latitude !== undefined && Math.abs(ev.lat - estimate.latitude) >= 0.01) {
-      ev.lat = Number(estimate.latitude.toFixed(3));
+    if (estimate.latitude !== undefined && estimate.longitude !== undefined) {
+      changed = this.recalculateEpicenter(ev, estimate.latitude, estimate.longitude);
       ev.targetLat = ev.lat;
-      changed = true;
-    }
-    if (estimate.longitude !== undefined && Math.abs(ev.lon - estimate.longitude) >= 0.01) {
-      ev.lon = Number(estimate.longitude.toFixed(3));
       ev.targetLon = ev.lon;
-      changed = true;
     }
     if (estimate.magnitude !== undefined && Math.abs(ev.mag - estimate.magnitude) >= 0.05) {
       ev.mag = Number(estimate.magnitude.toFixed(1));
@@ -1324,9 +1331,8 @@ export class SeismicMonitorEngine {
     ev.maxIntensity = Math.min(maxTheoreticalInt, Math.max(1, rawInt));
     this.state.highestIntensity = ev.maxIntensity;
 
-    if (changed || estimate.reportNumber) {
+    if (changed) {
       ev.lastReportTime = performance.now();
-      this.audioManager.playEstimationUpdate();
       this.checkAndPlayModerateMeow(ev, ev.maxIntensity);
       // Locución de actualización del boletín si cambió significativamente la magnitud o el reporte
       if (estimate.reportNumber && estimate.reportNumber > 1) {
@@ -1377,12 +1383,9 @@ export class SeismicMonitorEngine {
         ev.mag = Number(confirmedData.magnitude.toFixed(1));
         ev.targetMag = ev.mag;
       }
-      if (confirmedData.latitude) {
-        ev.lat = Number(confirmedData.latitude.toFixed(3));
+      if (confirmedData.latitude && confirmedData.longitude) {
+        this.recalculateEpicenter(ev, confirmedData.latitude, confirmedData.longitude);
         ev.targetLat = ev.lat;
-      }
-      if (confirmedData.longitude) {
-        ev.lon = Number(confirmedData.longitude.toFixed(3));
         ev.targetLon = ev.lon;
       }
       if (confirmedData.depth) {
@@ -1413,8 +1416,6 @@ export class SeismicMonitorEngine {
 
     // Las cajas delimitadoras de alerta parpadeantes DESAPARECEN de inmediato
     this.state.alertBoxes = [];
-    this.onStateChange(this.getStateSnapshot());
-    this.audioManager.playEstimationUpdate();
     console.log(`[MonitorEngine] ✅ Evento ${ev.id} CONFIRMADO. Cajas delimitadoras retiradas del mapa.`);
     this.onStateChange(this.getStateSnapshot());
   }
@@ -1735,8 +1736,7 @@ export class SeismicMonitorEngine {
           const jitterLat = Number((Math.sin(elapsedS * 1.6 + (ev.targetLat * 8)) * (1.0 - progressFactor * 0.75) * 0.06).toFixed(3));
           const jitterLon = Number((Math.cos(elapsedS * 1.4 + (ev.targetLon * 8)) * (1.0 - progressFactor * 0.75) * 0.06).toFixed(3));
 
-          ev.lat = Number((ev.targetLat + jitterLat).toFixed(3));
-          ev.lon = Number((ev.targetLon + jitterLon).toFixed(3));
+          this.recalculateEpicenter(ev, ev.targetLat + jitterLat, ev.targetLon + jitterLon);
 
           // Variación y ajuste de profundidad
           const jitterDepth = Math.round(Math.sin(elapsedS * 0.85) * (1.0 - progressFactor * 0.65) * 5);
@@ -1751,9 +1751,6 @@ export class SeismicMonitorEngine {
           ev.lastReportTime = now;
           ev.status = 'IN_PROGRESS';
           ev.confirmed = false;
-
-          // Reproducir sonido de nuevo reporte de cálculo
-          this.audioManager.playEstimationUpdate();
 
           // Recalcular intensidad estimada máxima para la interfaz de forma físicamente realista
           const newInt = (ev.mag >= 7.8 ? 9

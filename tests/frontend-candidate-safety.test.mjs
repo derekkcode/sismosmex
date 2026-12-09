@@ -271,3 +271,31 @@ test('meow plays once per earthquake from moderate ones upwards', () => {
   assert.equal(countFor({ id: 'moderate-magnitude', mag: 5, maxIntensity: 2 }), 1);
   assert.equal(countFor({ id: 'great', mag: 8.2, maxIntensity: 10 }), 1);
 });
+
+test('the estimation sound plays only when the epicenter is recalculated', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  let sounds = 0;
+  engine.audioManager.playEstimationUpdate = () => sounds++;
+  engine.audioManager.narrateBulletin = () => {};
+  const base = { id: 'real-6', latitude: 16.5, longitude: -98.2, depth: 20, magnitude: 5.1, reportNumber: 1, status: 'PRELIMINARY' };
+  const soundsAfter = (action) => {
+    sounds = 0;
+    action();
+    return sounds;
+  };
+  const update = (changes) => soundsAfter(() => engine.updateEventEstimation({ ...base, ...changes }));
+
+  assert.equal(soundsAfter(() => engine.triggerEvent({ ...base, isAlert: false })), 0);
+  assert.equal(update({}), 0);
+  assert.equal(update({ magnitude: 5.6 }), 0);
+  assert.equal(update({ depth: 45 }), 0);
+  assert.equal(update({ reportNumber: 2 }), 0);
+  assert.equal(update({ latitude: 16.503 }), 0);
+  assert.equal(update({ latitude: 16.62, longitude: -98.31 }), 1);
+  assert.equal(update({ latitude: 16.62, longitude: -98.31 }), 0);
+
+  const confirmed = { ...base, latitude: 16.62, longitude: -98.31, status: 'CONFIRMED' };
+  assert.equal(soundsAfter(() => engine.confirmCurrentEvent(confirmed)), 0);
+  assert.equal(soundsAfter(() => engine.confirmCurrentEvent({ ...confirmed, latitude: 16.8 })), 1);
+});

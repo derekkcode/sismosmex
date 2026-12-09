@@ -18,6 +18,8 @@ import { t, getLanguage, getLocale } from './i18n.js';
 const FISH_AUDIO_LANGUAGES = ['es', 'en', 'ja'];
 // Un aviso no urgente que lleva más de este tiempo en cola ya no es relevante
 const NARRATOR_MAX_AGE_MS = 20000;
+// Si la voz del servidor no empieza a sonar en este tiempo se usa la del navegador
+const SERVER_VOICE_TIMEOUT_MS = 6000;
 // Varias pestañas abiertas comparten el mismo narrador: solo una reproduce a la vez
 const SHARED_LOCK_KEY = 'sismosmex_narrator_lock';
 const SHARED_CLAIM_PREFIX = 'sismosmex_narrator_claim_';
@@ -50,6 +52,16 @@ function claimSharedKey(key, windowMs) {
     return true;
   }
 }
+
+// Tiempo máximo de un aviso: si el navegador nunca avisa que terminó, la cola no se queda detenida
+const maxSpeechMs = (text) => 20000 + text.length * 150;
+
+const SPANISH_UNITS = [
+  'cero', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince',
+  'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte', 'veintiún', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco',
+  'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve',
+];
+const SPANISH_TENS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
 
 export class SeismicNarratorClient {
   constructor(options = {}) {
@@ -171,12 +183,7 @@ export class SeismicNarratorClient {
     this.playToken++;
     const wasSpeaking = this.isSpeaking;
     this.isSpeaking = false;
-    if (this.audioElement) {
-      this.audioElement.onended = null;
-      this.audioElement.onerror = null;
-      this.audioElement.pause();
-      this.audioElement.currentTime = 0;
-    }
+    this.silenceAudio();
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -191,6 +198,14 @@ export class SeismicNarratorClient {
     if (wasSpeaking) {
       try { this.onSpeakingChange(false); } catch (_) {}
     }
+  }
+
+  silenceAudio() {
+    const audio = this.audioElement;
+    audio.onplaying = null;
+    audio.onended = null;
+    audio.onerror = null;
+    audio.pause();
   }
 
   /**
@@ -299,61 +314,51 @@ export class SeismicNarratorClient {
   speakSingleItem(text, options = {}, token = this.playToken) {
     return new Promise((resolve) => {
       let settled = false;
+      let startTimer = null;
       const done = () => {
         if (settled) return;
         settled = true;
+        clearTimeout(watchdog);
+        clearTimeout(startTimer);
         if (this.cancelCurrent === done) this.cancelCurrent = null;
         resolve();
       };
-      const isStale = () => token !== this.playToken;
+      const watchdog = setTimeout(done, maxSpeechMs(text));
+      // Un aviso interrumpido ya no debe sonar aunque su audio llegue después
+      const isStale = () => settled || token !== this.playToken;
       if (isStale()) {
         done();
         return;
       }
       this.cancelCurrent = done;
 
+      let usesBrowserVoice = false;
+      const useBrowserVoice = () => {
+        if (isStale()) {
+          done();
+        } else if (!usesBrowserVoice) {
+          usesBrowserVoice = true;
+          clearTimeout(startTimer);
+          this.silenceAudio();
+          this.fallbackWebSpeech(text, done);
+        }
+      };
+
       // Fish Audio tiene voz para español, inglés y japonés; el resto usa la voz del navegador
       const language = getLanguage();
       if (!FISH_AUDIO_LANGUAGES.includes(language)) {
-        this.fallbackWebSpeech(text, done);
+        useBrowserVoice();
         return;
       }
-      // 1. Intentar Fish Audio API a través de nuestro endpoint server
-      fetch('/api/narrator/speak', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, lang: language }),
-      })
-        .then(async (resp) => {
-          const contentType = resp.headers.get('content-type') || '';
-          if (resp.ok && contentType.includes('audio')) {
-            const blob = await resp.blob();
-            if (isStale()) {
-              done();
-              return;
-            }
-            const url = URL.createObjectURL(blob);
-            this.audioElement.src = url;
-            this.audioElement.volume = this.volume;
-            this.audioElement.onended = () => {
-              URL.revokeObjectURL(url);
-              done();
-            };
-            this.audioElement.onerror = () => {
-              URL.revokeObjectURL(url);
-              this.fallbackWebSpeech(text, done);
-            };
-            this.audioElement.play().catch(() => {
-              this.fallbackWebSpeech(text, done);
-            });
-          } else {
-            // Fish Audio no disponible o error de balance -> Fallback a Web Speech
-            this.fallbackWebSpeech(text, done);
-          }
-        })
-        .catch(() => {
-          this.fallbackWebSpeech(text, done);
-        });
+      // 1. Intentar Fish Audio API a través de nuestro endpoint server: suena conforme se genera
+      const audio = this.audioElement;
+      startTimer = setTimeout(useBrowserVoice, SERVER_VOICE_TIMEOUT_MS);
+      audio.onplaying = () => clearTimeout(startTimer);
+      audio.onended = done;
+      audio.onerror = useBrowserVoice;
+      audio.volume = this.volume;
+      audio.src = `/api/narrator/speak?${new URLSearchParams({ lang: language, text })}`;
+      audio.play().catch(useBrowserVoice);
     });
   }
 
@@ -503,10 +508,8 @@ export class SeismicNarratorClient {
     if (isUpdate) {
       phrase = t('narr.bulletin.update', { loc, mag, depth });
     } else {
-      const now = new Date();
-      const h = now.getHours();
-      const m = now.getMinutes();
-      const timeStr = t('narr.bulletin.time', { h: this.numberToWord(h), m: this.numberToWord(m) });
+      const time = new Date(event.startTimeEpoch || event.timeEpoch || Date.now());
+      const timeStr = t('narr.bulletin.time', { h: this.numberToWord(time.getHours(), true), m: this.numberToWord(time.getMinutes()) });
       phrase = t('narr.bulletin.new', { time: timeStr, loc, depth, mag });
     }
 
@@ -547,19 +550,12 @@ export class SeismicNarratorClient {
     this.speak(phrase, { category: 'no_news', urgent: false });
   }
 
-  numberToWord(n) {
+  /** `feminine` para concordar con palabras como "horas" */
+  numberToWord(n, feminine = false) {
     // Fuera de español se leen los números como cifras
-    if (getLanguage() !== 'es') return String(n);
-    const words = [
-      'cero', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez',
-      'once', 'doce', 'trece', 'catorce', 'quince', 'dieciséis', 'diecisiete', 'dieciocho', 'diecinueve', 'veinte',
-      'veintiuno', 'veintidós', 'veintitrés', 'veinticuatro', 'veinticinco', 'veintiséis', 'veintisiete', 'veintiocho', 'veintinueve', 'treinta',
-      'treinta y uno', 'treinta y dos', 'treinta y tres', 'treinta y cuatro', 'treinta y cinco', 'treinta y seis', 'treinta y siete', 'treinta y ocho', 'treinta y nueve', 'cuarenta',
-      'cuarenta y uno', 'cuarenta y dos', 'cuarenta y tres', 'cuarenta y cuatro', 'cuarenta y cinco', 'cincuenta', 'cincuenta y cinco', 'sesenta'
-    ];
-    if (n >= 0 && n < words.length && words[n]) {
-      return words[n];
-    }
-    return String(n);
+    if (getLanguage() !== 'es' || !Number.isInteger(n) || n < 0 || n > 99) return String(n);
+    const units = n % 10;
+    const word = n < 30 ? SPANISH_UNITS[n] : SPANISH_TENS[Math.floor(n / 10)] + (units > 0 ? ` y ${SPANISH_UNITS[units]}` : '');
+    return feminine ? word.replace(/[uú]n$/, 'una') : word;
   }
 }

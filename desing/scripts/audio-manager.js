@@ -209,7 +209,7 @@ export class SeismicAudioManager {
   }
 
   /**
-   * Se ejecuta cada vez que cambia la estimación de epicentro, magnitud o parámetros
+   * Se ejecuta solo cuando se recalcula el epicentro de un sismo
    */
   playEstimationUpdate() {
     if (!this.enabled) return;

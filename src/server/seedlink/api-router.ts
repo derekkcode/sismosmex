@@ -13,6 +13,41 @@ import { handleSismosMpEndpoint } from '../sismosmp/endpoint';
 import { SeismicNarratorService } from './narrator-service';
 import { getSsnHistory } from './ssn-history';
 
+/** Envía la voz del narrador conforme se genera, para que empiece a sonar de inmediato */
+async function sendSpeech(req: IncomingMessage, res: ServerResponse, speech: Buffer | AsyncGenerator<Buffer>): Promise<void> {
+  res.setHeader('Content-Type', 'audio/mpeg');
+  res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+
+  // Safari pide el audio por partes y necesita conocer su tamaño
+  const part = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
+  if (!Buffer.isBuffer(speech) && !part) {
+    // Se lee hasta el final aunque el navegador se vaya, para guardarlo completo
+    for await (const chunk of speech) res.write(chunk);
+    res.end();
+    return;
+  }
+
+  let audio: Buffer;
+  if (Buffer.isBuffer(speech)) {
+    audio = speech;
+  } else {
+    const chunks: Buffer[] = [];
+    for await (const chunk of speech) chunks.push(chunk);
+    audio = Buffer.concat(chunks);
+  }
+  res.setHeader('Accept-Ranges', 'bytes');
+  if (part) {
+    const start = Number(part[1]);
+    const end = Math.min(Number(part[2]), audio.length - 1);
+    res.statusCode = 206;
+    res.setHeader('Content-Range', `bytes ${start}-${end}/${audio.length}`);
+    audio = audio.subarray(start, end + 1);
+  }
+  res.setHeader('Content-Length', audio.length);
+  res.end(audio);
+}
+
 export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerResponse): boolean {
   const rawUrl = req.url || '';
   const url = rawUrl.split('?')[0];
@@ -413,42 +448,45 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // POST /api/narrator/speak o /api/seedlink/narrator/speak (Sintetizar voz con Fish Audio API o caché)
-  if ((url === '/api/narrator/speak' || url === '/api/seedlink/narrator/speak') && method === 'POST') {
+  // GET o POST /api/narrator/speak o /api/seedlink/narrator/speak (Sintetizar voz con Fish Audio API o caché)
+  if ((url === '/api/narrator/speak' || url === '/api/seedlink/narrator/speak') && (method === 'GET' || method === 'POST')) {
+    const speak = async (text: unknown, lang: unknown) => {
+      if (typeof text !== 'string' || !text.trim()) {
+        sendJson(400, { ok: false, error: 'Texto requerido' });
+        return;
+      }
+      const speech = await SeismicNarratorService.getInstance().openSpeech(text, typeof lang === 'string' ? lang : 'es');
+      if (speech) {
+        await sendSpeech(req, res, speech);
+      } else {
+        // Si Fish Audio no tiene saldo o falló, avisar para fallback de síntesis en cliente
+        sendJson(503, {
+          ok: false,
+          fallbackWebSpeech: true,
+          text,
+          message: 'Fish Audio no disponible temporalmente. Usando síntesis robótica nativa Web Speech.',
+        });
+      }
+    };
+    const fail = (err: Error) => {
+      console.warn(`[SeismicNarrator] Se interrumpió la voz: ${err.message}`);
+      if (res.headersSent) res.destroy();
+      else sendJson(500, { ok: false, error: err.message, fallbackWebSpeech: true });
+    };
+
+    if (method === 'GET') {
+      const params = new URL(rawUrl, 'http://localhost').searchParams;
+      speak(params.get('text'), params.get('lang')).catch(fail);
+      return true;
+    }
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', async () => {
       try {
         const payload = JSON.parse(body || '{}');
-        const text = (payload.text || '').trim();
-        if (!text) {
-          sendJson(400, { ok: false, error: 'Texto requerido' });
-          return;
-        }
-
-        const narrator = SeismicNarratorService.getInstance();
-        const language = typeof payload.lang === 'string' ? payload.lang : 'es';
-        const { audioBuffer, mimeType, cached } = await narrator.synthesizeSpeech(text, language);
-
-        if (audioBuffer && audioBuffer.length > 0) {
-          res.statusCode = 200;
-          res.setHeader('Content-Type', mimeType);
-          res.setHeader('Content-Length', audioBuffer.length);
-          res.setHeader('Access-Control-Allow-Origin', '*');
-          res.setHeader('X-Narrator-Cached', cached ? 'true' : 'false');
-          res.setHeader('X-Narrator-Engine', 'FishAudio');
-          res.end(audioBuffer);
-        } else {
-          // Si Fish Audio no tiene saldo o falló, avisar para fallback de síntesis en cliente
-          sendJson(200, {
-            ok: false,
-            fallbackWebSpeech: true,
-            text,
-            message: 'Fish Audio no disponible temporalmente. Usando síntesis robótica nativa Web Speech.',
-          });
-        }
+        await speak(payload.text, payload.lang);
       } catch (err: any) {
-        sendJson(500, { ok: false, error: err.message, fallbackWebSpeech: true });
+        fail(err);
       }
     });
     return true;

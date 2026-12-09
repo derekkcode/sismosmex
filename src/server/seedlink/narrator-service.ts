@@ -21,18 +21,29 @@ export interface TTSRequestOptions {
 /** Idiomas que usan Fish Audio. Cualquier otro idioma usa la voz del navegador en el cliente. */
 export type NarratorLanguage = 'es' | 'en' | 'ja';
 
+/** Voces públicas de Fish Audio. Sus autores pueden borrarlas: si falta una, se usa la siguiente. */
+const DEFAULT_VOICES: Record<NarratorLanguage, string[]> = {
+  es: ['414c688e981741f8bf8f593c4b75851c', '3f45a7fd7a614655a61eb7027b955783'],
+  en: ['906b8b47c30d4ba2a7f1287773e8a3ed'],
+  ja: ['cf3ff5142d35408bb66a9965b3d7d04e'],
+};
+
+// Un boletín completo tarda unos 8 s en generarse, pero empieza a llegar en menos de 1 s
+const API_TIMEOUT_MS = 40000;
+
 export class SeismicNarratorService {
   private static instance: SeismicNarratorService;
   private apiKey: string;
-  private referenceIds: Record<NarratorLanguage, string>;
+  private voices: Record<NarratorLanguage, string[]>;
   private cacheDir: string;
 
   private constructor() {
     this.apiKey = process.env.FISH_AUDIO_API_KEY || 'sk-fish-Oj1lgqus9mBORHbp4J-6fNsF_gbzhV3FVAbSWNylvtM';
-    this.referenceIds = {
-      es: process.env.FISH_AUDIO_REFERENCE_ID || '02061e28525144daa9171e7536475bad',
-      en: process.env.FISH_AUDIO_REFERENCE_ID_EN || '906b8b47c30d4ba2a7f1287773e8a3ed',
-      ja: process.env.FISH_AUDIO_REFERENCE_ID_JA || 'cf3ff5142d35408bb66a9965b3d7d04e',
+    const voicesFor = (language: NarratorLanguage, chosen?: string) => [...new Set([chosen, ...DEFAULT_VOICES[language]])].filter((id): id is string => Boolean(id));
+    this.voices = {
+      es: voicesFor('es', process.env.FISH_AUDIO_REFERENCE_ID),
+      en: voicesFor('en', process.env.FISH_AUDIO_REFERENCE_ID_EN),
+      ja: voicesFor('ja', process.env.FISH_AUDIO_REFERENCE_ID_JA),
     };
     this.cacheDir = path.join(process.cwd(), 'data', 'narrator_cache');
 
@@ -50,83 +61,78 @@ export class SeismicNarratorService {
     return SeismicNarratorService.instance;
   }
 
-  public getReferenceIds(): Record<NarratorLanguage, string> {
-    return { ...this.referenceIds };
+  /** Voz en uso de cada idioma; nula si ya no queda ninguna disponible */
+  public getReferenceIds(): Record<NarratorLanguage, string | null> {
+    return { es: this.voices.es[0] ?? null, en: this.voices.en[0] ?? null, ja: this.voices.ja[0] ?? null };
   }
 
   /**
-   * Genera el audio TTS con Fish Audio API o devuelve buffer cacheado.
-   * Si la API falla (ej. error 402 créditos agotados o timeout), retorna null
-   * para que el frontend use síntesis de voz Web Speech API.
+   * Audio de una frase: el guardado en disco o el que Fish Audio va generando, que puede sonar desde el primer trozo.
+   * Si no hay voz disponible (ej. error 402 créditos agotados), retorna null para que el frontend use Web Speech API.
    */
-  public async synthesizeSpeech(text: string, language: string = 'es'): Promise<{ audioBuffer: Buffer | null; mimeType: string; cached: boolean }> {
+  public async openSpeech(text: string, language: string = 'es'): Promise<Buffer | AsyncGenerator<Buffer> | null> {
     const cleanText = text.trim();
-    if (!cleanText) {
-      return { audioBuffer: null, mimeType: 'audio/mpeg', cached: false };
-    }
+    const voices = this.voices[language as NarratorLanguage] ?? [];
+    while (cleanText && voices.length > 0) {
+      const referenceId = voices[0];
+      const hash = crypto.createHash('md5').update(`${cleanText}_${referenceId}`).digest('hex');
+      const cachedFilePath = path.join(this.cacheDir, `${hash}.mp3`);
 
-    const referenceId = this.referenceIds[language as NarratorLanguage];
-    if (!referenceId) {
-      return { audioBuffer: null, mimeType: 'audio/mpeg', cached: false };
-    }
-
-    const hash = crypto.createHash('md5').update(`${cleanText}_${referenceId}`).digest('hex');
-    const cachedFilePath = path.join(this.cacheDir, `${hash}.mp3`);
-
-    // 1. Revisar caché local en disco
-    if (fs.existsSync(cachedFilePath)) {
-      try {
-        const audioBuffer = fs.readFileSync(cachedFilePath);
-        return { audioBuffer, mimeType: 'audio/mpeg', cached: true };
-      } catch (_) {}
-    }
-
-    // 2. Si no hay API key configurada, salir para fallback
-    if (!this.apiKey) {
-      return { audioBuffer: null, mimeType: 'audio/mpeg', cached: false };
-    }
-
-    // 3. Llamar a Fish Audio API
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 6500);
-
-      const resp = await fetch('https://api.fish.audio/v1/tts', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json',
-          'model': 's2.1-pro-free',
-        },
-        body: JSON.stringify({
-          text: cleanText,
-          reference_id: referenceId,
-          format: 'mp3',
-        }),
-        signal: controller.signal,
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!resp.ok) {
-        const errorText = await resp.text().catch(() => '');
-        console.warn(`[SeismicNarrator] Fish Audio API error (${resp.status}): ${errorText}. Se usará fallback Web Speech.`);
-        return { audioBuffer: null, mimeType: 'audio/mpeg', cached: false };
+      // 1. Revisar caché local en disco
+      if (fs.existsSync(cachedFilePath)) {
+        try {
+          return fs.readFileSync(cachedFilePath);
+        } catch (_) {}
       }
 
-      const arrayBuf = await resp.arrayBuffer();
-      const audioBuffer = Buffer.from(arrayBuf);
+      // 2. Si no hay API key configurada, salir para fallback
+      if (!this.apiKey) return null;
 
-      // Guardar en caché
+      // 3. Llamar a Fish Audio API
       try {
-        fs.writeFileSync(cachedFilePath, audioBuffer);
-      } catch (_) {}
+        const resp = await fetch('https://api.fish.audio/v1/tts', {
+          method: 'POST',
+          headers: {
+            'Authorization': `Bearer ${this.apiKey}`,
+            'Content-Type': 'application/json',
+            'model': 's2.1-pro-free',
+          },
+          body: JSON.stringify({
+            text: cleanText,
+            reference_id: referenceId,
+            format: 'mp3',
+          }),
+          signal: AbortSignal.timeout(API_TIMEOUT_MS),
+        });
+        if (resp.ok && resp.body) return this.readAndCache(resp.body, cachedFilePath);
 
-      return { audioBuffer, mimeType: 'audio/mpeg', cached: false };
-    } catch (err: any) {
-      console.warn(`[SeismicNarrator] Excepción en llamada Fish Audio: ${err.message}. Se usará fallback.`);
-      return { audioBuffer: null, mimeType: 'audio/mpeg', cached: false };
+        const errorText = await resp.text().catch(() => '');
+        if (!errorText.includes('Reference not found')) {
+          console.warn(`[SeismicNarrator] Fish Audio API error (${resp.status}): ${errorText}. Se usará fallback Web Speech.`);
+          return null;
+        }
+        // Otra petición simultánea pudo haberla descartado ya
+        if (voices[0] === referenceId) voices.shift();
+        console.warn(`[SeismicNarrator] La voz ${referenceId} (${language}) ya no existe en Fish Audio. ${voices.length > 0 ? 'Se usará la siguiente.' : 'No queda otra: se usará la voz del navegador.'}`);
+      } catch (err: any) {
+        console.warn(`[SeismicNarrator] Excepción en llamada Fish Audio: ${err.message}. Se usará fallback.`);
+        return null;
+      }
     }
+    return null;
+  }
+
+  /** Entrega el audio conforme llega y lo guarda en caché al completarse */
+  private async *readAndCache(body: AsyncIterable<Uint8Array>, cachedFilePath: string): AsyncGenerator<Buffer> {
+    const chunks: Buffer[] = [];
+    for await (const data of body) {
+      const chunk = Buffer.from(data);
+      chunks.push(chunk);
+      yield chunk;
+    }
+    try {
+      fs.writeFileSync(cachedFilePath, Buffer.concat(chunks));
+    } catch (_) {}
   }
 
   // =========================================================================

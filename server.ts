@@ -216,6 +216,8 @@ const handleServerShutdown = (signal: string) => {
   try {
     seedLinkService.broadcastClientReload(`server_shutdown_${signal}`);
   } catch (_) {}
+  // Sin esto el proceso seguiría vivo en segundo plano; la espera deja salir el aviso a los clientes
+  setTimeout(() => process.exit(0), 500);
 };
 
 process.on('SIGTERM', () => handleServerShutdown('SIGTERM'));
