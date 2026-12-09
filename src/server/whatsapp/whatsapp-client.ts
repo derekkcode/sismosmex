@@ -7,6 +7,7 @@
  * envía a los grupos de reportes; ninguno se guarda.
  */
 
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import type { proto, WAMessage, WASocket } from 'baileys';
@@ -21,6 +22,8 @@ const MAX_KNOWN_IDS = 300;
 const MAX_COMMAND_AGE_MS = 10 * 60_000;
 // Cada código de vinculación llega como aviso al teléfono: no se piden sin fin
 const MAX_PAIRING_CODES = 3;
+// Para subir una imagen a un canal y para que WhatsApp confirme la publicación
+const CHANNEL_TIMEOUT_MS = 30_000;
 
 const silentLogger: any = { level: 'silent', child: () => silentLogger };
 for (const level of ['trace', 'debug', 'info', 'warn', 'error']) silentLogger[level] = () => {};
@@ -166,7 +169,12 @@ export class WhatsAppClient {
     return meta?.id ? channelInfo(meta) : null;
   }
 
-  async send(jid: string, { text, picture }: OutgoingMessage): Promise<void> {
+  async send(jid: string, message: OutgoingMessage): Promise<void> {
+    if (jid.endsWith('@newsletter')) {
+      await this.publish(jid, message);
+      return;
+    }
+    const { text, picture } = message;
     const socket = this.connectedSocket();
     // El id se conoce antes de enviar para reconocer el mensaje cuando WhatsApp lo devuelve
     const messageId = this.lib!.generateMessageIDV2(socket.user?.id);
@@ -177,6 +185,73 @@ export class WhatsAppClient {
     if (!sent?.key.id || !sent.message) return;
     this.resendable.set(sent.key.id, sent.message);
     if (this.resendable.size > MAX_RESENDABLE) this.resendable.delete(this.resendable.keys().next().value!);
+  }
+
+  /**
+   * Publica en un canal y espera a que WhatsApp lo confirme. La librería sube las imágenes de los canales como las de un
+   * chat y WhatsApp no las publica: van al servidor de canales y se envían con el identificador que devuelve. Si WhatsApp
+   * rechaza la imagen se publica solo el texto.
+   * @returns si la publicación lleva su imagen
+   */
+  async publish(jid: string, { text, picture }: OutgoingMessage): Promise<boolean> {
+    const socket = this.connectedSocket();
+    if (picture) {
+      try {
+        const upload = await this.uploadChannelImage(socket, picture.image);
+        await this.relayToChannel(socket, jid, {
+          imageMessage: {
+            url: upload.url,
+            directPath: upload.directPath,
+            mimetype: 'image/jpeg',
+            fileSha256: upload.sha256,
+            fileLength: picture.image.length,
+            width: picture.size,
+            height: picture.size,
+            caption: text,
+          },
+        }, upload.handle);
+        return true;
+      } catch (err) {
+        console.warn(`[WhatsApp] El canal no aceptó la imagen; se publica solo el texto: ${(err as Error).message}`);
+      }
+    }
+    await this.relayToChannel(socket, jid, { extendedTextMessage: { text } });
+    return !picture;
+  }
+
+  private async uploadChannelImage(socket: WASocket, image: Buffer): Promise<{ url: string; directPath: string; handle: string; sha256: Buffer }> {
+    const sha256 = crypto.createHash('sha256').update(image).digest();
+    const token = sha256.toString('base64url');
+    const { auth, hosts } = await socket.refreshMediaConn(false);
+    let failure = new Error('WhatsApp no dio un servidor para subir la imagen');
+    for (const { hostname } of hosts) {
+      try {
+        const response = await fetch(`https://${hostname}/newsletter/newsletter-image/${token}?auth=${encodeURIComponent(auth)}&token=${token}`, {
+          method: 'POST',
+          body: new Uint8Array(image),
+          headers: { 'Content-Type': 'application/octet-stream', Origin: 'https://web.whatsapp.com' },
+          signal: AbortSignal.timeout(CHANNEL_TIMEOUT_MS),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.ok && result.direct_path && result.handle) return { url: result.url, directPath: result.direct_path, handle: result.handle, sha256 };
+        failure = new Error(`la subida de la imagen respondió ${response.status} ${JSON.stringify(result).slice(0, 200)}`);
+      } catch (err) {
+        failure = err as Error;
+      }
+    }
+    throw failure;
+  }
+
+  private async relayToChannel(socket: WASocket, jid: string, content: proto.IMessage, mediaId?: string): Promise<void> {
+    const { encodeNewsletterMessage, generateMessageIDV2, proto: messages } = this.lib!;
+    const id = generateMessageIDV2(socket.user?.id);
+    this.remember(id);
+    const ack = await socket.query({
+      tag: 'message',
+      attrs: { to: jid, id, type: mediaId ? 'media' : 'text', ...(mediaId ? { media_id: mediaId } : {}) },
+      content: [{ tag: 'plaintext', attrs: mediaId ? { mediatype: 'image' } : {}, content: encodeNewsletterMessage(messages.Message.fromObject(content)) }],
+    }, CHANNEL_TIMEOUT_MS);
+    if (ack?.attrs?.error) throw new Error(`WhatsApp rechazó la publicación en el canal (código ${ack.attrs.error})`);
   }
 
   /** El chat del número vinculado consigo mismo, para las pruebas y las respuestas a los comandos */

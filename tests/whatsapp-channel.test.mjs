@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { channelAudience, QuakeReporter } from '../src/server/whatsapp/quake-reporter.ts';
-import { channelInfo } from '../src/server/whatsapp/whatsapp-client.ts';
+import { channelInfo, WhatsAppClient } from '../src/server/whatsapp/whatsapp-client.ts';
 import { WhatsAppReports } from '../src/server/whatsapp/whatsapp-reports.ts';
 
 const NOW = Date.UTC(2026, 11, 9, 1, 30);
@@ -79,6 +79,7 @@ test('el canal se elige con su enlace, solo si el número lo administra, y tiene
   const reports = new WhatsAppReports(dir);
   const sent = [];
   reports.client.send = async (jid, { text }) => sent.push([jid, text.split('\n')[0]]);
+  reports.client.publish = async (jid, { text }) => sent.push([jid, text.split('\n')[0]]) > 0;
   const channels = {
     propio: channelInfo({ id: CHANNEL.id, thread_metadata: { name: { text: 'SismosMex' }, invite: 'propio' }, viewer_metadata: { role: 'OWNER' } }),
     ajeno: channelInfo({ id: 'otro@newsletter', thread_metadata: { name: { text: 'Otro' } }, viewer_metadata: { role: 'SUBSCRIBER' } }),
@@ -103,11 +104,68 @@ test('el canal se elige con su enlace, solo si el número lo administra, y tiene
   assert.match(await run('canal', 'magnitud', 'x'), /de 0 a 9/);
   assert.match(await run('canal', 'magnitud', '3,5'), /sismos de México desde M 3\.5/);
   assert.match(await run(), /Canal: SismosMex \(publicando\)/);
-  await run('canal', 'prueba');
+  assert.match(await run('canal', 'prueba'), /WhatsApp confirmó el reporte de prueba/);
   assert.deepEqual(sent.at(-1), [CHANNEL.id, '*PRUEBA: sismo M 5.2*']);
 
   const saved = JSON.parse(fs.readFileSync(path.join(dir, 'reportes.json'), 'utf8'));
   assert.equal(saved.channel.minMagnitude, 3.5);
   assert.match(await run('canal', 'quitar'), /Sin canal/);
   assert.equal(reports.state.channel, null);
+});
+
+/** WhatsApp simulado: guarda lo que se publica y contesta como el servidor */
+async function fakeChannel(t, { rejectImage = false, upload = { url: 'https://mmg.whatsapp.net/n/x', direct_path: '/n/x', handle: 'h-123' } } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const client = new WhatsAppClient(dir, () => false, { onOpen() {}, onOwnChatMessage() {}, onOwnGroupMessage() {}, onDirectMessage() {} });
+  client.lib = await import('baileys');
+  const nodes = [];
+  const uploads = [];
+  client.socket = {
+    user: { id: '5215500000009:3@s.whatsapp.net' },
+    refreshMediaConn: async () => ({ auth: 'a/b', hosts: [{ hostname: 'mmg.whatsapp.net' }] }),
+    query: async (node) => {
+      nodes.push(node);
+      return { tag: 'ack', attrs: { id: node.attrs.id, ...(rejectImage && node.attrs.media_id ? { error: '479' } : {}) } };
+    },
+  };
+  client.status = 'conectado';
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    uploads.push({ url, init });
+    return new Response(JSON.stringify(upload), { status: 200 });
+  });
+  t.mock.method(console, 'warn', () => {});
+  const decode = (node) => client.lib.proto.Message.decode(node.content[0].content);
+  return { client, nodes, uploads, decode };
+}
+
+const PICTURE = { image: Buffer.from('imagen jpeg'), thumbnail: Buffer.from('miniatura'), size: 1080 };
+
+test('la imagen del canal se sube al servidor de canales y se publica con su identificador', async (t) => {
+  const { client, nodes, uploads, decode } = await fakeChannel(t);
+  assert.equal(await client.publish(CHANNEL.id, { text: '*Sismo M 4.1*', picture: PICTURE }), true);
+  assert.equal(uploads.length, 1);
+  assert.match(uploads[0].url, /^https:\/\/mmg\.whatsapp\.net\/newsletter\/newsletter-image\/[\w-]+\?auth=a%2Fb&token=[\w-]+$/);
+  assert.equal(nodes.length, 1);
+  assert.deepEqual(nodes[0].attrs, { to: CHANNEL.id, id: nodes[0].attrs.id, type: 'media', media_id: 'h-123' });
+  assert.deepEqual(nodes[0].content[0].attrs, { mediatype: 'image' });
+  const { imageMessage } = decode(nodes[0]);
+  assert.deepEqual([imageMessage.directPath, imageMessage.caption, imageMessage.mimetype], ['/n/x', '*Sismo M 4.1*', 'image/jpeg']);
+  assert.equal(imageMessage.mediaKey?.length ?? 0, 0, 'las imágenes de los canales no van cifradas');
+});
+
+test('si WhatsApp rechaza la imagen del canal se publica solo el texto, y un texto rechazado es un error', async (t) => {
+  const { client, nodes, decode } = await fakeChannel(t, { rejectImage: true });
+  await client.send(CHANNEL.id, { text: '*Sismo M 4.1*', picture: PICTURE });
+  assert.deepEqual(nodes.map(({ attrs }) => attrs.type), ['media', 'text']);
+  assert.equal(decode(nodes[1]).extendedTextMessage.text, '*Sismo M 4.1*');
+
+  client.socket.query = async (node) => ({ tag: 'ack', attrs: { id: node.attrs.id, error: '400' } });
+  await assert.rejects(client.send(CHANNEL.id, { text: 'hola' }), /rechazó la publicación en el canal \(código 400\)/);
+});
+
+test('una subida fallida de la imagen del canal también deja el texto', async (t) => {
+  const { client, nodes } = await fakeChannel(t, { upload: { error: 'sin permiso' } });
+  assert.equal(await client.publish(CHANNEL.id, { text: 'hola', picture: PICTURE }), false);
+  assert.deepEqual(nodes.map(({ attrs }) => attrs.type), ['text']);
 });

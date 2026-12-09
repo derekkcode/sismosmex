@@ -353,9 +353,12 @@ export class WhatsAppReports {
         return `[WhatsApp] El canal recibirá ${this.channelScope}.`;
       }
 
-      case 'prueba':
-        await this.client.send(channel.id, buildReport(testQuake(history), 'PRUEBA: sismo'));
-        return `[WhatsApp] Reporte de prueba publicado en el canal "${channel.name}".`;
+      case 'prueba': {
+        const withPicture = await this.client.publish(channel.id, buildReport(testQuake(history), 'PRUEBA: sismo'));
+        return withPicture
+          ? `[WhatsApp] WhatsApp confirmó el reporte de prueba en el canal "${channel.name}".`
+          : `[WhatsApp] Se publicó el reporte de prueba en el canal "${channel.name}", pero WhatsApp no aceptó la imagen: salió solo el texto.`;
+      }
 
       case 'quitar':
         this.clearChannel();
