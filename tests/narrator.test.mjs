@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+// Antes de crear el servicio, que lee las claves una sola vez
+process.env.FISH_AUDIO_API_KEY = 'clave-principal';
+process.env.FISH_AUDIO_API_KEY_BACKUP = 'clave-respaldo';
+
 import { SeismicNarratorService } from '../src/server/seedlink/narrator-service.ts';
 
 globalThis.document = { documentElement: {}, querySelectorAll: () => [] };
@@ -60,6 +64,32 @@ test('si una voz de Fish Audio ya no existe se usa la siguiente y no se vuelve a
   assert.notEqual(asked[0], asked[1]);
   assert.equal(asked[1], asked[2]);
   assert.equal(narrator.getReferenceIds().es, asked[1]);
+});
+
+test('si la clave de Fish Audio falla se usa la de respaldo, y si fallan ambas habla el navegador', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  t.mock.method(fs, 'existsSync', () => false);
+  t.mock.method(fs, 'writeFileSync', () => {});
+  const used = [];
+  let broken = ['clave-principal'];
+  t.mock.method(globalThis, 'fetch', async (_url, { headers }) => {
+    const key = headers.Authorization.replace('Bearer ', '');
+    used.push(key);
+    return broken.includes(key)
+      ? new Response('{"message":"Insufficient balance","status":402}', { status: 402 })
+      : new Response(new Uint8Array([1, 2, 3]));
+  });
+
+  const narrator = SeismicNarratorService.getInstance();
+  assert.ok(await narrator.openSpeech('Uno', 'es'));
+  assert.deepEqual(used, ['clave-principal', 'clave-respaldo']);
+  // Sigue con la que funciona, sin perder tiempo en la otra
+  assert.ok(await narrator.openSpeech('Dos', 'es'));
+  assert.deepEqual(used.slice(2), ['clave-respaldo']);
+
+  broken = ['clave-principal', 'clave-respaldo'];
+  assert.equal(await narrator.openSpeech('Tres', 'es'), null);
+  assert.deepEqual(used.slice(3), ['clave-respaldo', 'clave-principal']);
 });
 
 test('un aviso urgente calla al anterior aunque su respuesta llegue después', async (t) => {

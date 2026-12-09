@@ -23,7 +23,7 @@ export type NarratorLanguage = 'es' | 'en' | 'ja';
 
 /** Voces públicas de Fish Audio. Sus autores pueden borrarlas: si falta una, se usa la siguiente. */
 const DEFAULT_VOICES: Record<NarratorLanguage, string[]> = {
-  es: ['414c688e981741f8bf8f593c4b75851c', '3f45a7fd7a614655a61eb7027b955783'],
+  es: ['056729cc546e48c4aebea75172b21bef', '414c688e981741f8bf8f593c4b75851c', '3f45a7fd7a614655a61eb7027b955783'],
   en: ['906b8b47c30d4ba2a7f1287773e8a3ed'],
   ja: ['cf3ff5142d35408bb66a9965b3d7d04e'],
 };
@@ -33,12 +33,13 @@ const API_TIMEOUT_MS = 40000;
 
 export class SeismicNarratorService {
   private static instance: SeismicNarratorService;
-  private apiKey: string;
+  /** La primera es la que está en uso; si falla, pasa al final y se usa la siguiente */
+  private apiKeys: string[];
   private voices: Record<NarratorLanguage, string[]>;
   private cacheDir: string;
 
   private constructor() {
-    this.apiKey = process.env.FISH_AUDIO_API_KEY || 'sk-fish-Oj1lgqus9mBORHbp4J-6fNsF_gbzhV3FVAbSWNylvtM';
+    this.apiKeys = [process.env.FISH_AUDIO_API_KEY || 'sk-fish-Oj1lgqus9mBORHbp4J-6fNsF_gbzhV3FVAbSWNylvtM', process.env.FISH_AUDIO_API_KEY_BACKUP].filter((key): key is string => Boolean(key));
     const voicesFor = (language: NarratorLanguage, chosen?: string) => [...new Set([chosen, ...DEFAULT_VOICES[language]])].filter((id): id is string => Boolean(id));
     this.voices = {
       es: voicesFor('es', process.env.FISH_AUDIO_REFERENCE_ID),
@@ -73,6 +74,7 @@ export class SeismicNarratorService {
   public async openSpeech(text: string, language: string = 'es'): Promise<Buffer | AsyncGenerator<Buffer> | null> {
     const cleanText = text.trim();
     const voices = this.voices[language as NarratorLanguage] ?? [];
+    const failedKeys = new Set<string>();
     while (cleanText && voices.length > 0) {
       const referenceId = voices[0];
       const hash = crypto.createHash('md5').update(`${cleanText}_${referenceId}`).digest('hex');
@@ -85,15 +87,16 @@ export class SeismicNarratorService {
         } catch (_) {}
       }
 
-      // 2. Si no hay API key configurada, salir para fallback
-      if (!this.apiKey) return null;
+      // 2. Si no queda ninguna API key por probar, salir para fallback
+      const apiKey = this.apiKeys.find((key) => !failedKeys.has(key));
+      if (!apiKey) return null;
 
       // 3. Llamar a Fish Audio API
       try {
         const resp = await fetch('https://api.fish.audio/v1/tts', {
           method: 'POST',
           headers: {
-            'Authorization': `Bearer ${this.apiKey}`,
+            'Authorization': `Bearer ${apiKey}`,
             'Content-Type': 'application/json',
             'model': 's2.1-pro-free',
           },
@@ -108,8 +111,11 @@ export class SeismicNarratorService {
 
         const errorText = await resp.text().catch(() => '');
         if (!errorText.includes('Reference not found')) {
-          console.warn(`[SeismicNarrator] Fish Audio API error (${resp.status}): ${errorText}. Se usará fallback Web Speech.`);
-          return null;
+          failedKeys.add(apiKey);
+          // Otra petición simultánea pudo haberla cambiado ya
+          if (this.apiKeys[0] === apiKey) this.apiKeys.push(this.apiKeys.shift()!);
+          console.warn(`[SeismicNarrator] Fish Audio API error (${resp.status}): ${errorText}. ${failedKeys.size < this.apiKeys.length ? 'Se probará la otra clave.' : 'Se usará fallback Web Speech.'}`);
+          continue;
         }
         // Otra petición simultánea pudo haberla descartado ya
         if (voices[0] === referenceId) voices.shift();
