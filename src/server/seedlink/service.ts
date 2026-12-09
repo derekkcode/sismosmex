@@ -93,10 +93,13 @@ export class SeedLinkService {
   public readonly serverBootId: string = `boot_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   public readonly serverStartTime: string = new Date().toISOString();
 
-  // Alertas oficiales de tsunami (CAT-SEMAR y PTWC), difundidas a todos los monitores
-  public readonly tsunami = new TsunamiService((state) => this.broadcastWebSocket({ type: 'tsunami_state', state }));
+  // Alertas oficiales de tsunami (CAT-SEMAR y PTWC), difundidas a todos los monitores y a los grupos de WhatsApp
+  public readonly tsunami = new TsunamiService((state) => {
+    this.broadcastWebSocket({ type: 'tsunami_state', state });
+    this.whatsapp.handleTsunami(state);
+  });
 
-  // Reportes de sismos en grupos de WhatsApp (inactivos hasta que el servidor los inicia)
+  // Reportes de sismos y alertas de tsunami en grupos de WhatsApp (inactivos hasta que el servidor los inicia)
   public readonly whatsapp = new WhatsAppReports();
 
   // Señal reciente de las estaciones y la estación que cada monitor tiene abierta en el visor Swarm

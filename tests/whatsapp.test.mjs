@@ -243,7 +243,7 @@ test('los comandos exigen elegir y activar los grupos, y los ajustes se conserva
   assert.equal(reports.state.enabled, false);
   assert.match(await run('magnitud', 'x'), /de 2 a 9/);
   await run('magnitud', '4,8');
-  assert.match(await run('activar'), /M 4\.8 en: B, D/);
+  assert.match(await run('activar'), /M 4\.8 y alertas de tsunami en: B, D/);
 
   const { enabled, groups, minMagnitude } = new WhatsAppReports(dir).state;
   assert.deepEqual([enabled, groups.map(({ id }) => id), minMagnitude], [true, ['B@g.us', 'D@g.us'], 4.8]);
@@ -414,6 +414,8 @@ test('solo los administradores dan comandos por WhatsApp, y la prueba puede ir a
   assert.deepEqual(reports.state.groups, [], 'el grupo de prueba no recibe reportes reales');
   await reports.command(['prueba'], []);
   assert.deepEqual(sent.at(-1), ['B@g.us', '*PRUEBA: sismo M 5.2*']);
+  await reports.command(['prueba', 'tsunami'], []);
+  assert.deepEqual(sent.at(-1), ['B@g.us', '*PRUEBA: alerta de tsunami*']);
   await reports.command(['grupo', 'prueba', 'quitar'], []);
   assert.equal(reports.state.testGroup, null);
 

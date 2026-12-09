@@ -10,6 +10,7 @@ import { estimatedIntensity } from '../../../desing/scripts/quake-colors.js';
 import type { DetectedEarthquake } from '../seedlink/earthquake-types';
 import { greatCircleKm } from '../seedlink/gq-geo';
 import { distanceToMexicoKm, renderReportImage } from './report-image';
+import type { SentTsunami } from './tsunami-reporter';
 
 // La primera magnitud suele ser menor que la final: se espera a que lleguen las ondas S
 const SETTLE_MS = 45_000;
@@ -53,6 +54,8 @@ export interface ReporterState {
   admins: string[];
   minMagnitude: number;
   sent: SentReport[];
+  // Alertas de tsunami ya enviadas
+  tsunamis?: SentTsunami[];
 }
 
 export interface OutgoingMessage {
@@ -60,10 +63,10 @@ export interface OutgoingMessage {
   picture?: { image: Buffer; thumbnail: Buffer; size: number };
 }
 
-const DATE_FORMAT = new Intl.DateTimeFormat('es-MX', {
+export const DATE_FORMAT = new Intl.DateTimeFormat('es-MX', {
   timeZone: 'America/Mexico_City', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
-const HOUR_FORMAT = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+export const HOUR_FORMAT = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
 export function buildReport(event: DetectedEarthquake, heading: string): OutgoingMessage {
   const fromSsn = event.confirmationBasis === 'SSN';
@@ -155,7 +158,7 @@ export class QuakeReporter {
     this.pending.delete(eventId);
     const sent = this.state.sent.find(({ id, sentMs }) => id === eventId && Date.now() - sentMs < MAX_AGE_MS);
     if (!sent || !this.state.enabled) return;
-    this.enqueue({ text: `*Corrección*\nEl sismo M ${sent.magnitude.toFixed(1)} reportado a las ${HOUR_FORMAT.format(sent.sentMs)} fue descartado.` });
+    this.broadcast({ text: `*Corrección*\nEl sismo M ${sent.magnitude.toFixed(1)} reportado a las ${HOUR_FORMAT.format(sent.sentMs)} fue descartado.` });
   }
 
   /** Deja de enviar lo que estaba en espera */
@@ -233,7 +236,7 @@ export class QuakeReporter {
     this.state.sent.splice(0, Math.max(0, this.state.sent.length - MAX_REMEMBERED));
     this.save();
     console.log(`[WhatsApp] Reportando sismo ${event.id}: M ${event.magnitude}, ${event.location}.`);
-    this.enqueue(message);
+    this.broadcast(message);
   }
 
   /** Los datos oficiales de un sismo cuyo reporte preliminar ya se envió */
@@ -241,10 +244,11 @@ export class QuakeReporter {
     if (sent.fromSsn || event.confirmationBasis !== 'SSN') return;
     Object.assign(sent, { fromSsn: true, magnitude: event.magnitude, latitude: event.latitude, longitude: event.longitude });
     this.save();
-    this.enqueue(buildReport(event, 'Actualización: sismo'));
+    this.broadcast(buildReport(event, 'Actualización: sismo'));
   }
 
-  private enqueue(message: OutgoingMessage): void {
+  /** Pone un mensaje en la cola de cada grupo */
+  broadcast(message: OutgoingMessage): void {
     const queuedMs = Date.now();
     for (const { id } of this.state.groups) this.queue.push({ groupId: id, message, queuedMs });
     void this.flush();

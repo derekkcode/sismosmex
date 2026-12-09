@@ -1,5 +1,5 @@
 /**
- * REPORTES DE SISMOS EN GRUPOS DE WHATSAPP, Y SUS COMANDOS
+ * REPORTES DE SISMOS Y ALERTAS DE TSUNAMI EN GRUPOS DE WHATSAPP, Y SUS COMANDOS
  *
  * Los comandos se escriben en la consola del servidor o por WhatsApp: en el chat del número vinculado consigo mismo o
  * desde el número de un administrador. Los mensajes de cualquier otro número no se atienden.
@@ -9,7 +9,9 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import type { DetectedEarthquake } from '../seedlink/earthquake-types';
+import { buildDrill, type TsunamiState } from '../tsunami/tsunami-service';
 import { buildReport, QuakeReporter, type ReporterState } from './quake-reporter';
+import { buildTsunamiMessage, TsunamiReporter } from './tsunami-reporter';
 import { WhatsAppClient, type WhatsAppGroup } from './whatsapp-client';
 
 const DEFAULT_STATE = { enabled: false, minMagnitude: 4.5 };
@@ -18,7 +20,7 @@ const MAX_GROUPS = 3;
 const HOSTED = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
 const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'admins', 'admin', 'desvincular'];
 // Los títulos de los reportes que se envían a los grupos
-const REPORT_TITLE = /^\*(Sismo M|Actualización: sismo|Corrección\*)/;
+const REPORT_TITLE = /^\*(Sismo M|Actualización: (sismo|alerta de tsunami)|Corrección\*|Alerta de tsunami|Fin de la alerta de tsunami)/;
 
 // Para la prueba, si aún no hay sismos en el historial
 const EXAMPLE_QUAKE: Partial<DetectedEarthquake> = { latitude: 15.95, longitude: -98.47, depth: 18, magnitude: 5.2, maxIntensity: 4, location: 'Sismo de ejemplo, costa de Oaxaca' };
@@ -29,7 +31,8 @@ const HELP = `  whatsapp vincular [número] - Vincula el número con un código 
   whatsapp grupo prueba [n] - Elige el grupo de prueba ("whatsapp grupo prueba quitar" lo quita)
   whatsapp magnitud [m] - Magnitud mínima que se reporta (ej: whatsapp magnitud 4.5)
   whatsapp prueba       - Envía un reporte de prueba al grupo de prueba o, si no hay, a quien lo pide
-  whatsapp activar      - Empieza a enviar reportes a los grupos
+  whatsapp prueba tsunami - Lo mismo, con una alerta de tsunami de prueba
+  whatsapp activar      - Empieza a enviar reportes y alertas de tsunami a los grupos
   whatsapp pausar       - Deja de enviar reportes
   whatsapp admins       - Números que pueden dar comandos por WhatsApp
   whatsapp admin agregar [número] - Agrega un administrador (también: admin quitar [número])
@@ -70,6 +73,7 @@ export class WhatsAppReports {
   private readonly dir: string;
   private readonly state: ReporterState;
   private readonly reporter: QuakeReporter;
+  private readonly tsunamis: TsunamiReporter;
   private readonly client: WhatsAppClient;
   private listedGroups: WhatsAppGroup[] = [];
   private started = false;
@@ -87,6 +91,7 @@ export class WhatsAppReports {
       onDirectMessage: (text, chat, sender) => void (this.isAdmin(sender) && this.chatCommand(text, chat, true)),
     });
     this.reporter = new QuakeReporter(this.state, () => this.save(), (groupId, message) => this.client.send(groupId, message));
+    this.tsunamis = new TsunamiReporter(this.state, () => this.save(), (message) => this.reporter.broadcast(message));
   }
 
   /** Solo el servidor lo llama: hasta entonces no hay conexión ni reportes */
@@ -123,6 +128,16 @@ export class WhatsAppReports {
 
   handleCancelled(eventId: string): void {
     if (this.started) this.reporter.handleCancelled(eventId);
+  }
+
+  /** Alertas oficiales de tsunami vigentes */
+  handleTsunami(state: TsunamiState): void {
+    if (!this.started) return;
+    try {
+      this.tsunamis.handleState(state);
+    } catch (err) {
+      console.error('[WhatsApp] Error al preparar la alerta de tsunami:', err);
+    }
   }
 
   /** Administradores de la variable WHATSAPP_ADMINS y los agregados con "whatsapp admin agregar" */
@@ -168,7 +183,7 @@ export class WhatsAppReports {
         if (chosen.length === 0 || chosen.includes(undefined as never)) return '[WhatsApp] Primero escribe "whatsapp grupos" y luego "whatsapp grupo" con números de la lista.';
         if (chosen.length > MAX_GROUPS) return `[WhatsApp] Se pueden elegir hasta ${MAX_GROUPS} grupos.`;
         // Cambiar de grupos siempre pausa: nada llega a los nuevos hasta activarlos
-        this.reporter.clear();
+        this.clearPending();
         Object.assign(this.state, { groups: chosen.map(({ id, name }) => ({ id, name })), enabled: false });
         this.save();
         return ['[WhatsApp] Grupos elegidos:', ...chosen.map(({ name, members }) => `  - ${name} (${members} personas)`), 'Para empezar a enviar reportes escribe: whatsapp activar'].join('\n');
@@ -183,6 +198,7 @@ export class WhatsAppReports {
       }
 
       case 'prueba': {
+        if (values[0]?.toLowerCase() === 'tsunami') return this.sendTsunamiTest(chat);
         const event = history.find(({ status, isInter }) => status === 'CONFIRMED' && !isInter) ?? { ...EXAMPLE_QUAKE, timeEpoch: Date.now() } as DetectedEarthquake;
         const { testGroup } = this.state;
         await this.client.send(testGroup?.id || chat || await this.client.ownChat(), buildReport(event, 'PRUEBA: sismo'));
@@ -193,10 +209,10 @@ export class WhatsAppReports {
         if (this.state.groups.length === 0) return '[WhatsApp] Primero elige los grupos: whatsapp grupos';
         this.state.enabled = true;
         this.save();
-        return `[WhatsApp] Reportes activados para sismos desde M ${this.state.minMagnitude} en: ${this.groupNames}.`;
+        return `[WhatsApp] Reportes activados para sismos desde M ${this.state.minMagnitude} y alertas de tsunami en: ${this.groupNames}.`;
 
       case 'pausar':
-        this.reporter.clear();
+        this.clearPending();
         this.state.enabled = false;
         this.save();
         return '[WhatsApp] Reportes en pausa.';
@@ -219,7 +235,7 @@ export class WhatsAppReports {
       }
 
       case 'desvincular':
-        this.reporter.clear();
+        this.clearPending();
         Object.assign(this.state, { enabled: false, groups: [] });
         this.save();
         await this.client.unlink();
@@ -231,13 +247,29 @@ export class WhatsAppReports {
           `  Grupos: ${this.groupNames || 'sin elegir'}`,
           `  Grupo de prueba: ${this.state.testGroup?.name ?? 'ninguno (las pruebas llegan a quien las pide)'}`,
           `  Administradores: ${this.admins.length}`,
-          `  Reportes: ${this.state.enabled ? `activados desde M ${this.state.minMagnitude}` : 'en pausa'}`,
+          `  Reportes: ${this.state.enabled ? `activados desde M ${this.state.minMagnitude}, y alertas de tsunami` : 'en pausa'}`,
           HELP,
         ].join('\n');
 
       default:
         return `[WhatsApp] No entendí "${action}". Los comandos son:\n${HELP}`;
     }
+  }
+
+  /** Deja de enviar lo que estaba en espera */
+  private clearPending(): void {
+    this.reporter.clear();
+    this.tsunamis.clear();
+  }
+
+  /** Con los boletines del sismo de Chiapas de julio de 2026 */
+  private async sendTsunamiTest(chat: string): Promise<string> {
+    const { text } = buildTsunamiMessage(buildDrill(), 'PRUEBA: alerta de tsunami');
+    const [title, ...rest] = text.split('\n');
+    const message = [title, '_Esto es una prueba: no hay ninguna alerta de tsunami vigente._', ...rest].join('\n');
+    const { testGroup } = this.state;
+    await this.client.send(testGroup?.id || chat || await this.client.ownChat(), { text: message });
+    return `[WhatsApp] Alerta de tsunami de prueba enviada ${testGroup ? `al grupo de prueba "${testGroup.name}"` : chat ? 'a este chat' : 'al chat del propio número'}.`;
   }
 
   private get groupNames(): string {
@@ -291,7 +323,7 @@ export class WhatsAppReports {
       console.warn('[WhatsApp] Otro servidor con este mismo número también envía reportes a los grupos: pausa los reportes de ese servidor.');
       return;
     }
-    this.reporter.clear();
+    this.clearPending();
     this.state.enabled = false;
     this.save();
     const notice = '[WhatsApp] Otro servidor con este mismo número ya envía reportes a los grupos. Los de esta computadora se pausaron para que no lleguen repetidos.';
@@ -305,9 +337,9 @@ export class WhatsAppReports {
 
   private load(): ReporterState {
     try {
-      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
+      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], tsunamis: [], ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
     } catch {
-      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [] };
+      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], tsunamis: [] };
     }
   }
 

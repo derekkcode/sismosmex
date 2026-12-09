@@ -90,7 +90,12 @@ cierran la sesión. Los mismos comandos, sin la palabra `whatsapp`, se pueden es
 al mismo chat: en el chat del número consigo mismo o desde el número de un administrador. Los administradores se ponen
 en la variable `WHATSAPP_ADMINS` (números con código de país, separados por comas) o con `whatsapp admin agregar
 [número]`; los mensajes de cualquier otro número se ignoran. `whatsapp grupo prueba [n]` elige un grupo que recibe los
-reportes de `whatsapp prueba`, nunca los reales. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`):
+reportes de `whatsapp prueba` y `whatsapp prueba tsunami`, nunca los reales.
+
+Con los reportes activados también llegan a los grupos las alertas oficiales de tsunami (CAT-SEMAR y PTWC) que incluyen
+costas de México, sin importar la magnitud mínima: el aviso con el peligro y la hora de llegada por estado, una
+actualización con cada boletín nuevo y el fin de la alerta. El primer aviso espera un minuto a que el CAT publique la
+tabla de alturas. Los simulacros nunca se envían a los grupos. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`):
 equivale a una contraseña. Se conserva al reiniciar o actualizar el servidor.
 
 En Railway, donde no hay consola:
