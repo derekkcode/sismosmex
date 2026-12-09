@@ -128,6 +128,8 @@ export class SeismicDetectorEngine {
   private onEventDetectedCallback: ((event: DetectedEarthquake) => void) | null = null;
   // Callback cuando un evento preliminar se retira por falta de evidencia
   private onEventCancelledCallback: ((event: DetectedEarthquake, reason: string) => void) | null = null;
+  /** Sismo publicado por el SSN que la red no detectó */
+  private onSsnOnlyCallback: ((event: DetectedEarthquake) => void) | null = null;
   private onCandidateChangedCallback: ((candidate: SeismicCandidate | null) => void) | null = null;
   private currentCandidate: SeismicCandidate | null = null;
 
@@ -184,6 +186,10 @@ export class SeismicDetectorEngine {
 
   public setOnEventDetected(cb: (event: DetectedEarthquake) => void): void {
     this.onEventDetectedCallback = cb;
+  }
+
+  public setOnSsnOnly(cb: (event: DetectedEarthquake) => void): void {
+    this.onSsnOnlyCallback = cb;
   }
 
   public setOnEventCancelled(cb: (event: DetectedEarthquake, reason: string) => void): void {
@@ -895,8 +901,9 @@ export class SeismicDetectorEngine {
       const matched = this.stationsMatchingSsn(external, nowMs);
       if (matched.length > 0) {
         this.declareFromSsn(ssn, matched, nowMs);
-      } else if (ssn.magnitude >= 3.0) {
-        this.logMissedSsnEvent(ssn);
+      } else {
+        if (ssn.magnitude >= 3.0) this.logMissedSsnEvent(ssn);
+        this.onSsnOnlyCallback?.(ssn);
       }
     }
   }
@@ -1238,7 +1245,7 @@ export class SeismicDetectorEngine {
   /**
    * Cancela o desconfirma un sismo activo por ID, displayId, índice o todos los sismos activos.
    */
-  public cancelEarthquake(identifier?: string): { cancelled: boolean; event?: DetectedEarthquake; count: number; message: string } {
+  public cancelEarthquake(identifier?: string): { cancelled: boolean; event?: DetectedEarthquake; removed: DetectedEarthquake[]; count: number; message: string } {
     const cleanId = (identifier || '').trim().toUpperCase();
 
     // Caso A: Si no se proporciona ID o se pasa 'ALL', 'TODOS' o '*', cancelar todos los activos
@@ -1266,6 +1273,7 @@ export class SeismicDetectorEngine {
         cancelled: true,
         count: Math.max(1, removed.length),
         event: removed[0],
+        removed,
         message: removed.length > 0
           ? `Se cancelaron ${removed.length} sismo(s) activo(s).`
           : 'Se emitió la orden de cancelación de todos los sismos activos a los clientes.',
@@ -1302,6 +1310,7 @@ export class SeismicDetectorEngine {
         cancelled: true,
         count: 1,
         event: target,
+        removed: [target],
         message: `Sismo [${target.displayId || target.id}] (${target.location || 'México'}) cancelado / desconfirmado exitosamente.`,
       };
     }
@@ -1311,6 +1320,7 @@ export class SeismicDetectorEngine {
       cancelled: true,
       count: 1,
       event: { id: identifier!, displayId: identifier!, location: 'Sismo cancelado', magnitude: 0, timeEpoch: Date.now() } as any,
+      removed: [],
       message: `Orden de cancelación enviada para el sismo [${identifier}].`,
     };
   }

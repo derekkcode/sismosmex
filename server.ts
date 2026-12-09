@@ -61,18 +61,39 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`   * list / sismos   -> Muestra sismos en curso con sus IDs`);
   console.log(`   * sim [mag]       -> Simula un sismo de prueba (ej: sim 6.2)`);
   console.log(`   * alerta [stop]   -> Dispara o detiene la Alerta Sísmica`);
+  console.log(`   * whatsapp        -> Reportes de sismos en grupos de WhatsApp`);
   console.log(`   * help / ayuda    -> Muestra la lista de comandos`);
   console.log(`===================================================================`);
+  seedLinkService.whatsapp.start();
 });
 
 // Inicializar interfaz de línea de comandos (Terminal CLI)
 try {
   if (process.stdin.isTTY || process.env.NODE_ENV !== 'test') {
+    const isTerminal = Boolean(process.stdin.isTTY && process.stdout.isTTY);
     const rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout,
-      terminal: false,
+      terminal: isTerminal,
+      prompt: '> ',
     });
+
+    if (isTerminal) {
+      // Los mensajes del servidor salen arriba de lo que se está escribiendo, sin cortarlo
+      let closed = false;
+      rl.on('close', () => { closed = true; });
+      for (const level of ['log', 'info', 'warn', 'error'] as const) {
+        const print = console[level].bind(console);
+        console[level] = (...args: unknown[]) => {
+          if (closed) return print(...args);
+          readline.cursorTo(process.stdout, 0);
+          readline.clearLine(process.stdout, 0);
+          print(...args);
+          rl.prompt(true);
+        };
+      }
+      rl.on('SIGINT', () => handleServerShutdown('SIGINT'));
+    }
 
     rl.on('line', (line) => {
       const trimmed = line.trim();
@@ -163,6 +184,12 @@ try {
           break;
         }
 
+        case 'whatsapp':
+        case 'wa': {
+          void seedLinkService.whatsapp.command(args, seedLinkService.getDetector().getEarthquakeHistory());
+          break;
+        }
+
         case 'narrar':
         case 'voz':
         case 'speak': {
@@ -191,6 +218,7 @@ try {
           console.log(`  alerta [duracion]   - Emite la Alerta Sísmica`);
           console.log(`  alerta stop         - Detiene la Alerta Sísmica`);
           console.log(`  tsunami [stop]      - Inicia o termina un simulacro de tsunami`);
+          console.log(`  whatsapp            - Estado y comandos de los reportes de WhatsApp`);
           console.log(`  narrar [frase]      - Emite locución robótica del narrador sísmico`);
           console.log(`  clear               - Limpia la pantalla de la consola`);
           console.log(`=====================================================================`);

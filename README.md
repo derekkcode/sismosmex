@@ -73,6 +73,27 @@ En la consola del servidor, `tsunami` inicia un simulacro con los boletines real
 **No sustituye a los avisos de Protección Civil y de la Secretaría de Marina.** Si en la costa se siente un sismo fuerte
 o largo, hay que subir a un lugar alto sin esperar un boletín.
 
+## Reportes en WhatsApp
+
+El servidor puede enviar los sismos, con la imagen de su epicentro, a grupos de WhatsApp
+(`src/server/whatsapp`). Se conecta como dispositivo vinculado con la librería Baileys, que **no es oficial**: va contra
+las condiciones de WhatsApp y el número puede ser bloqueado, así que conviene usar uno que no sea personal.
+
+En la consola del servidor:
+
+1. `whatsapp vincular` y escanear el código QR con el número que enviará los reportes.
+2. `whatsapp prueba` envía un reporte de muestra al propio número.
+3. `whatsapp grupos` y `whatsapp grupo 1 4 5` eligen hasta tres grupos; `whatsapp activar` empieza a enviar.
+
+`whatsapp magnitud`, `whatsapp pausar` y `whatsapp desvincular` cambian la magnitud mínima (4.5), detienen los envíos y
+cierran la sesión. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`): equivale a una
+contraseña. Se conserva al reiniciar o actualizar el servidor.
+
+Se reportan los sismos que publica el SSN, a menos de 150 km de México o desde M 6. Si el monitor detecta y confirma uno
+mayor a M 5.0 se adelanta un reporte preliminar, 45 s después de confirmarse para que la magnitud se estabilice, y se
+actualiza cuando llegan los datos del SSN. Si un sismo enviado se cancela se envía una corrección. Las simulaciones nunca
+se envían, y como máximo se reportan 10 sismos por hora, salvo los de M 5.5 o más.
+
 ## Pruebas
 
 `npm test` ejecuta las pruebas de regresión y `npm run build` verifica la compilación del cliente. Las pruebas no

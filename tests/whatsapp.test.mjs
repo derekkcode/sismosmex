@@ -1,0 +1,276 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { SeismicDetectorEngine } from '../src/server/seedlink/detector.ts';
+import { buildReport, QuakeReporter } from '../src/server/whatsapp/quake-reporter.ts';
+import { distanceToMexicoKm } from '../src/server/whatsapp/report-image.ts';
+import { WhatsAppClient } from '../src/server/whatsapp/whatsapp-client.ts';
+import { WhatsAppReports } from '../src/server/whatsapp/whatsapp-reports.ts';
+
+const NOW = Date.UTC(2026, 11, 9, 1, 30);
+const SETTLE_MS = 45_000;
+
+const quake = (changes = {}) => ({
+  id: 'eq-1', timeEpoch: Date.now() - 60_000, latitude: 15.95, longitude: -98.47, depth: 18, magnitude: 5.2, maxIntensity: 4,
+  location: '66 km al Suroeste de Pinotepa Nacional, Oaxaca', status: 'CONFIRMED', confirmationBasis: 'NETWORK', ...changes,
+});
+
+/** Reportero activado cuyo WhatsApp se puede desconectar */
+function createReporter(t, changes = {}) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: NOW });
+  const state = { enabled: true, groups: [{ id: 'a@g.us', name: 'A' }], minMagnitude: 4.5, sent: [], ...changes };
+  const sent = [];
+  const whatsapp = { online: true, brokenGroup: null };
+  t.mock.method(console, 'warn', () => {});
+  const reporter = new QuakeReporter(state, () => {}, async (groupId, message) => {
+    if (!whatsapp.online || groupId === whatsapp.brokenGroup) throw new Error('sin conexión');
+    sent.push({ groupId, ...message });
+  }, 0);
+  const settle = async (ms = SETTLE_MS) => {
+    t.mock.timers.tick(ms);
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+  return { reporter, state, sent, whatsapp, settle, titles: () => sent.map(({ text }) => text.split('\n')[0]) };
+}
+
+test('un sismo fuerte que confirma el monitor se reporta una sola vez, con la magnitud más reciente y su imagen', async (t) => {
+  const { reporter, sent, settle, titles } = createReporter(t);
+  reporter.handleEvent(quake());
+  await settle(SETTLE_MS - 1);
+  assert.equal(sent.length, 0, 'espera a que la magnitud se estabilice');
+  reporter.handleEvent(quake({ magnitude: 5.6 }));
+  await settle(1);
+  assert.deepEqual(titles(), ['*Sismo M 5.6*']);
+  assert.deepEqual([...sent[0].picture.image.subarray(0, 2)], [0xff, 0xd8]);
+
+  reporter.handleEvent(quake({ magnitude: 5.7 }));
+  reporter.handleEvent(quake({ id: 'eq-fusionado', latitude: 16.1 }));
+  await settle();
+  assert.equal(sent.length, 1);
+});
+
+test('una simulación nunca llega al grupo', async (t) => {
+  const { reporter, sent, settle } = createReporter(t);
+  const detector = Object.create(SeismicDetectorEngine.prototype);
+  const statuses = [];
+  detector.activePreliminaryIds = new Set();
+  detector.onEventDetectedCallback = (event) => {
+    statuses.push(event.status);
+    reporter.handleEvent(event);
+  };
+  detector.simulateSeismicEvent({ magnitude: 8.1, confirmationBasis: 'NETWORK' });
+  await settle(10_000);
+  detector.simulateSeismicEvent({ magnitude: 7.5, status: 'CONFIRMED', confirmationBasis: 'SSN' });
+  await settle(120_000);
+  assert.deepEqual(statuses, ['PRELIMINARY', 'CONFIRMED', 'CONFIRMED']);
+  assert.equal(sent.length, 0);
+});
+
+test('solo se reportan sismos del SSN, o del monitor arriba de 5.0, recientes y en México', async (t) => {
+  const { reporter, state, sent, settle, titles } = createReporter(t);
+  const ssn = { confirmationBasis: 'SSN' };
+  const guatemala = { latitude: 14.63, longitude: -90.51 };
+  const ignored = [
+    quake({ magnitude: 5 }),
+    quake({ magnitude: 4.8, confirmationBasis: 'S_WAVE' }),
+    quake({ status: 'PRELIMINARY' }),
+    quake({ confirmationBasis: undefined }),
+    quake({ confirmationBasis: 'USGS' }),
+    quake({ isInter: true, magnitude: 7 }),
+    quake({ ...ssn, magnitude: 4.4 }),
+    quake({ ...ssn, timeEpoch: NOW - 61 * 60_000 }),
+    quake({ ...ssn, ...guatemala }),
+  ];
+  for (const event of ignored) {
+    reporter.handleEvent(event);
+    await settle();
+  }
+  const { groups } = state;
+  state.enabled = false;
+  reporter.handleEvent(quake(ssn));
+  state.enabled = true;
+  state.groups = [];
+  reporter.handleEvent(quake(ssn));
+  await settle();
+  assert.equal(sent.length, 0);
+
+  state.groups = groups;
+  reporter.handleEvent(quake({ ...ssn, magnitude: 4.5 }));
+  reporter.handleEvent(quake({ id: 'eq-2', ...guatemala, magnitude: 6.4, confirmationBasis: 'S_WAVE' }));
+  reporter.handleEvent(quake({ id: 'eq-3', latitude: 19, longitude: -103, magnitude: 5.1 }));
+  await settle();
+  assert.deepEqual(titles(), ['*Sismo M 4.5*', '*Sismo M 6.4*', '*Sismo M 5.1*']);
+  assert.equal(distanceToMexicoKm(19.43, -99.13), 0);
+});
+
+test('el reporte llega a los tres grupos, y uno que falla no detiene a los demás ni se repite', async (t) => {
+  const groups = ['a', 'b', 'c'].map((name) => ({ id: `${name}@g.us`, name }));
+  const { reporter, sent, whatsapp, settle } = createReporter(t, { groups });
+  whatsapp.brokenGroup = 'b@g.us';
+  reporter.handleEvent(quake({ confirmationBasis: 'SSN' }));
+  await settle(0);
+  assert.deepEqual(sent.map(({ groupId }) => groupId), ['a@g.us', 'c@g.us']);
+  whatsapp.brokenGroup = null;
+  await settle(60_000);
+  assert.deepEqual(sent.map(({ groupId }) => groupId), ['a@g.us', 'c@g.us', 'b@g.us']);
+  await settle(600_000);
+  assert.equal(sent.length, 3);
+});
+
+test('el SSN se reporta al momento y actualiza una sola vez el reporte preliminar del monitor', async (t) => {
+  const { reporter, settle, titles, sent } = createReporter(t);
+  reporter.handleEvent(quake());
+  await settle();
+  reporter.handleEvent(quake({ confirmationBasis: 'SSN', magnitude: 4.3 }));
+  reporter.handleEvent(quake({ confirmationBasis: 'SSN', magnitude: 4.9 }));
+  await settle();
+  assert.deepEqual(titles(), ['*Sismo M 5.2*', '*Actualización: sismo M 4.3*']);
+
+  const far = { id: 'eq-2', latitude: 19, longitude: -103 };
+  reporter.handleEvent(quake(far));
+  reporter.handleEvent(quake({ ...far, confirmationBasis: 'SSN', magnitude: 5 }));
+  await settle(0);
+  assert.equal(sent.length, 3, 'sin espera');
+  await settle();
+  assert.equal(sent.length, 3, 'la espera anterior ya no envía');
+  assert.match(sent[2].text, /Servicio Sismológico Nacional/);
+});
+
+test('un sismo del SSN que las estaciones no detectaron también se reporta', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  const detector = Object.create(SeismicDetectorEngine.prototype);
+  Object.assign(detector, { ssnHandled: new Set(), earthquakes: [], pipeline: { stations: [] } });
+  const { reporter, settle, titles } = createReporter(t);
+  detector.setOnSsnOnly((event) => reporter.handleEvent({ ...event, confirmationBasis: 'SSN' }));
+
+  const published = quake({ id: 'eq-ssn-1', timeEpoch: NOW - 120_000, confirmationBasis: undefined, category: 'ssn', intensityKnown: false, maxIntensity: 0 });
+  detector.reconcileWithSsn([published], NOW);
+  detector.reconcileWithSsn([published], NOW + 60_000);
+  await settle();
+  assert.deepEqual(titles(), ['*Sismo M 5.2*']);
+});
+
+test('un sismo cancelado no se envía y, si ya se envió, se avisa a los grupos', async (t) => {
+  const { reporter, sent, settle } = createReporter(t);
+  reporter.handleEvent(quake());
+  reporter.handleCancelled('eq-1');
+  await settle();
+  assert.equal(sent.length, 0);
+
+  reporter.handleEvent(quake());
+  await settle();
+  reporter.handleCancelled('otro');
+  reporter.handleCancelled('eq-1');
+  await settle(0);
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /Corrección[\s\S]*M 5\.2[\s\S]*descartado/);
+  assert.equal(sent[1].picture, undefined);
+});
+
+test('sin conexión el reporte espera, pero no se envía si ya es viejo', async (t) => {
+  const { reporter, sent, whatsapp, settle } = createReporter(t);
+  whatsapp.online = false;
+  reporter.handleEvent(quake());
+  await settle();
+  assert.equal(sent.length, 0);
+  whatsapp.online = true;
+  await reporter.flush();
+  await reporter.flush();
+  assert.equal(sent.length, 1);
+
+  whatsapp.online = false;
+  reporter.handleEvent(quake({ id: 'eq-2', latitude: 19, longitude: -103 }));
+  await settle();
+  await settle(16 * 60_000);
+  whatsapp.online = true;
+  await reporter.flush();
+  assert.equal(sent.length, 1);
+});
+
+test('un enjambre no satura al grupo, salvo por los sismos fuertes', async (t) => {
+  const recent = Array.from({ length: 10 }, (_, i) => ({ id: `r${i}`, sentMs: NOW, timeEpoch: 0, latitude: 0, longitude: 0, magnitude: 5, fromSsn: true }));
+  const { reporter, settle, titles } = createReporter(t, { sent: recent });
+  reporter.handleEvent(quake());
+  reporter.handleEvent(quake({ id: 'eq-2', latitude: 19, longitude: -103, magnitude: 6.1 }));
+  await settle();
+  assert.deepEqual(titles(), ['*Sismo M 6.1*']);
+});
+
+test('el texto del reporte trae los datos del sismo, sin presentarse como alerta', () => {
+  const { text } = buildReport(quake({ timeEpoch: Date.UTC(2026, 11, 9, 1, 28, 14) }), 'Sismo');
+  assert.match(text, /^\*Sismo M 5\.2\*\n66 km al Suroeste de Pinotepa Nacional, Oaxaca\n/);
+  assert.match(text, /8 de diciembre de 2026.*19:28:14 \(centro de México\)/);
+  assert.match(text, /Profundidad: 18 km\nIntensidad máxima estimada: IV\n/);
+  assert.match(text, /preliminar/);
+  assert.doesNotMatch(text, /alerta/i);
+  assert.doesNotMatch(buildReport(quake({ intensityKnown: false }), 'Sismo').text, /Intensidad/);
+});
+
+test('los comandos exigen elegir y activar los grupos, y los ajustes se conservan', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const output = [];
+  t.mock.method(console, 'log', (line) => output.push(line));
+  const reports = new WhatsAppReports(dir);
+  const run = async (...args) => {
+    await reports.command(args, []);
+    return output.at(-1);
+  };
+
+  assert.match(await run(), /Estado: sin vincular[\s\S]*sin elegir[\s\S]*en pausa/);
+  assert.match(await run('activar'), /elige los grupos/);
+  assert.match(await run('pruebwhatsapp', 'prueba'), /No entendí "pruebwhatsapp"/);
+  assert.match(await run('grupos'), /no está conectado/);
+  assert.match(await run('grupo', '1'), /Primero/);
+
+  // La prueba va al propio número, aunque aún no haya sismos
+  const testMessages = [];
+  reports.client.ownChat = async () => 'yo@s.whatsapp.net';
+  reports.client.send = async (jid, message) => testMessages.push([jid, message.text.split('\n')[0]]);
+  await run('prueba');
+  assert.deepEqual(testMessages, [['yo@s.whatsapp.net', '*PRUEBA: sismo M 5.2*']]);
+
+  reports.listedGroups = ['A', 'B', 'C', 'D'].map((name) => ({ id: `${name}@g.us`, name, members: 438 }));
+  assert.match(await run('grupo', '2', '9'), /números de la lista/);
+  assert.match(await run('grupo', '1', '2', '3', '4'), /hasta 3/);
+  assert.match(await run('grupo', '2,', '4', '2'), /B \(438 personas\)[\s\S]*D \(438 personas\)/);
+  assert.equal(reports.state.enabled, false);
+  assert.match(await run('magnitud', 'x'), /de 2 a 9/);
+  await run('magnitud', '4,8');
+  assert.match(await run('activar'), /M 4\.8 en: B, D/);
+
+  const { enabled, groups, minMagnitude } = new WhatsAppReports(dir).state;
+  assert.deepEqual([enabled, groups.map(({ id }) => id), minMagnitude], [true, ['B@g.us', 'D@g.us'], 4.8]);
+  await run('grupos', '1');
+  assert.equal(reports.state.enabled, false, 'cambiar de grupos pausa los reportes');
+
+  // Sin que el servidor lo inicie no prepara nada
+  await run('activar');
+  reports.handleEvent(quake());
+  assert.equal(reports.reporter.pending.size, 0);
+});
+
+test('si WhatsApp cierra la sesión se borra; con otros cortes se reconecta', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(console, 'warn', () => {});
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'creds.json'), JSON.stringify({ me: { id: '1@s.whatsapp.net' } }));
+  const client = new WhatsAppClient(dir, () => false, () => {});
+  const connect = t.mock.method(client, 'connect', async () => {});
+  assert.equal(client.status, 'desconectado');
+
+  client.handleClose(428);
+  assert.equal(client.status, 'conectando');
+  t.mock.timers.tick(2000);
+  assert.equal(connect.mock.callCount(), 1);
+  client.handleClose(440);
+  t.mock.timers.tick(600_000);
+  assert.equal(connect.mock.callCount(), 1, 'otro programa usa la sesión: no se pelea por ella');
+
+  client.handleClose(401);
+  assert.equal(client.status, 'sin vincular');
+  assert.equal(fs.existsSync(dir), false);
+});

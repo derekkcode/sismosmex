@@ -17,6 +17,7 @@ import { SeismicDetectorEngine, generateDisplayId } from './detector';
 import { NoiseCalibrator } from './noise-calibrator';
 import { StationReceptionQc } from './station-qc';
 import { StationWaveform, WaveformSegment, WaveformStore } from './waveform-store';
+import { WhatsAppReports } from '../whatsapp/whatsapp-reports';
 
 export interface StationMetadata {
   network: string;
@@ -95,6 +96,9 @@ export class SeedLinkService {
   // Alertas oficiales de tsunami (CAT-SEMAR y PTWC), difundidas a todos los monitores
   public readonly tsunami = new TsunamiService((state) => this.broadcastWebSocket({ type: 'tsunami_state', state }));
 
+  // Reportes de sismos en grupos de WhatsApp (inactivos hasta que el servidor los inicia)
+  public readonly whatsapp = new WhatsAppReports();
+
   // Señal reciente de las estaciones y la estación que cada monitor tiene abierta en el visor Swarm
   private readonly waveforms = new WaveformStore();
   private readonly swarmViewers: Map<WebSocket, string> = new Map();
@@ -123,7 +127,10 @@ export class SeedLinkService {
         type: 'earthquake_detected',
         event,
       });
+      this.whatsapp.handleEvent(event);
     });
+    // El monitor no lo detectó, pero los grupos de WhatsApp también quieren saber de él
+    this.detector.setOnSsnOnly((event) => this.whatsapp.handleEvent({ ...event, confirmationBasis: 'SSN' }));
     // Un preliminar que no logra evidencia suficiente se retira con el mismo mensaje que la cancelación manual
     this.detector.setOnEventCancelled((event, reason) => {
       console.log(`[SeedLinkService] Retirando evento preliminar sin evidencia: ${event.id} (${reason})`);
@@ -1111,6 +1118,7 @@ export class SeedLinkService {
     message: string;
   } {
     const res = this.detector.cancelEarthquake(identifier);
+    for (const event of res.removed) this.whatsapp.handleCancelled(event.id);
     const eventId = res.event?.id || identifier || null;
     const displayId = res.event?.displayId || (res.event ? generateDisplayId(res.event.id) : (identifier || ''));
 
