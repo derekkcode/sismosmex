@@ -19,7 +19,8 @@ const { SeismicMonitorEngine } = await import(asModuleUrl(engineSource));
 const uiSource = (await readFile(path.resolve('desing', 'scripts', 'seedlink-ui.js'), 'utf8'))
   .replaceAll("'./i18n.js'", `'${scriptsUrl}i18n.js'`)
   .replaceAll("'./display-settings.js'", `'${scriptsUrl}display-settings.js'`)
-  .replaceAll("'./quake-panel.js'", `'${scriptsUrl}quake-panel.js'`);
+  .replaceAll("'./quake-panel.js'", `'${scriptsUrl}quake-panel.js'`)
+  .replaceAll("'./swarm-view.js'", `'${scriptsUrl}swarm-view.js'`);
 const { SeedLinkUIManager } = await import(asModuleUrl(uiSource));
 
 function createEngine() {

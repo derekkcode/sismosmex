@@ -173,15 +173,7 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
   if (url.startsWith('/api/seedlink/waveform') && method === 'GET') {
     const parsedUrl = new URL(rawUrl, 'http://localhost');
     const station = parsedUrl.searchParams.get('station') || '';
-    const points = service.getStationWaveform(station);
-    const state = service.getStationState(station);
-    sendJson(200, {
-      station,
-      count: points.length,
-      waveform: points,
-      channel: state?.primaryChannel,
-      sampleRate: state?.sampleRate,
-    });
+    sendJson(200, { station, ...service.getStationWaveform(station) });
     return true;
   }
 

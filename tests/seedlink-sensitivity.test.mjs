@@ -90,14 +90,13 @@ test('a packet peak reaches the detector even when the next packet is quieter', 
   }]]);
   service.liveStates = new Map();
   service.streamLastPacketTime = new Map();
-  service.activeSwarmStations = new Set();
   service.receptionQc = { observe: () => ({ gate: 'OK', transition: false }) };
   service.dsp = new SeismicDspEngine({ noiseCalibrator: createNoise() });
   service.detector = {
     processStationTelemetry: (telemetry) => received.push(telemetry),
     clearStationTrigger: () => {},
   };
-  service.appendWaveformPoints = () => {};
+  service.publishWaveform = () => {};
   service.broadcastWebSocket = () => {};
 
   for (let packet = 0; packet < 322; packet++) {
@@ -126,7 +125,6 @@ test('millisecond rounding does not discard a contiguous packet or admit a real 
   service.stationsCatalog = new Map([['TEST', { lat: 16, lon: -99, network: 'IG' }]]);
   service.liveStates = new Map();
   service.streamLastPacketTime = new Map();
-  service.activeSwarmStations = new Set();
   service.receptionQc = { observe: () => ({ gate: 'OK', transition: false }) };
   service.dsp = {
     processSamples: (_network, _station, _channel, _rate, startTime) => {
@@ -139,7 +137,7 @@ test('millisecond rounding does not discard a contiguous packet or admit a real 
     },
   };
   service.detector = { processStationTelemetry: () => {}, clearStationTrigger: () => {} };
-  service.appendWaveformPoints = () => {};
+  service.publishWaveform = () => {};
   service.broadcastWebSocket = () => {};
   const record = (start) => ({
     station: 'TEST', network: 'IG', channel: 'HNZ', sampleRate: 30,

@@ -57,6 +57,7 @@ export interface ProcessedPacketResult {
     peakRatio: number; // Pico de STA/LTA dentro del paquete
     thresholdRatio: number; // Umbral STA/LTA efectivo (calibrado por el ruido del canal)
     minPgaGal: number; // Piso de PGA efectivo para abrir un disparo (calibrado)
+    ratios: number[]; // STA/LTA de cada muestra
     triggered: boolean;
     triggeredInPacket: boolean; // Se abrió un disparo aunque se liberara antes de terminar el paquete
     triggerPgaGal: number | null; // Pico observado en la ventana STA al abrir el disparo
@@ -799,7 +800,7 @@ export class SeismicDspEngine {
           aGal = aMps2 * 100;
           rawAccGal = aGal;
           if (isRaspberryShakeStation) {
-            aGal = Number((aGal * 0.96).toFixed(4));
+            aGal *= 0.96;
           }
         }
         streamState.prevAccel = aGal;
@@ -840,7 +841,7 @@ export class SeismicDspEngine {
             const aMps2 = (s2 - streamState.prevVelocity) / dt;
             aGal = aMps2 * 100;
             if (isRaspberryShakeStation) {
-              aGal = Number((aGal * 0.96).toFixed(4));
+              aGal *= 0.96;
             }
           }
           streamState.prevVelocity = s2;
@@ -852,7 +853,7 @@ export class SeismicDspEngine {
         streamState.prevAccel = aGal;
       }
 
-      accelArray[i] = Number(aGal.toFixed(4));
+      accelArray[i] = aGal;
       cfArray[i] = cfOk ? vFiltMetric : NaN;
       rawAccArray[i] = rawAccGal;
 
@@ -1022,6 +1023,7 @@ export class SeismicDspEngine {
     const rawSignalThreshold = packetPeakRaw * 0.05;
 
     let currentRatio = staState.lastRatio;
+    const ratios: number[] = new Array(count).fill(currentRatio);
     let isTriggered = staState.triggered;
     const triggeredAtStart = isTriggered;
     const inCooldownAtStart = (staState.postTriggerSamples ?? 0) > 0;
@@ -1078,6 +1080,7 @@ export class SeismicDspEngine {
 
       const ratio = staState.sta / (staState.lta + epsCf);
       currentRatio = ratio;
+      ratios[i] = ratio;
 
       // Item 7: Guardia de calentamiento: no permitir disparo hasta llenar la ventana LTA completa
       const ltaReady = staState.totalSamples >= nLta;
@@ -1188,6 +1191,7 @@ export class SeismicDspEngine {
         sta: Number(staState.sta.toPrecision(4)),
         lta: Number(staState.lta.toPrecision(4)),
         ratio: staState.lastRatio,
+        ratios,
         peakRatio: Number(packetPeakRatio.toFixed(2)),
         thresholdRatio: Number(thr.ratioThreshold.toFixed(2)),
         minPgaGal: Number(thr.minPgaGal.toFixed(4)),

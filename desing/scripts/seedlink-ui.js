@@ -7,7 +7,8 @@
 
 import { t, getLocale, formatEventDate } from './i18n.js';
 import { historyItemHtml, panelTheme, magnitudeColor, depthColor } from './quake-panel.js';
-import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT, UI_FONT } from './display-settings.js';
+import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT } from './display-settings.js';
+import { SwarmView } from './swarm-view.js';
 
 const SWARM_MOBILE_QUERY = window.matchMedia('(max-width: 768px)');
 
@@ -55,8 +56,6 @@ export class SeedLinkUIManager {
 
     // Estación activa en el oscilograma Swarm
     this.activeStation = null;
-    this.waveformBuffer = [];
-    this.activeFilter = 'local'; // Filtro local 1 - 10 Hz permanente
 
     // Pestaña activa en el modal SeedLink: 'stations' | 'servers'
     this.activeTab = 'stations';
@@ -65,11 +64,7 @@ export class SeedLinkUIManager {
     this.modalEl = document.getElementById('seedlinkModal');
     this.swarmPanelEl = document.getElementById('swarmPanel');
 
-    this.waveCanvas = document.getElementById('waveformCanvas');
-    this.waveCtx = this.waveCanvas ? this.waveCanvas.getContext('2d') : null;
-
-    this.staltaCanvas = document.getElementById('staltaCanvas');
-    this.staltaCtx = this.staltaCanvas ? this.staltaCanvas.getContext('2d') : null;
+    this.swarm = new SwarmView(document.getElementById('waveformCanvas'), document.getElementById('staltaCanvas'));
 
     // Control de versión de arranque del servidor (para refrescar a todos los clientes al actualizarse el servidor)
     this.currentServerBootId = null;
@@ -229,6 +224,7 @@ export class SeedLinkUIManager {
     this.ws.onopen = () => {
       console.log('[SeedLinkUI] WebSocket conectado con backend');
       this.setConnectionState('connected');
+      this.requestSwarmTrace();
     };
 
     this.ws.onmessage = (event) => {
@@ -299,12 +295,8 @@ export class SeedLinkUIManager {
       if (!isWsConnected) {
         this.reloadStationsAndServers();
       }
-      // Solo sincronizar buffer histórico si el visor Swarm está abierto y aún no ha cargado puntos
-      if (this.activeStation && this.swarmPanelEl && this.swarmPanelEl.classList.contains('open')) {
-        if (!this.waveformBuffer || this.waveformBuffer.length === 0) {
-          this.fetchStationWaveform(this.activeStation.code);
-        }
-      }
+      // Solo pedir de nuevo la señal si el visor Swarm está abierto y aún no la ha recibido
+      if (this.swarm.trace.isEmpty) this.requestSwarmTrace();
     }, 5000);
 
     // Heartbeat suave cada 30s si el WebSocket está conectado para consistencia sin parpadeos
@@ -341,49 +333,15 @@ export class SeedLinkUIManager {
     }, 4000);
   }
 
-  fetchStationWaveform(stationCode) {
-    if (!stationCode) return;
-    const clean = stationCode.includes('.') ? stationCode.split('.').pop().trim() : stationCode.trim();
-
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'set_active_station', station: clean }));
-      this.ws.send(JSON.stringify({ type: 'get_waveform', station: clean }));
+  /** Pide al servidor la señal de la estación abierta en el visor Swarm, reciente y en vivo */
+  requestSwarmTrace() {
+    if (this.activeStation && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: 'set_active_station', station: this.activeStation.code }));
     }
-
-    fetch(`/api/seedlink/waveform?station=${encodeURIComponent(clean)}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (data && Array.isArray(data.waveform) && data.waveform.length > 0) {
-          const activeCode = this.activeStation ? (this.activeStation.code || '').trim().toUpperCase() : '';
-          if (activeCode && (activeCode === clean.toUpperCase() || activeCode === stationCode.toUpperCase())) {
-            this.mergeWaveformBuffer(data.waveform);
-          }
-        }
-      })
-      .catch(() => {});
   }
 
-  mergeWaveformBuffer(incoming) {
-    if (!incoming || !Array.isArray(incoming) || incoming.length === 0) return;
-    if (!this.waveformBuffer || this.waveformBuffer.length === 0) {
-      this.waveformBuffer = incoming.slice(-1500);
-      return;
-    }
-
-    // Combinar los puntos sin perder los puntos en vivo más recientes
-    const timeMap = new Map();
-    for (let i = 0; i < incoming.length; i++) {
-      const pt = incoming[i];
-      if (pt && pt.time) timeMap.set(pt.time, pt);
-    }
-    for (let i = 0; i < this.waveformBuffer.length; i++) {
-      const pt = this.waveformBuffer[i];
-      if (pt && pt.time) timeMap.set(pt.time, pt);
-    }
-
-    const merged = Array.from(timeMap.values());
-    merged.sort((a, b) => new Date(a.time).getTime() - new Date(b.time).getTime());
-    this.waveformBuffer = merged.slice(-1500);
+  isSwarmStation(code) {
+    return Boolean(this.activeStation) && this.activeStation.code.trim().toUpperCase() === code;
   }
 
   reloadStationsAndServers() {
@@ -687,19 +645,19 @@ export class SeedLinkUIManager {
       // Si la fila de la estación está visible en pantalla, actualizarla puntualmente
       this.updateSingleStationRow(stationCode || msg.station);
 
-      // Si es la estación abierta en el visor Swarm, agregar puntos
-      const activeCode = this.activeStation ? (this.activeStation.code || '').trim().toUpperCase() : '';
-      if (activeCode && (activeCode === stationCode || activeCode === (msg.station || '').trim().toUpperCase())) {
-        this.appendLiveWaveformPoints(msg);
+      // Las cifras del visor Swarm son del mismo sensor que se dibuja
+      if (this.isSwarmStation(stationCode) && msg.channel === this.swarm.trace.channel) {
         this.updateSwarmMetrics(msg);
       }
-    } else if (msg.type === 'station_waveform') {
-      const target = msg.station ? (msg.station.includes('.') ? msg.station.split('.').pop().trim().toUpperCase() : msg.station.trim().toUpperCase()) : '';
-      const activeCode = this.activeStation ? (this.activeStation.code || '').trim().toUpperCase() : '';
-      if (activeCode && (activeCode === target || activeCode === (msg.station || '').trim().toUpperCase())) {
-        if (Array.isArray(msg.waveform) && msg.waveform.length > 0) {
-          this.mergeWaveformBuffer(msg.waveform);
-        }
+    } else if (msg.type === 'station_waveform' && this.isSwarmStation(msg.station)) {
+      this.swarm.trace.load(msg.channel, msg.segments);
+      this.renderSwarmHeader();
+    } else if (msg.type === 'swarm_data' && this.isSwarmStation(msg.station)) {
+      if (msg.channel === this.swarm.trace.channel) {
+        this.swarm.trace.append(msg.segment);
+      } else {
+        // La estación cambió de sensor: se vuelve a cargar completa
+        this.requestSwarmTrace();
       }
     }
   }
@@ -782,7 +740,7 @@ export class SeedLinkUIManager {
         return st.network === 'IG';
       }
       if (filter === 'am') {
-        return st.network === 'AM' || st.code.startsWith('R');
+        return st.network === 'AM';
       }
       if (filter === 'gi') {
         return st.network === 'GI' || (st.state && st.state.toLowerCase().includes('guatemala')) || (st.networkName && st.networkName.toLowerCase().includes('guatemala'));
@@ -1031,45 +989,6 @@ export class SeedLinkUIManager {
     tbody.innerHTML = html;
   }
 
-  filterLocal1To10Hz(pts, sampleRate) {
-    if (!pts || pts.length === 0) return [];
-    const fs = sampleRate > 0 ? sampleRate : 20;
-    const dt = 1.0 / fs;
-    const n = pts.length;
-
-    // Etapa 1: Filtro Paso-Altos a 1.0 Hz (Elimina offset instrumental y deriva de largo periodo)
-    const tauHp = 1.0 / (2 * Math.PI * 1.0);
-    const alphaHp = tauHp / (tauHp + dt);
-    const hp = new Float32Array(n);
-
-    let prevX = pts[0].accelGal || 0;
-    let prevY = 0;
-    hp[0] = 0;
-
-    for (let i = 1; i < n; i++) {
-      const x = pts[i].accelGal || 0;
-      prevY = alphaHp * (prevY + x - prevX);
-      hp[i] = prevY;
-      prevX = x;
-    }
-
-    // Etapa 2: Filtro Paso-Bajos a 10.0 Hz (o frecuencia segura debajo de Nyquist)
-    const fCutLp = Math.min(10.0, fs * 0.46);
-    const tauLp = 1.0 / (2 * Math.PI * fCutLp);
-    const alphaLp = dt / (tauLp + dt);
-    const out = new Float32Array(n);
-
-    let yLp = hp[0];
-    out[0] = yLp;
-
-    for (let i = 1; i < n; i++) {
-      yLp = yLp + alphaLp * (hp[i] - yLp);
-      out[i] = yLp;
-    }
-
-    return out;
-  }
-
   renderSwarmDelay(delayStr, delaySec) {
     const delayEl = document.getElementById('swarmMetricDelay');
     const bottomDelayEl = document.getElementById('swarmBottomDelay');
@@ -1132,22 +1051,31 @@ export class SeedLinkUIManager {
   openSwarmViewer(station) {
     // El oscilograma (swarm) está desactivado en la vista móvil
     if (SWARM_MOBILE_QUERY.matches) return;
-    const isSameStation = this.activeStation && (this.activeStation.code === station.code);
+    if (!this.isSwarmStation(station.code.trim().toUpperCase())) this.swarm.clear();
     this.activeStation = station;
-    if (!isSameStation) {
-      this.waveformBuffer = [];
-      this.smoothMaxA = undefined;
-    }
     if (this.swarmPanelEl) this.swarmPanelEl.classList.add('open');
+    this.renderSwarmHeader();
 
-    const clean = station.code.includes('.') ? station.code.split('.').pop().trim() : station.code.trim();
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify({ type: 'set_active_station', station: clean }));
+    const hasData = (station.packetCount > 0) && (station.status !== 'Sin datos');
+    const pgaEl = document.getElementById('swarmMetricPga');
+    const intEl = document.getElementById('swarmMetricInt');
+    const ratioEl = document.getElementById('swarmMetricRatio');
+    if (pgaEl) pgaEl.innerText = hasData ? (station.pgaStr || `${(station.pga || 0).toFixed(3)} gal`) : '—';
+    if (intEl) intEl.innerText = hasData ? (station.intensity > 0 ? formatIntensity(station.intensity) : '0') : '—';
+    if (ratioEl) {
+      ratioEl.innerText = hasData && station.staLtaRatio ? station.staLtaRatio.toFixed(2) : '—';
+      ratioEl.style.color = '#e2e8f0';
     }
 
-    const isAm = (station.network === 'AM') || (station.code && station.code.startsWith('R'));
-    const netPrefix = station.network || (isAm ? 'AM' : 'IG');
-    const chan = (station.primaryChannel || (isAm ? 'EHZ' : 'BHZ')).toUpperCase();
+    this.requestSwarmTrace();
+  }
+
+  renderSwarmHeader() {
+    const station = this.activeStation;
+    const { trace } = this.swarm;
+    const isAm = station.network === 'AM';
+    const netPrefix = station.network || 'IG';
+    const chan = (trace.channel || station.primaryChannel || (isAm ? 'EHZ' : 'BHZ')).toUpperCase();
     const chanType = (chan.startsWith('HN') || chan.startsWith('EN'))
       ? t('seedlink.chanAccel')
       : (chan.startsWith('EH') || chan.startsWith('SH') || isAm)
@@ -1165,7 +1093,7 @@ export class SeedLinkUIManager {
         ? `${t('seedlink.serverPrefix')}${station.serverSource}`
         : (isAm ? `${t('seedlink.serverPrefix')}${t('seedlink.amNode')}` : '');
       const stateTxt = station.state ? ` (${station.state})` : '';
-      const sampleRate = station.sampleRate || (isAm ? 100 : 20);
+      const sampleRate = trace.sampleRate || station.sampleRate || (isAm ? 100 : 20);
       subEl.innerHTML = `
         <span class="swarm-channel-pill"><span class="chan-dot-z"></span> ${t('seedlink.activeChannel', { chan, type: chanType, dir: isZ ? t('seedlink.vertical') : t('seedlink.horizontal') })}</span>
         <span>• ${sampleRate} sps • Lat: ${Number(station.lat).toFixed(3)}° • Lon: ${Number(station.lon).toFixed(3)}°${stateTxt}${serverTxt}</span>
@@ -1178,23 +1106,7 @@ export class SeedLinkUIManager {
       netMetricEl.innerText = isAm ? 'AM (Raspberry Shake)' : (netPrefix || 'IG');
       netMetricEl.style.color = isAm ? '#a78bfa' : '#38bdf8';
     }
-
-    // Calcular y renderizar Delay en tiempo real en la barra de Swarm
     this.updateActiveStationDelay();
-
-    const hasData = (station.packetCount > 0) && (station.status !== 'Sin datos');
-    const pgaEl = document.getElementById('swarmMetricPga');
-    const intEl = document.getElementById('swarmMetricInt');
-    const ratioEl = document.getElementById('swarmMetricRatio');
-    if (pgaEl) pgaEl.innerText = hasData ? (station.pgaStr || `${(station.pga || 0).toFixed(3)} gal`) : '—';
-    if (intEl) intEl.innerText = hasData ? (station.intensity > 0 ? formatIntensity(station.intensity) : '0') : '—';
-    if (ratioEl) {
-      ratioEl.innerText = hasData && station.staLtaRatio ? station.staLtaRatio.toFixed(2) : '—';
-      ratioEl.style.color = '#e2e8f0';
-    }
-
-    // Pedir buffer existente de la estación
-    this.fetchStationWaveform(station.code);
   }
 
   closeSwarmViewer() {
@@ -1203,72 +1115,6 @@ export class SeedLinkUIManager {
     if (this.swarmPanelEl) this.swarmPanelEl.classList.remove('open');
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.ws.send(JSON.stringify({ type: 'clear_active_station' }));
-    }
-  }
-
-  appendLiveWaveformPoints(msg) {
-    // 1. Obtener muestras: preferir muestras de aceleración física procesadas por el servidor (en gal)
-    const accelSamples = msg.accelSamples;
-    const rawSamples = msg.rawSamples || msg.samplesPreview;
-    
-    const count = (accelSamples && accelSamples.length > 0)
-      ? accelSamples.length
-      : (rawSamples ? rawSamples.length : 0);
-
-    if (count === 0) return;
-
-    const sampleRate = msg.sampleRate || 20;
-    const dt = 1000 / sampleRate;
-    const startMs = new Date(msg.startTime || '').getTime() ||
-      (new Date(msg.endTime || Date.now()).getTime() - ((count - 1) * dt));
-
-    if (!this.waveformBuffer) this.waveformBuffer = [];
-
-    // Timestamp del último punto existente para evitar insertar puntos duplicados
-    const lastExistingMs = this.waveformBuffer.length > 0
-      ? new Date(this.waveformBuffer[this.waveformBuffer.length - 1].time).getTime()
-      : 0;
-
-    // Si no tenemos muestras procesadas en gal, centramos las muestras crudas restando la media
-    let demeanedRaw = [];
-    let scaleToGal = 1;
-    if (!accelSamples || accelSamples.length === 0) {
-      let sum = 0;
-      for (let i = 0; i < count; i++) sum += rawSamples[i];
-      const mean = count > 0 ? sum / count : 0;
-      let maxDev = 1;
-      for (let i = 0; i < count; i++) {
-        const d = rawSamples[i] - mean;
-        demeanedRaw.push(d);
-        if (Math.abs(d) > maxDev) maxDev = Math.abs(d);
-      }
-      const peakGal = msg.acceleration || msg.pga || 0.005;
-      scaleToGal = peakGal / maxDev;
-    }
-
-    // Agregar puntos con continuidad temporal
-    for (let i = 0; i < count; i++) {
-      const ptMs = startMs + i * dt;
-      // Agregar solo puntos estrictamente posteriores o si hay un salto temporal (> 10s)
-      if (ptMs > lastExistingMs || (lastExistingMs > 0 && Math.abs(ptMs - lastExistingMs) > 10000)) {
-        const ptTime = new Date(ptMs).toISOString();
-        const raw = rawSamples ? rawSamples[i] : 0;
-        const accel = accelSamples
-          ? Number(accelSamples[i].toFixed(4))
-          : Number((demeanedRaw[i] * scaleToGal).toFixed(4));
-
-        this.waveformBuffer.push({
-          time: ptTime,
-          count: raw,
-          accelGal: accel,
-        });
-      }
-    }
-
-    // Mantener ventana continua y deslizante (últimos 1500 puntos = ~75s a 20 sps)
-    const maxWindow = 1500;
-    if (this.waveformBuffer.length > maxWindow) {
-      this.waveformBuffer.splice(0, this.waveformBuffer.length - maxWindow);
     }
   }
 
@@ -1296,7 +1142,7 @@ export class SeedLinkUIManager {
     if (pgaEl) pgaEl.innerText = msg.pgaStr || `${(msg.pga || msg.acceleration || 0).toFixed(3)} gal`;
     if (intEl) intEl.innerText = msg.intensity > 0 ? formatIntensity(msg.intensity) : '0';
     if (ratioEl && msg.staLta) {
-      ratioEl.innerText = `${msg.staLta.ratio.toFixed(2)} ${msg.staLta.triggered ? '⚡ DISPARO' : ''}`;
+      ratioEl.innerText = `${msg.staLta.ratio.toFixed(2)} ${msg.staLta.triggered ? `⚡ ${t('swarm.triggered')}` : ''}`;
       ratioEl.style.color = msg.staLta.triggered ? '#ef4444' : '#e2e8f0';
     }
   }
@@ -1310,183 +1156,21 @@ export class SeedLinkUIManager {
           lastDelayTick = now;
           this.updateActiveStationDelay();
         }
-        this.renderWaveformCanvas();
-        this.renderStaLtaCanvas();
+        this.renderSwarm();
       }
       requestAnimationFrame(render);
     };
     requestAnimationFrame(render);
   }
 
-  renderWaveformCanvas() {
-    if (!this.waveCanvas || !this.waveCtx) return;
-    const ctx = this.waveCtx;
-    const parent = this.waveCanvas.parentElement;
-    if (!parent) return;
-
-    const w = parent.clientWidth || 600;
-    const h = parent.clientHeight || 200;
-
-    if (this.waveCanvas.width !== w || this.waveCanvas.height !== h) {
-      this.waveCanvas.width = w;
-      this.waveCanvas.height = h;
-    }
-
-    ctx.fillStyle = '#080d14';
-    ctx.fillRect(0, 0, w, h);
-
-    // Cuadrícula sismográfica sutil
-    ctx.strokeStyle = '#111e2e';
-    ctx.lineWidth = 1;
-    const gridCols = 8;
-    for (let c = 1; c < gridCols; c++) {
-      const gx = (w / gridCols) * c;
-      ctx.beginPath();
-      ctx.moveTo(gx, 0);
-      ctx.lineTo(gx, h);
-      ctx.stroke();
-    }
-
-    // Eje central de reposo (línea base)
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    ctx.moveTo(0, h / 2);
-    ctx.lineTo(w, h / 2);
-    ctx.stroke();
-
-    const pts = this.waveformBuffer;
-    if (!pts || pts.length < 2) {
-      ctx.fillStyle = '#64748b';
-      ctx.font = `12px ${UI_FONT}`;
-      ctx.textAlign = 'center';
-      const st = this.activeStation;
-      const code = st ? `${st.network || 'AM'}.${st.code}` : '';
-      const site = st ? (st.site || st.name || '') : '';
-      const srv = st && st.serverSource && st.serverSource !== '—' ? t('seedlink.fromServer', { server: st.serverSource }) : '';
-      ctx.fillText(t('seedlink.waitingLive', { code, site: site ? ` (${site})` : '', server: srv }), w / 2, h / 2);
-      return;
-    }
-
-    // Filtro sismológico local (1 - 10 Hz) para ondas P/S y atenuación de derivas/ruido
-    const sampleRate = (this.activeStation && this.activeStation.sampleRate) || 20;
-    const filteredA = this.filterLocal1To10Hz(pts, sampleRate);
-
-    // Cálculo y amortiguación de ganancia vertical (Damping / Auto-Gain Smoothing)
-    // Previene que un pico comprima o deforme bruscamente la línea al entrar nueva información
-    let targetMaxA = 0.005;
-    for (let i = 0; i < filteredA.length; i++) {
-      const v = Math.abs(filteredA[i]);
-      if (v > targetMaxA) targetMaxA = v;
-    }
-
-    if (this.smoothMaxA === undefined || isNaN(this.smoothMaxA)) {
-      this.smoothMaxA = targetMaxA;
-    } else {
-      if (targetMaxA > this.smoothMaxA) {
-        // Adaptación rápida en subida para no recortar la cresta de la onda
-        this.smoothMaxA = this.smoothMaxA * 0.88 + targetMaxA * 0.12;
-      } else {
-        // Decaimiento muy suave y progresivo en reposo
-        this.smoothMaxA = this.smoothMaxA * 0.985 + targetMaxA * 0.015;
-      }
-    }
-
-    const currentScale = Math.max(0.003, this.smoothMaxA);
-    const scaleY = (h * 0.40) / currentScale;
-
-    // Trazado de la onda sismográfica con Filtro Local 1 - 10 Hz (Verde Esmeralda Sismológico)
-    ctx.strokeStyle = '#22c55e';
-    ctx.lineWidth = 1.35;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-
-    const dx = w / (filteredA.length - 1);
-    for (let i = 0; i < filteredA.length; i++) {
-      const a = filteredA[i];
-      const x = i * dx;
-      const y = h / 2 - a * scaleY;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
-    // Rótulos de escala con tipografía limpia y legible
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = `10px ${UI_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillText(`+${currentScale.toFixed(3)} gal`, 8, 14);
-    ctx.fillText(`-${currentScale.toFixed(3)} gal`, 8, h - 6);
-    ctx.fillStyle = '#64748b';
-    ctx.fillText(t('seedlink.baseline'), 8, h / 2 - 4);
-
-    ctx.textAlign = 'right';
-    ctx.fillStyle = '#4ade80';
-    ctx.fillText(t('seedlink.liveFooter', { n: pts.length }), w - 10, 14);
-  }
-
-  renderStaLtaCanvas() {
-    if (!this.staltaCanvas || !this.staltaCtx) return;
-    const ctx = this.staltaCtx;
-    const parent = this.staltaCanvas.parentElement;
-    if (!parent) return;
-
-    const w = parent.clientWidth || 600;
-    const h = parent.clientHeight || 90;
-
-    if (this.staltaCanvas.width !== w || this.staltaCanvas.height !== h) {
-      this.staltaCanvas.width = w;
-      this.staltaCanvas.height = h;
-    }
-
-    ctx.fillStyle = '#060a0f';
-    ctx.fillRect(0, 0, w, h);
-
-    const maxRatio = 6.0;
-    const threshold = 3.5;
-    const yThresh = h - (threshold / maxRatio) * h;
-
-    ctx.strokeStyle = '#ef4444';
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    ctx.moveTo(0, yThresh);
-    ctx.lineTo(w, yThresh);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.fillStyle = '#ef4444';
-    ctx.font = `9px ${UI_FONT}`;
-    ctx.textAlign = 'left';
-    ctx.fillText(t('seedlink.threshold'), 6, Math.max(12, yThresh - 4));
-
-    const pts = this.waveformBuffer;
-    if (!pts || pts.length < 2) return;
-
-    ctx.strokeStyle = '#eab308';
-    ctx.lineWidth = 1.4;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-
-    const dx = w / (pts.length - 1);
-    let sta = 0.01;
-    let lta = 0.01;
-
-    for (let i = 0; i < pts.length; i++) {
-      const a = pts[i].accelGal || 0;
-      const energy = a * a;
-      sta = 0.95 * sta + 0.05 * energy;
-      lta = 0.995 * lta + 0.005 * energy;
-      const ratio = sta / (lta + 1e-6);
-
-      const x = i * dx;
-      const clamped = Math.min(maxRatio, ratio);
-      const y = h - (clamped / maxRatio) * h;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
+  renderSwarm() {
+    const st = this.activeStation;
+    const site = st.site || st.name || '';
+    this.swarm.draw(t('seedlink.waitingLive', {
+      code: `${st.network || 'AM'}.${st.code}`,
+      site: site ? ` (${site})` : '',
+      server: st.serverSource && st.serverSource !== '—' ? t('seedlink.fromServer', { server: st.serverSource }) : '',
+    }));
   }
 
   // =========================================================================

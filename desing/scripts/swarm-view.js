@@ -1,0 +1,267 @@
+/**
+ * Gráficas del visor Swarm: señal sísmica filtrada (1 - 10 Hz) y STA/LTA de la estación abierta.
+ * Ambas muestran la misma ventana de tiempo sin importar cuántas muestras por segundo envía la estación.
+ */
+
+import { getLocale, t } from './i18n.js';
+import { UI_FONT } from './display-settings.js';
+
+export const SWARM_WINDOW_SEC = 60;
+// Segundos previos a la ventana visible, para que el filtro ya esté asentado al empezar a dibujar
+const FILTER_MARGIN_SEC = 5;
+
+// Por debajo de esto solo hay ruido numérico: no se amplía más
+const MIN_SCALE_GAL = 0.00001;
+const MIN_TOP_RATIO = 6;
+
+/** Filtro pasa-banda 1 - 10 Hz. Se reinicia en cada hueco para no dibujar un salto que no existió */
+export function bandpass(times, values, sampleRate, gapMs) {
+  const dt = 1 / sampleRate;
+  const tauHigh = 1 / (2 * Math.PI);
+  const alphaHigh = tauHigh / (tauHigh + dt);
+  const tauLow = 1 / (2 * Math.PI * Math.min(10, sampleRate * 0.46));
+  const alphaLow = dt / (tauLow + dt);
+
+  let high = 0;
+  let low = 0;
+  return values.map((value, i) => {
+    if (i === 0 || times[i] - times[i - 1] > gapMs) {
+      high = 0;
+      low = 0;
+    } else {
+      high = alphaHigh * (high + value - values[i - 1]);
+      low += alphaLow * (high - low);
+    }
+    return low;
+  });
+}
+
+/** Señal reciente del sensor que se muestra */
+export class SwarmTrace {
+  constructor() {
+    this.clear();
+  }
+
+  clear() {
+    this.channel = null;
+    this.sampleRate = 0;
+    this.thresholdRatio = 0;
+    this.times = [];
+    this.accelGal = [];
+    this.staLta = [];
+    this.filtered = [];
+    this.peakGal = 0;
+  }
+
+  get isEmpty() {
+    return this.times.length < 2;
+  }
+
+  get endMs() {
+    return this.times.at(-1) ?? 0;
+  }
+
+  get startMs() {
+    return this.endMs - SWARM_WINDOW_SEC * 1000;
+  }
+
+  /** Separación a partir de la cual dos muestras seguidas son un hueco en la señal */
+  get gapMs() {
+    return 2500 / this.sampleRate;
+  }
+
+  load(channel, segments) {
+    this.clear();
+    this.channel = channel;
+    for (const segment of segments) this.push(segment);
+    this.refresh();
+  }
+
+  append(segment) {
+    this.push(segment);
+    this.refresh();
+  }
+
+  push({ startMs, sampleRate, accelGal, staLta, thresholdRatio }) {
+    this.sampleRate = sampleRate;
+    this.thresholdRatio = thresholdRatio;
+    const lastMs = this.endMs;
+    for (let i = 0; i < accelGal.length; i++) {
+      const time = startMs + (i * 1000) / sampleRate;
+      if (time <= lastMs) continue;
+      this.times.push(time);
+      this.accelGal.push(accelGal[i]);
+      this.staLta.push(staLta[i]);
+    }
+  }
+
+  refresh() {
+    const oldestMs = this.startMs - FILTER_MARGIN_SEC * 1000;
+    const expired = Math.max(0, this.times.findIndex((time) => time >= oldestMs));
+    for (const list of [this.times, this.accelGal, this.staLta]) list.splice(0, expired);
+
+    this.filtered = bandpass(this.times, this.accelGal, this.sampleRate, this.gapMs);
+    this.peakGal = this.filtered.reduce((peak, value, i) => (this.times[i] >= this.startMs ? Math.max(peak, Math.abs(value)) : peak), 0);
+  }
+}
+
+/** Ajusta el lienzo a los píxeles reales de la pantalla para que no se vea borroso */
+function prepareCanvas(canvas, background) {
+  const w = canvas.clientWidth;
+  const h = canvas.clientHeight;
+  if (!w || !h) return null;
+  const pixelRatio = (window.devicePixelRatio || 1) * (canvas.getBoundingClientRect().width / w);
+  const width = Math.round(w * pixelRatio);
+  const height = Math.round(h * pixelRatio);
+  if (canvas.width !== width || canvas.height !== height) {
+    canvas.width = width;
+    canvas.height = height;
+  }
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(width / w, 0, 0, height / h, 0, 0);
+  ctx.fillStyle = background;
+  ctx.fillRect(0, 0, w, h);
+  return { ctx, w, h };
+}
+
+function strokeLine(ctx, x1, y1, x2, y2) {
+  ctx.beginPath();
+  ctx.moveTo(x1, y1);
+  ctx.lineTo(x2, y2);
+  ctx.stroke();
+}
+
+/** Traza una serie. Si hay varias muestras por columna dibuja su mínimo y máximo, para no perder ningún pico */
+function strokeSeries(ctx, trace, values, w, yOf) {
+  const { times, startMs, gapMs } = trace;
+  const msToX = w / (SWARM_WINDOW_SEC * 1000);
+  let column = null;
+  let low = 0;
+  let high = 0;
+  const drawColumn = () => {
+    if (column === null) return;
+    ctx.lineTo(column, yOf(low));
+    ctx.lineTo(column, yOf(high));
+  };
+
+  ctx.lineWidth = 1.35;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  for (let i = 0; i < times.length; i++) {
+    if (times[i] < startMs) continue;
+    const x = Math.round((times[i] - startMs) * msToX * 2) / 2;
+    const isGap = column === null || times[i] - times[i - 1] > gapMs;
+    if (isGap || x !== column) {
+      drawColumn();
+      if (isGap) ctx.moveTo(x, yOf(values[i]));
+      column = x;
+      low = values[i];
+      high = values[i];
+    } else {
+      low = Math.min(low, values[i]);
+      high = Math.max(high, values[i]);
+    }
+  }
+  drawColumn();
+  ctx.stroke();
+}
+
+function drawTimeGrid(ctx, trace, w, h, withLabels) {
+  const stepMs = 10000;
+  ctx.strokeStyle = '#111e2e';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#64748b';
+  ctx.font = `9px ${UI_FONT}`;
+  ctx.textAlign = 'center';
+  for (let time = Math.ceil(trace.startMs / stepMs) * stepMs; time < trace.endMs; time += stepMs) {
+    const x = ((time - trace.startMs) / (SWARM_WINDOW_SEC * 1000)) * w;
+    strokeLine(ctx, x, 0, x, h);
+    // Los bordes quedan libres para la escala y para que la hora no se corte
+    if (withLabels && x > 95 && x < w - 25) {
+      ctx.fillText(new Date(time).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }), x, h - 6);
+    }
+  }
+}
+
+export class SwarmView {
+  constructor(waveCanvas, staltaCanvas) {
+    this.waveCanvas = waveCanvas;
+    this.staltaCanvas = staltaCanvas;
+    this.trace = new SwarmTrace();
+    this.scaleGal = null;
+  }
+
+  clear() {
+    this.trace.clear();
+    this.scaleGal = null;
+  }
+
+  draw(waitingText) {
+    this.drawWave(waitingText);
+    this.drawStaLta();
+  }
+
+  drawWave(waitingText) {
+    const view = prepareCanvas(this.waveCanvas, '#080d14');
+    if (!view) return;
+    const { ctx, w, h } = view;
+    const { trace } = this;
+
+    if (!trace.isEmpty) drawTimeGrid(ctx, trace, w, h, true);
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 1;
+    strokeLine(ctx, 0, h / 2, w, h / 2);
+
+    if (trace.isEmpty) {
+      ctx.fillStyle = '#64748b';
+      ctx.font = `12px ${UI_FONT}`;
+      ctx.textAlign = 'center';
+      ctx.fillText(waitingText, w / 2, h / 2 - 8, w - 20);
+      return;
+    }
+
+    // La escala sube rápido para no recortar una onda y baja despacio al volver la calma
+    const target = Math.max(MIN_SCALE_GAL, trace.peakGal);
+    const speed = target > this.scaleGal ? 0.12 : 0.015;
+    this.scaleGal = this.scaleGal === null ? target : this.scaleGal + (target - this.scaleGal) * speed;
+
+    ctx.strokeStyle = '#22c55e';
+    strokeSeries(ctx, trace, trace.filtered, w, (value) => h / 2 - (value / this.scaleGal) * h * 0.4);
+
+    const scaleText = Number(this.scaleGal.toPrecision(2));
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = `10px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(`+${scaleText} gal`, 8, 14);
+    ctx.fillText(`-${scaleText} gal`, 8, h - 6);
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#4ade80';
+    ctx.fillText(t('seedlink.liveFooter', { n: SWARM_WINDOW_SEC }), w - 10, 14);
+  }
+
+  drawStaLta() {
+    const view = prepareCanvas(this.staltaCanvas, '#060a0f');
+    if (!view || this.trace.isEmpty) return;
+    const { ctx, w, h } = view;
+    const { trace } = this;
+    const top = Math.max(MIN_TOP_RATIO, trace.thresholdRatio * 1.4);
+    const yOf = (ratio) => h - 2 - (Math.min(top, ratio) / top) * (h - 4);
+
+    drawTimeGrid(ctx, trace, w, h, false);
+    const thresholdY = yOf(trace.thresholdRatio);
+    ctx.strokeStyle = '#ef4444';
+    ctx.lineWidth = 1;
+    ctx.setLineDash([4, 4]);
+    strokeLine(ctx, 0, thresholdY, w, thresholdY);
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = '#eab308';
+    strokeSeries(ctx, trace, trace.staLta, w, yOf);
+
+    ctx.fillStyle = '#ef4444';
+    ctx.font = `9px ${UI_FONT}`;
+    ctx.textAlign = 'left';
+    ctx.fillText(t('seedlink.threshold', { n: trace.thresholdRatio.toFixed(1) }), 6, Math.max(12, thresholdY - 4));
+  }
+}

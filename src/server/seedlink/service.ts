@@ -16,6 +16,7 @@ import { TsunamiService } from '../tsunami/tsunami-service';
 import { SeismicDetectorEngine, generateDisplayId } from './detector';
 import { NoiseCalibrator } from './noise-calibrator';
 import { StationReceptionQc } from './station-qc';
+import { StationWaveform, WaveformSegment, WaveformStore } from './waveform-store';
 
 export interface StationMetadata {
   network: string;
@@ -63,12 +64,6 @@ export interface LiveStationState {
   noiseClass?: string;
 }
 
-export interface WaveformPoint {
-  time: string;
-  count: number;
-  accelGal: number;
-}
-
 /**
  * Estaciones expresamente excluidas de conexión y procesamiento sísmico (Isla Socorro, SV.TECD, Quepos y Upala)
  */
@@ -100,12 +95,9 @@ export class SeedLinkService {
   // Alertas oficiales de tsunami (CAT-SEMAR y PTWC), difundidas a todos los monitores
   public readonly tsunami = new TsunamiService((state) => this.broadcastWebSocket({ type: 'tsunami_state', state }));
 
-  // Estaciones activas en el visor SWARM
-  private activeSwarmStations: Set<string> = new Set();
-
-  // Buffers circulares de ondas para visualizador Swarm (Máximo 1500 puntos por estación)
-  private waveformBuffers: Map<string, WaveformPoint[]> = new Map();
-  private maxBufferPoints: number = 1500;
+  // Señal reciente de las estaciones y la estación que cada monitor tiene abierta en el visor Swarm
+  private readonly waveforms = new WaveformStore();
+  private readonly swarmViewers: Map<WebSocket, string> = new Map();
 
   // Motor secuencial de detección, triangulación de epicentro y magnitud
   private detector: SeismicDetectorEngine;
@@ -641,14 +633,7 @@ export class SeedLinkService {
       this.detector.clearStationTrigger(cleanStation, resolvedNetwork, record.channel);
     }
 
-    // Agregar puntos al buffer de oscilograma (Swarm Waveform Buffer)
-    this.appendWaveformPoints(cleanStation, processed, record.samples);
-
-    // Determinar si esta estación es observada activamente en el visor SWARM o está en evento
-    const isActiveSwarm = this.activeSwarmStations.has(cleanStation) ||
-                          this.activeSwarmStations.has(cleanStation.toUpperCase()) ||
-                          this.activeSwarmStations.has(state.code) ||
-                          effectiveTriggered;
+    this.publishWaveform(cleanStation, record.channel, sampleRate, packetTimeMs, processed);
 
     // Transmitir por WebSocket
     this.broadcastWebSocket({
@@ -667,39 +652,29 @@ export class SeedLinkService {
       delay: delayStr,
       delaySec,
       intensity: processed.intensityMMI,
-      staLta: processed.staLta,
+      staLta: { ...processed.staLta, ratios: undefined },
       noiseClass: processed.noise.noiseClass,
       status: state.status,
       serverSource: serverName,
-      // Solo serializar muestras pesadas en Gal si la estación está activa en el visor SWARM o disparada
-      accelSamples: isActiveSwarm ? Array.from(processed.accelerationGal) : undefined,
-      rawSamples: isActiveSwarm ? Array.from(record.samples) : undefined,
-      samplesPreview: Array.from(record.samples.slice(0, 30)),
     });
   }
 
-  private appendWaveformPoints(station: string, processed: ProcessedPacketResult, rawSamples: Int32Array | Float32Array): void {
-    let buf = this.waveformBuffers.get(station);
-    if (!buf) {
-      buf = [];
-      this.waveformBuffers.set(station, buf);
-    }
+  /** Guarda la señal recibida y la envía a los monitores que tienen esa estación abierta en el visor Swarm */
+  private publishWaveform(station: string, channel: string, sampleRate: number, startMs: number, processed: ProcessedPacketResult): void {
+    const segment: WaveformSegment = {
+      startMs,
+      sampleRate,
+      accelGal: processed.accelerationGal.map((value) => Number(value.toPrecision(4))),
+      staLta: processed.staLta.ratios.map((value) => Number(value.toFixed(2))),
+      thresholdRatio: processed.staLta.thresholdRatio,
+    };
+    this.waveforms.add(station, channel, segment);
 
-    const count = rawSamples.length;
-    const startMs = new Date(processed.startTime).getTime();
-    const dtMs = count > 0 ? (1000 / (processed.sampleRate || 20)) : 50;
-
-    for (let i = 0; i < count; i++) {
-      const ptTime = new Date(startMs + i * dtMs).toISOString();
-      buf.push({
-        time: ptTime,
-        count: rawSamples[i],
-        accelGal: processed.accelerationGal[i] || 0,
-      });
-    }
-
-    if (buf.length > this.maxBufferPoints) {
-      buf.splice(0, buf.length - this.maxBufferPoints);
+    const viewers = [...this.swarmViewers].filter(([, viewed]) => viewed === station);
+    if (viewers.length === 0 || this.waveforms.get(station).channel !== channel) return;
+    const message = JSON.stringify({ type: 'swarm_data', station, channel, segment });
+    for (const [client] of viewers) {
+      if (client.readyState === WebSocket.OPEN) client.send(message);
     }
   }
 
@@ -788,6 +763,8 @@ export class SeedLinkService {
     this.tsunami.start();
 
     wss.on('connection', (ws: WebSocket) => {
+      ws.on('close', () => this.swarmViewers.delete(ws));
+
       // Enviar estado de servidores, estaciones, catálogo histórico y versión de arranque del servidor
       ws.send(JSON.stringify({
         type: 'initial_state',
@@ -804,23 +781,12 @@ export class SeedLinkService {
       ws.on('message', (message: string) => {
         try {
           const data = JSON.parse(message.toString());
-          if (data.type === 'get_waveform' && data.station) {
-            const clean = data.station.includes('.') ? data.station.split('.').pop()! : data.station;
-            this.activeSwarmStations.add(clean);
-            this.activeSwarmStations.add(clean.toUpperCase());
-            const buf = this.getStationWaveform(data.station);
-            ws.send(JSON.stringify({
-              type: 'station_waveform',
-              station: data.station,
-              waveform: buf,
-            }));
-          } else if (data.type === 'set_active_station' && data.station) {
-            const clean = data.station.includes('.') ? data.station.split('.').pop()! : data.station;
-            this.activeSwarmStations.clear();
-            this.activeSwarmStations.add(clean);
-            this.activeSwarmStations.add(clean.toUpperCase());
+          if (data.type === 'set_active_station' && data.station) {
+            const station = String(data.station).split('.').pop()!.trim().toUpperCase();
+            this.swarmViewers.set(ws, station);
+            ws.send(JSON.stringify({ type: 'station_waveform', station, ...this.waveforms.get(station) }));
           } else if (data.type === 'clear_active_station') {
-            this.activeSwarmStations.clear();
+            this.swarmViewers.delete(ws);
           } else if (data.type === 'reconnect_server' && data.serverId) {
             this.pool.reconnectServer(data.serverId);
           } else if (data.type === 'reconnect_all') {
@@ -871,12 +837,8 @@ export class SeedLinkService {
            this.liveStates.get(stationCode);
   }
 
-  public getStationWaveform(stationCode: string): WaveformPoint[] {
-    if (!stationCode) return [];
-    const clean = stationCode.includes('.') ? stationCode.split('.').pop()! : stationCode;
-    return this.waveformBuffers.get(clean) ||
-           this.waveformBuffers.get(clean.toUpperCase()) ||
-           this.waveformBuffers.get(stationCode) || [];
+  public getStationWaveform(stationCode: string): StationWaveform {
+    return this.waveforms.get(stationCode.split('.').pop()!.trim().toUpperCase());
   }
 
   public reconnectServer(serverId?: string): void {

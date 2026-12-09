@@ -148,14 +148,13 @@ test('SeedLink forwards each packet with its samples to the detector, and withdr
   service.stationsCatalog = new Map([['TEST', { lat: 16, lon: -99, alt: 1250, network: 'GI' }]]);
   service.liveStates = new Map();
   service.streamLastPacketTime = new Map();
-  service.activeSwarmStations = new Set();
   service.receptionQc = { observe: () => ({ gate, transition: false }) };
   service.dsp = { processSamples: () => packet };
   service.detector = {
     processStationTelemetry: (telemetry) => received.push(telemetry),
     clearStationTrigger: (...args) => cleared.push(args),
   };
-  service.appendWaveformPoints = () => {};
+  service.publishWaveform = () => {};
   service.broadcastWebSocket = () => {};
   const record = {
     station: 'TEST',
