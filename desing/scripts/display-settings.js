@@ -1,4 +1,4 @@
-// Preferencias de visualización: escala de intensidad y zoom automático.
+// Preferencias de visualización: tamaños, escala de intensidad y zoom automático.
 // Se guardan en localStorage y emiten 'sismosmex:displaysettingschange' al cambiar.
 
 const INTENSITY_SCALE_KEY = 'sismosmex_intensity_scale';
@@ -6,6 +6,15 @@ const ROMAN_NUMERALS_KEY = 'sismosmex_roman_numerals';
 const AUTO_ZOOM_KEY = 'sismosmex_auto_zoom';
 const HISTORY_SOURCE_KEY = 'sismosmex_history_source';
 export const DISPLAY_SETTINGS_EVENT = 'sismosmex:displaysettingschange';
+
+/** Fuente de los textos que se dibujan en un canvas */
+export const UI_FONT = 'Ubuntu, "Segoe UI", sans-serif';
+
+/** Tamaños ajustables, en porcentaje */
+const SIZES = {
+  ui: { key: 'sismosmex_ui_size', property: '--ui-scale', min: 70, max: 150 },
+  text: { key: 'sismosmex_text_size', property: '--text-scale', min: 80, max: 140 },
+};
 
 export const INTENSITY_SCALES = ['mercalli', 'shindo'];
 export const HISTORY_SOURCES = ['monitor', 'ssn'];
@@ -99,4 +108,30 @@ export function setHistorySource(source) {
   } catch (_) {}
   window.dispatchEvent(new CustomEvent(DISPLAY_SETTINGS_EVENT, { detail: { historySource: value } }));
   return value;
+}
+
+/** Tamaño de la interfaz ('ui') o del texto ('text'), en porcentaje */
+export function getSize(name) {
+  const { key, min, max } = SIZES[name];
+  try {
+    const saved = Number(localStorage.getItem(key));
+    return saved >= min && saved <= max ? saved : 100;
+  } catch (_) {
+    return 100;
+  }
+}
+
+export function setSize(name, percent) {
+  try {
+    localStorage.setItem(SIZES[name].key, String(percent));
+  } catch (_) {}
+  applySizes();
+  window.dispatchEvent(new CustomEvent(DISPLAY_SETTINGS_EVENT, { detail: { size: name } }));
+}
+
+export function applySizes() {
+  for (const name of Object.keys(SIZES)) {
+    document.documentElement.style.setProperty(SIZES[name].property, String(getSize(name) / 100));
+  }
+  window.dispatchEvent(new Event('resize')); // el mapa ocupa el espacio que deja la barra lateral
 }

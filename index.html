@@ -73,7 +73,7 @@
 
           <div class="history-scroll-list" id="historyList">
             <div class="history-empty-state" id="historyEmpty">
-              <span style="font-size: 20px; opacity: 0.6;">📡</span>
+              <span style="font-size: 2rem; opacity: 0.6;">📡</span>
               <span data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</span>
             </div>
           </div>
@@ -107,7 +107,7 @@
       <div class="monitor-sidebar-panel" id="panelSettings" style="display: none;">
         <div class="sidebar-section-header" style="display: flex; align-items: center;">
           <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 15px;">⚙</span>
+            <span style="font-size: 1.5rem;">⚙</span>
             <span data-i18n="settings.title">Ajustes</span>
           </div>
         </div>
@@ -123,6 +123,27 @@
               </select>
             </div>
             <p class="settings-hint" data-i18n="settings.languageHint">Cambia los textos de la interfaz al instante.</p>
+          </section>
+
+          <section class="settings-section">
+            <h3 class="settings-section-title" data-i18n="settings.size">Tamaño</h3>
+            <div class="settings-row settings-field">
+              <span data-i18n="settings.uiSize">Tamaño de la interfaz</span>
+              <div class="settings-range-wrap">
+                <input type="range" id="settingsUiSize" class="settings-range" min="70" max="150" step="5" data-i18n-aria-label="settings.uiSize" aria-label="Tamaño de la interfaz">
+                <span id="settingsUiSizeValue" class="settings-range-value"></span>
+              </div>
+            </div>
+            <div class="settings-row settings-field">
+              <span data-i18n="settings.textSize">Tamaño del texto</span>
+              <div class="settings-range-wrap">
+                <input type="range" id="settingsTextSize" class="settings-range" min="80" max="140" step="5" data-i18n-aria-label="settings.textSize" aria-label="Tamaño del texto">
+                <span id="settingsTextSizeValue" class="settings-range-value"></span>
+              </div>
+            </div>
+            <div class="settings-row">
+              <button class="settings-btn" id="btnSettingsResetSize" data-i18n="settings.resetSize">Restablecer tamaños</button>
+            </div>
           </section>
 
           <section class="settings-section">
@@ -276,11 +297,11 @@
         <div class="mercalli-legend-title">
           <span data-i18n="legend.title">Leyenda</span>
           <span class="legend-title-right">
-            <span style="font-size: 9px; color: #64748b;">MMI</span>
+            <span style="font-size: 0.9rem; color: #64748b;">MMI</span>
             <button class="legend-close-btn" id="btnLegendClose" data-i18n-title="legend.hide" data-i18n-aria-label="legend.hide" title="Ocultar leyenda" aria-label="Ocultar leyenda">✕</button>
           </span>
         </div>
-        <div class="legend-scale-row"><span data-i18n="legend.epicenter">Epicentro</span><span style="color: #ff2626; font-weight: 900; font-size: 13px; line-height: 1;">✕</span></div>
+        <div class="legend-scale-row"><span data-i18n="legend.epicenter">Epicentro</span><span style="color: #ff2626; font-weight: 900; font-size: 1.3rem; line-height: 1;">✕</span></div>
         <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="10+">Intensidad 10+</span><span class="legend-color-chip" style="background: #a855f7;"></span></div>
         <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="9">Intensidad 9</span><span class="legend-color-chip" style="background: #880e4f;"></span></div>
         <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="8">Intensidad 8</span><span class="legend-color-chip" style="background: #be0f0f;"></span></div>
@@ -365,21 +386,21 @@
                 </svg>
                 <span data-i18n="mobile.liveCard">Tiempo Real • Monitoreo de Ondas</span>
               </div>
-              <span data-i18n="sidebar.live" style="font-size: 9px; font-weight: 800; color: #38bdf8; background: rgba(56,189,248,0.15); padding: 1px 5px; border-radius: 3px;">EN VIVO</span>
+              <span data-i18n="sidebar.live" style="font-size: 0.9rem; font-weight: 800; color: #38bdf8; background: rgba(56,189,248,0.15); padding: 1px 5px; border-radius: 3px;">EN VIVO</span>
             </div>
             <div class="mobile-card-scroll-body" id="mobileActivityScroll">
               <!-- Si no hay sismo activo se muestra panel limpio con telemetría en vivo -->
               <div id="mobileActivityEmptyScreen" style="text-align: center; padding: 10px 4px;">
-                <div data-i18n="sidebar.noActivity" style="font-size: 13px; font-weight: 700; color: #f1f5f9; margin-bottom: 3px;">Sin actividad sísmica para mostrar</div>
-                <div data-i18n="mobile.liveDesc" style="font-size: 10px; color: #94a3b8; margin-bottom: 10px;">Monitoreo en tiempo real activo en estaciones sísmicas</div>
+                <div data-i18n="sidebar.noActivity" style="font-size: 1.3rem; font-weight: 700; color: #f1f5f9; margin-bottom: 3px;">Sin actividad sísmica para mostrar</div>
+                <div data-i18n="mobile.liveDesc" style="font-size: 1rem; color: #94a3b8; margin-bottom: 10px;">Monitoreo en tiempo real activo en estaciones sísmicas</div>
                 <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; text-align: left;">
                   <div style="background: #182332; border: 1px solid #202d3e; border-radius: 6px; padding: 6px 8px;">
-                    <div data-i18n="mobile.onlineStations" style="font-size: 9px; color: #94a3b8; font-weight: 700;">ESTACIONES EN LÍNEA</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #38bdf8;" id="mobOnlineStations">124</div>
+                    <div data-i18n="mobile.onlineStations" style="font-size: 0.9rem; color: #94a3b8; font-weight: 700;">ESTACIONES EN LÍNEA</div>
+                    <div style="font-size: 1.6rem; font-weight: 900; color: #38bdf8;" id="mobOnlineStations">124</div>
                   </div>
                   <div style="background: #182332; border: 1px solid #202d3e; border-radius: 6px; padding: 6px 8px;">
-                    <div data-i18n="mobile.maxAcceleration" style="font-size: 9px; color: #94a3b8; font-weight: 700;">ACELERACIÓN MÁXIMA</div>
-                    <div style="font-size: 16px; font-weight: 900; color: #22c55e;" id="mobMaxPga">0.000 gal</div>
+                    <div data-i18n="mobile.maxAcceleration" style="font-size: 0.9rem; color: #94a3b8; font-weight: 700;">ACELERACIÓN MÁXIMA</div>
+                    <div style="font-size: 1.6rem; font-weight: 900; color: #22c55e;" id="mobMaxPga">0.000 gal</div>
                   </div>
                 </div>
               </div>
@@ -554,7 +575,7 @@
 
         <!-- Footer -->
         <div class="dialog-footer">
-          <div style="font-size: 11px; color: #64748b; display: flex; align-items: center; gap: 6px;">
+          <div style="font-size: 1.1rem; color: #64748b; display: flex; align-items: center; gap: 6px;">
             <span class="seedlink-live-dot"></span>
             <span data-i18n="seedlink.footer">Flujo MiniSEED continuo en tiempo real (TCP Port 18000)</span>
           </div>
@@ -644,7 +665,7 @@
           <span class="swarm-bottom-delay-lbl" data-i18n="swarm.delay">Delay:</span>
           <span class="swarm-delay-badge" id="swarmBottomDelay">—</span>
         </div>
-        <span style="font-size: 10px; color: #64748b; font-weight: 600;">USGS Swarm Real-time Protocol</span>
+        <span style="font-size: 1rem; color: #64748b; font-weight: 600;">USGS Swarm Real-time Protocol</span>
       </div>
     </div>
   </div>
@@ -657,7 +678,9 @@
     import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
     import { UpdatesUIManager } from '/desing/scripts/updates-ui.js';
     import { applyTranslations, setLanguage, getLanguage, formatEventDate, t } from '/desing/scripts/i18n.js';
-    import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource } from '/desing/scripts/display-settings.js';
+    import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize } from '/desing/scripts/display-settings.js';
+
+    applySizes();
 
     // 1. Inicializar Motor de Mapa
     let lastEngineSnapshot = null;
@@ -685,6 +708,7 @@
       },
     });
     seedlinkUI.onTsunamiState = (state) => tsunami.update(state);
+    seedlinkUI.onServerLost = () => tsunami.loseSources();
 
     // =========================================================================
     // CONTROL DE PESTAÑAS (VISTA DE INTENSIDADES VS ACTIVIDAD)
@@ -1046,7 +1070,7 @@
           (savedEv.source && (savedEv.source.toLowerCase().includes('inter') || savedEv.source.toLowerCase().includes('usgs')))
         ));
         if (isInter) {
-          jEventSubtitle.innerHTML = `<span style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); padding: 2px 7px; border-radius: 4px; font-weight: 700; font-size: 11px; display: inline-flex; align-items: center; gap: 4px;"><span>🌐</span> ${t('sidebar.international')}</span>`;
+          jEventSubtitle.innerHTML = `<span style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); padding: 2px 7px; border-radius: 4px; font-weight: 700; font-size: 1.1rem; display: inline-flex; align-items: center; gap: 4px;"><span>🌐</span> ${t('sidebar.international')}</span>`;
         } else {
           jEventSubtitle.innerText = savedEv ? t('sidebar.occurred') : '';
         }
@@ -1099,7 +1123,7 @@
 
       if (mobEventSubtitle) {
         if (isInterEvent) {
-          mobEventSubtitle.innerHTML = `<span style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); padding: 1px 5px; border-radius: 3px; font-weight: 700; font-size: 9px; display: inline-flex; align-items: center; gap: 3px;"><span>🌐</span> ${t('sidebar.international')}</span>`;
+          mobEventSubtitle.innerHTML = `<span style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); padding: 1px 5px; border-radius: 3px; font-weight: 700; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 3px;"><span>🌐</span> ${t('sidebar.international')}</span>`;
         } else {
           mobEventSubtitle.innerText = savedEv ? t('sidebar.occurred') : '';
         }
@@ -1275,6 +1299,10 @@
     const settingsRomanRow = document.getElementById('settingsRomanRow');
     const settingsRomanNumerals = document.getElementById('settingsRomanNumerals');
     const settingsHistorySource = document.getElementById('settingsHistorySource');
+    const settingsSizes = {
+      ui: { input: document.getElementById('settingsUiSize'), value: document.getElementById('settingsUiSizeValue') },
+      text: { input: document.getElementById('settingsTextSize'), value: document.getElementById('settingsTextSizeValue') },
+    };
 
     const LEGEND_KEY = 'sismosmex_legend_visible';
     function setLegendVisible(visible) {
@@ -1329,6 +1357,10 @@
       if (settingsRomanNumerals) settingsRomanNumerals.checked = getRomanNumeralsEnabled();
       if (settingsRomanRow) settingsRomanRow.style.display = getIntensityScale() === 'mercalli' ? '' : 'none';
       if (settingsHistorySource) settingsHistorySource.value = getHistorySource();
+      for (const [name, { input, value }] of Object.entries(settingsSizes)) {
+        input.value = getSize(name);
+        value.textContent = `${getSize(name)}%`;
+      }
       populateVoiceOptions();
     }
 
@@ -1347,6 +1379,14 @@
     settingsIntensityScale?.addEventListener('change', (e) => setIntensityScale(e.target.value));
     settingsRomanNumerals?.addEventListener('change', (e) => setRomanNumeralsEnabled(e.target.checked));
     settingsHistorySource?.addEventListener('change', (e) => setHistorySource(e.target.value));
+    for (const [name, { input, value }] of Object.entries(settingsSizes)) {
+      // El tamaño cambia al soltar la barra: si lo hiciera antes, la barra se movería bajo el cursor
+      input.addEventListener('input', () => { value.textContent = `${input.value}%`; });
+      input.addEventListener('change', () => setSize(name, Number(input.value)));
+    }
+    document.getElementById('btnSettingsResetSize')?.addEventListener('click', () => {
+      for (const name of Object.keys(settingsSizes)) setSize(name, 100);
+    });
 
     if (narrator) {
       settingsNarratorEnabled?.addEventListener('change', (e) => {

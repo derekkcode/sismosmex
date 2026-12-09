@@ -26,6 +26,7 @@ export const UPDATES_CONFIG = {
             "Durante un sismo confirmado, cada estado se colorea según la intensidad máxima esperada; se quitó el contorno de los estados en alerta.",
             "Al terminar la alerta sísmica, el sismo en curso ya no desaparece del mapa.",
             "El sonido meow suena en sismos moderados y mayores; se quitó el sonido de sismo extremo.",
+            "Nueva fuente Ubuntu y ajustes para cambiar el tamaño de la interfaz y del texto.",
             "Se eliminó el recuadro de coincidencia de estaciones."
           ],
           translations: {
@@ -41,6 +42,7 @@ export const UPDATES_CONFIG = {
               "During a confirmed earthquake, each state is colored by its expected maximum intensity; removed the outline of states on alert.",
               "When the earthquake alert ends, the ongoing earthquake no longer disappears from the map.",
               "The meow sound plays for moderate and larger earthquakes; removed the extreme earthquake sound.",
+              "New Ubuntu font and settings to change the interface and text size.",
               "Removed the station coincidence box."
             ],
             ja: [
@@ -55,6 +57,7 @@ export const UPDATES_CONFIG = {
               "確定した地震の発生中は、予想される最大震度に応じて各州を色分けします。警報中の州の輪郭線は削除しました。",
               "地震警報の終了時に、発生中の地震が地図から消えなくなりました。",
               "中規模以上の地震で meow の音を再生します。極端な地震の音は削除しました。",
+              "Ubuntu フォントを採用し、画面表示と文字のサイズを設定で変更できるようになりました。",
               "観測点の一致を示す枠を削除しました。"
             ]
           }

@@ -3,16 +3,18 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import { buildDrill } from '../src/server/tsunami/tsunami-service.ts';
 
-globalThis.document = { documentElement: {}, getElementById: () => null };
-globalThis.window = {};
+globalThis.document = { documentElement: {}, getElementById: () => null, querySelectorAll: () => [] };
+globalThis.window = { dispatchEvent: () => {} };
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 
 const { coastLegendHtml, tsunamiCardHtml, tsunamiPanelHtml } = await import('../desing/scripts/tsunami-panel.js');
+const { setLanguage } = await import('../desing/scripts/i18n.js');
 const { TsunamiMonitor } = await import('../desing/scripts/tsunami-monitor.js');
 const { CoastlineFinder, isPacificSide } = await import('../desing/scripts/tsunami-coasts.js');
 
 const alert = { ...buildDrill(), id: 'real', drill: false };
-const sources = [{ id: 'CAT', ok: true, url: 'https://example.org', bulletin: null }];
+const sourcesWith = (cat, ptwc) => [{ id: 'CAT', ok: cat }, { id: 'PTWC', ok: ptwc }];
+const sources = sourcesWith(true, true);
 
 test('la tarjeta agrupa las zonas por altura, de mayor a menor peligro', () => {
   const html = tsunamiCardHtml(alert);
@@ -29,11 +31,41 @@ test('la llegada pasa de estimada a inmediata cuando llega su hora', () => {
   assert.match(tsunamiCardHtml(one, arrival), /Las olas pueden estar llegando/);
 });
 
-test('sin alertas solo se muestran las fuentes y no hay leyenda', () => {
+test('sin alertas solo se muestra el estado de los centros y no hay leyenda', () => {
   const html = tsunamiPanelHtml({ alerts: [], sources });
   assert.match(html, /Vigilancia de tsunamis/);
-  assert.doesNotMatch(html, /sin aviso|alerta/i);
+  assert.doesNotMatch(html, /sin aviso|tsunami-card/i);
   assert.equal(coastLegendHtml([]), '');
+});
+
+test('el texto indica qué centros oficiales responden', () => {
+  const textFor = (state) => tsunamiPanelHtml({ alerts: [], sources: state });
+  assert.match(textFor(sourcesWith(true, true)), /correctamente los dos servicios oficiales/);
+  assert.match(textFor(sourcesWith(false, true)), /sin embargo, el Centro [^.]*Marina de México \(CAT\) no está disponible/);
+  assert.match(textFor(sourcesWith(true, false)), /sin embargo, el Centro [^.]*Pacífico \(PTWC\) no está disponible/);
+  assert.match(textFor(sourcesWith(false, false)), /Ningún centro .* reintentando la conexión/);
+  assert.match(textFor([]), /Ningún centro/);
+});
+
+test('los textos del estado existen en todos los idiomas', (t) => {
+  t.after(() => setLanguage('es'));
+  const seen = new Set();
+  for (const language of ['es', 'en', 'ja']) {
+    setLanguage(language);
+    for (const state of [sourcesWith(true, true), sourcesWith(false, true), sourcesWith(true, false), []]) {
+      const html = tsunamiPanelHtml({ alerts: [], sources: state });
+      assert.doesNotMatch(html, /tsunami\.(status|center)|[{}]/);
+      seen.add(html);
+    }
+  }
+  assert.equal(seen.size, 12);
+});
+
+test('al perder el servidor se conservan las alertas pero no el estado de los centros', (t) => {
+  const { monitor } = createMonitor(t);
+  monitor.update({ alerts: [alert], sources });
+  monitor.loseSources();
+  assert.deepEqual(monitor.state, { alerts: [alert], sources: [] });
 });
 
 test('el texto de los boletines se escapa', () => {

@@ -27,18 +27,18 @@
   justify-content: center;
   min-height: 40px;
   padding: 4px 10px;
-  font-size: 19px;
+  font-size: 1.7rem;
   font-weight: 600;
   text-align: center;
 }
 
 .tsunami-time {
-  font-size: 13px;
+  font-size: 1.2rem;
 }
 
 .tsunami-place {
   margin-top: 2px;
-  font-size: 18px;
+  font-size: 1.6rem;
   font-weight: 600;
   line-height: 1.15;
 }
@@ -55,11 +55,11 @@
 }
 
 .tsunami-quake .quake-metric-label {
-  font-size: 15px;
+  font-size: 1.35rem;
 }
 
 .tsunami-quake .quake-metric-value {
-  font-size: 27px;
+  font-size: 2.45rem;
 }
 
 .tsunami-quake .quake-bar {
@@ -77,7 +77,7 @@
   display: flex;
   align-items: center;
   gap: 9px;
-  font-size: 18px;
+  font-size: 1.6rem;
 }
 
 .tsunami-level-head b {
@@ -92,7 +92,7 @@
   border-radius: 8px;
   background: var(--level);
   color: var(--level-text);
-  font-size: 18px;
+  font-size: 1.6rem;
   font-weight: 600;
   line-height: 1.2;
   text-align: center;
@@ -120,21 +120,21 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  font-size: 17px;
+  font-size: 1.55rem;
   line-height: 1.2;
 }
 
 .tsunami-area-name small {
   flex-shrink: 0;
   color: #b7ccf2;
-  font-size: 13px;
+  font-size: 1.2rem;
 }
 
 .tsunami-chip {
   padding: 2px 8px;
   border-radius: 6px;
   background: #2f62c9;
-  font-size: 13px;
+  font-size: 1.2rem;
   line-height: 1.25;
 }
 
@@ -151,7 +151,7 @@
 .tsunami-official {
   margin-top: 12px;
   color: #d5e0f5;
-  font-size: 13px;
+  font-size: 1.2rem;
   line-height: 1.35;
 }
 
@@ -166,65 +166,22 @@
   margin-top: 8px;
 }
 
-.tsunami-bulletins a,
-.tsunami-source a {
+.tsunami-bulletins a {
   color: #8fc2ff;
-  font-size: 13px;
+  font-size: 1.2rem;
   text-decoration: none;
 }
 
-.tsunami-bulletins a:hover,
-.tsunami-source a:hover {
+.tsunami-bulletins a:hover {
   text-decoration: underline;
 }
 
-/* Fuentes oficiales */
+/* Estado de los centros oficiales */
 
-.tsunami-source + .tsunami-source {
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid rgba(255, 255, 255, 0.12);
-}
-
-.tsunami-source-name {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-
-.tsunami-source-name i {
-  flex-shrink: 0;
-  width: 9px;
-  height: 9px;
-  border-radius: 50%;
-  background: #ff4a3d;
-}
-
-.tsunami-source-name i.is-ok {
-  background: #3ddc84;
-}
-
-.tsunami-source .tsunami-source-name a {
-  flex: 1;
-  color: #ffffff;
-  font-size: 15px;
-  font-weight: 600;
-}
-
-.tsunami-source-name small,
-.tsunami-source-bulletin small {
-  color: #9fb2d4;
-  font-size: 12px;
-}
-
-.tsunami-source .tsunami-source-bulletin {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 5px;
-  color: #ffffff;
-  font-size: 14px;
-  line-height: 1.25;
+.tsunami-status {
+  padding: 12px;
+  font-size: 1.3rem;
+  line-height: 1.45;
 }
 
 /* Leyenda del mapa */
@@ -239,8 +196,7 @@
   border-radius: 9px;
   background: rgba(11, 15, 22, 0.92);
   color: #ffffff;
-  font-family: var(--panel-font);
-  font-size: 13px;
+  font-size: 1.2rem;
 }
 
 .coast-legend:empty {
@@ -248,7 +204,7 @@
 }
 
 .mercalli-legend-card:not(.legend-hidden) + .coast-legend {
-  right: 152px;
+  right: calc(152px * max(1, var(--text-scale)));
 }
 
 .coast-legend-title {
@@ -308,6 +264,6 @@
     right: 8px;
     bottom: auto;
     min-width: 0;
-    font-size: 11px;
+    font-size: 1.1rem;
   }
 }

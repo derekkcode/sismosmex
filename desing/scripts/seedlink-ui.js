@@ -7,7 +7,7 @@
 
 import { t, getLocale, formatEventDate } from './i18n.js';
 import { historyItemHtml, panelTheme, magnitudeColor, depthColor } from './quake-panel.js';
-import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT } from './display-settings.js';
+import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT, UI_FONT } from './display-settings.js';
 
 const SWARM_MOBILE_QUERY = window.matchMedia('(max-width: 768px)');
 
@@ -253,6 +253,7 @@ export class SeedLinkUIManager {
       console.log('[SeedLinkUI] WebSocket cerrado. Reintentando en 3s...');
       this.setConnectionState('disconnected');
       this.engine.setCandidateEstimate(null);
+      this.onServerLost?.();
       setTimeout(() => this.initWebSocket(), 3000);
     };
 
@@ -1009,19 +1010,19 @@ export class SeedLinkUIManager {
               <span>${s.name}</span>
             </div>
           </td>
-          <td style="font-family: monospace; color: #38bdf8; font-weight: 600; font-size: 11px;">
+          <td style="color: #38bdf8; font-weight: 600; font-size: 1.1rem;">
             <span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 4px; padding: 2px 6px;">
               ${t('seedlink.privateLink')}
             </span>
           </td>
-          <td style="font-family: monospace; color: #cbd5e1;">${s.port || 18000}</td>
-          <td style="font-family: monospace; color: #eab308; font-weight: 700;">${s.timeoutSec || 20}s</td>
+          <td style="color: #cbd5e1;">${s.port || 18000}</td>
+          <td style="color: #eab308; font-weight: 700;">${s.timeoutSec || 20}s</td>
           <td>
             <span class="server-status-pill ${statusClass}" id="srv-status-${s.id}">
               ${statusText}
             </span>
           </td>
-          <td style="font-family: monospace; font-size: 11px; color: ${isPrimary ? '#38bdf8' : '#94a3b8'};" id="srv-telem-${s.id}">
+          <td style="font-size: 1.1rem; color: ${isPrimary ? '#38bdf8' : '#94a3b8'};" id="srv-telem-${s.id}">
             ${(s.packetsReceived || 0).toLocaleString()} pkts • ${s.bitrateKbps || 0} kbps
           </td>
         </tr>`;
@@ -1357,7 +1358,7 @@ export class SeedLinkUIManager {
     const pts = this.waveformBuffer;
     if (!pts || pts.length < 2) {
       ctx.fillStyle = '#64748b';
-      ctx.font = '12px system-ui, sans-serif';
+      ctx.font = `12px ${UI_FONT}`;
       ctx.textAlign = 'center';
       const st = this.activeStation;
       const code = st ? `${st.network || 'AM'}.${st.code}` : '';
@@ -1413,7 +1414,7 @@ export class SeedLinkUIManager {
 
     // Rótulos de escala con tipografía limpia y legible
     ctx.fillStyle = '#94a3b8';
-    ctx.font = '10px monospace';
+    ctx.font = `10px ${UI_FONT}`;
     ctx.textAlign = 'left';
     ctx.fillText(`+${currentScale.toFixed(3)} gal`, 8, 14);
     ctx.fillText(`-${currentScale.toFixed(3)} gal`, 8, h - 6);
@@ -1455,7 +1456,7 @@ export class SeedLinkUIManager {
     ctx.setLineDash([]);
 
     ctx.fillStyle = '#ef4444';
-    ctx.font = '9px monospace';
+    ctx.font = `9px ${UI_FONT}`;
     ctx.textAlign = 'left';
     ctx.fillText(t('seedlink.threshold'), 6, Math.max(12, yThresh - 4));
 
@@ -1631,8 +1632,7 @@ export class SeedLinkUIManager {
       color: #f1f5f9;
       padding: 10px 18px;
       border-radius: 8px;
-      font-size: 13px;
-      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      font-size: 1.3rem;
       display: flex;
       align-items: center;
       gap: 10px;
@@ -1641,11 +1641,11 @@ export class SeedLinkUIManager {
       transition: opacity 0.3s ease;
     `;
     toast.innerHTML = `
-      <span style="display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:rgba(245, 158, 11, 0.2); color:#fbbf24; font-weight:bold; font-size:12px;">✕</span>
+      <span style="display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:rgba(245, 158, 11, 0.2); color:#fbbf24; font-weight:bold; font-size: 1.2rem;">✕</span>
       <div>
         <strong style="color: #fbbf24;">${t('seedlink.discarded')}</strong>
-        ${displayId ? `<span style="font-size: 10px; font-family: monospace; color: #94a3b8; margin-left: 6px;">#${displayId}</span>` : ''}
-        <div style="font-size: 11px; color: #cbd5e1; margin-top: 2px;">${message}</div>
+        ${displayId ? `<span style="font-size: 1rem; color: #94a3b8; margin-left: 6px;">#${displayId}</span>` : ''}
+        <div style="font-size: 1.1rem; color: #cbd5e1; margin-top: 2px;">${message}</div>
       </div>
     `;
     document.body.appendChild(toast);
@@ -1759,8 +1759,7 @@ export class SeedLinkUIManager {
           color: #ffffff;
           padding: 10px 22px;
           border-radius: 8px;
-          font-family: inherit;
-          font-size: 13px;
+          font-size: 1.3rem;
           font-weight: 700;
           box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(56, 189, 248, 0.6);
           display: flex;
@@ -1804,7 +1803,7 @@ export class SeedLinkUIManager {
     if (!this.earthquakes || this.earthquakes.length === 0) {
       listEl.innerHTML = `
         <div class="history-empty-state" id="historyEmpty">
-          <span style="font-size: 20px; opacity: 0.6;">📡</span>
+          <span style="font-size: 2rem; opacity: 0.6;">📡</span>
           <span>${t('sidebar.noEvents')}</span>
         </div>
       `;
@@ -1852,7 +1851,7 @@ export class SeedLinkUIManager {
     if (mobileListEl) {
       if (!this.earthquakes || this.earthquakes.length === 0) {
         mobileListEl.innerHTML = `
-          <div style="color: #64748b; font-size: 11px; text-align: center; padding: 20px;">
+          <div style="color: #64748b; font-size: 1.1rem; text-align: center; padding: 20px;">
             ${t('sidebar.noEvents')}
           </div>
         `;
@@ -1896,7 +1895,7 @@ export class SeedLinkUIManager {
                     <i class="quake-bar" style="background: ${magnitudeColor(ev.magnitude || ev.mag)};"></i>
                     M ${Number(ev.magnitude || ev.mag || 0).toFixed(1)}
                   </span>
-                  ${isInter ? '<span style="background: rgba(56, 189, 248, 0.22); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.55); padding: 0 3px; border-radius: 3px; font-size: 8px; font-weight: 700;">🌐 INTER</span>' : ''}
+                  ${isInter ? '<span style="background: rgba(56, 189, 248, 0.22); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.55); padding: 0 3px; border-radius: 3px; font-size: 0.8rem; font-weight: 700;">🌐 INTER</span>' : ''}
                 </div>
               </div>
             </div>
@@ -2010,8 +2009,7 @@ export class SeedLinkUIManager {
       align-items: center;
       gap: 12px;
       color: #ffffff;
-      font-family: system-ui, -apple-system, sans-serif;
-      font-size: 13px;
+      font-size: 1.3rem;
       pointer-events: auto;
       animation: sismosmpSlideIn 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
       backdrop-filter: blur(8px);
@@ -2019,16 +2017,16 @@ export class SeedLinkUIManager {
     `;
 
     toast.innerHTML = `
-      <div style="width: 32px; height: 32px; border-radius: 6px; background: rgba(6, 182, 212, 0.2); display: flex; align-items: center; justify-content: center; font-size: 16px; flex-shrink: 0;">
+      <div style="width: 32px; height: 32px; border-radius: 6px; background: rgba(6, 182, 212, 0.2); display: flex; align-items: center; justify-content: center; font-size: 1.6rem; flex-shrink: 0;">
         📡
       </div>
       <div style="display: flex; flex-direction: column; gap: 2px;">
         <div style="display: flex; align-items: center; gap: 6px;">
           <span style="font-weight: 700; color: #38bdf8; letter-spacing: 0.5px;">[SismosMP]</span>
-          <span style="background: #0284c7; color: #fff; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 3px; font-family: monospace;">${code}</span>
-          <span style="font-size: 10px; color: #94a3b8; margin-left: auto;">${timeStr}</span>
+          <span style="background: #0284c7; color: #fff; font-size: 1rem; font-weight: 800; padding: 1px 6px; border-radius: 3px;">${code}</span>
+          <span style="font-size: 1rem; color: #94a3b8; margin-left: auto;">${timeStr}</span>
         </div>
-        <div style="font-size: 12px; color: #e2e8f0; font-weight: 500;">
+        <div style="font-size: 1.2rem; color: #e2e8f0; font-weight: 500;">
           ${message}
         </div>
       </div>

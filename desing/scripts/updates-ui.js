@@ -151,7 +151,7 @@ export class UpdatesUIManager {
     if (this.modalBody) {
       const versions = Array.isArray(pageData.versions) ? pageData.versions : [];
       if (versions.length === 0) {
-        this.modalBody.innerHTML = `<div style="color: #94a3b8; font-size: 13px; text-align: center; padding: 20px;">${t('updates.empty')}</div>`;
+        this.modalBody.innerHTML = `<div style="color: #94a3b8; font-size: 1.3rem; text-align: center; padding: 20px;">${t('updates.empty')}</div>`;
         return;
       }
 

@@ -6,7 +6,7 @@
 
 import { SeismicAudioManager } from '/desing/scripts/audio-manager.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
-import { formatIntensity, getAutoZoomEnabled, getIntensityScale } from '/desing/scripts/display-settings.js';
+import { formatIntensity, getAutoZoomEnabled, getIntensityScale, UI_FONT } from '/desing/scripts/display-settings.js';
 import { estimatedIntensity } from '/desing/scripts/quake-panel.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
@@ -2438,7 +2438,7 @@ export class SeismicMonitorEngine {
       // Indicador de Onda P en el borde superior
       if (pRadPix > 25) {
         ctx.fillStyle = "#80d8ff";
-        ctx.font = "bold 9px monospace";
+        ctx.font = `bold 9px ${UI_FONT}`;
         ctx.textAlign = "center";
         ctx.fillText("P", cx, cy - pRadPix - 3);
       }
@@ -2465,7 +2465,7 @@ export class SeismicMonitorEngine {
       // Indicador de Onda S en el borde superior
       if (sRadPix > 20) {
         ctx.fillStyle = sColor;
-        ctx.font = "bold 10px monospace";
+        ctx.font = `bold 10px ${UI_FONT}`;
         ctx.textAlign = "center";
         ctx.fillText("S", cx, cy - sRadPix - 5);
       }
@@ -2524,7 +2524,7 @@ export class SeismicMonitorEngine {
 
       if (isoRadiusPix > 32) {
         ctx.fillStyle = tier.color;
-        ctx.font = 'bold 8px monospace';
+        ctx.font = `bold 8px ${UI_FONT}`;
         ctx.textAlign = 'center';
         ctx.fillText(formatIntensity(tier.int) + (tier.int === 7 && getIntensityScale() === 'mercalli' ? '+' : ''), cx + isoRadiusPix - 4, cy - 2);
       }
@@ -2670,7 +2670,7 @@ export class SeismicMonitorEngine {
 
       // 4. Número de intensidad centrado de alta legibilidad (SOLO el número, sin nombres de estados o ciudades)
       ctx.fillStyle = badgeStyle.text;
-      ctx.font = `900 ${Math.round(boxSize * (String(recInt).length > 1 ? 0.5 : 0.6))}px system-ui, -apple-system, sans-serif`;
+      ctx.font = `900 ${Math.round(boxSize * (String(recInt).length > 1 ? 0.5 : 0.6))}px ${UI_FONT}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(formatIntensity(recInt), rx, ry + 0.5);
@@ -3312,7 +3312,7 @@ export class SeismicMonitorEngine {
         const centerPt = this.geoToCanvas((minLon + maxLon) / 2, (minLat + maxLat) / 2, w, h);
 
         ctx.save();
-        ctx.font = 'bold 11px system-ui, -apple-system, sans-serif';
+        ctx.font = `bold 11px ${UI_FONT}`;
         const labelText = (box.name || 'SECTOR EN ALERTA').toUpperCase();
         const textWidth = ctx.measureText(labelText).width;
         const boxW = textWidth + 16;
@@ -3842,7 +3842,7 @@ export class SeismicMonitorEngine {
 
           const badgeLabel = formatIntensity(displayInt);
           ctx.fillStyle = theme.text;
-          ctx.font = `900 ${Math.round(badgeRadius * (badgeLabel.length > 2 ? 0.85 : badgeLabel.length > 1 ? 0.95 : 1.15))}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+          ctx.font = `900 ${Math.round(badgeRadius * (badgeLabel.length > 2 ? 0.85 : badgeLabel.length > 1 ? 0.95 : 1.15))}px ${UI_FONT}`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(badgeLabel, sx, sy + 0.5);
@@ -3890,7 +3890,7 @@ export class SeismicMonitorEngine {
       // Etiqueta del código de la estación seleccionada
       if (this.selectedStation && this.selectedStation.code === st.code) {
         ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 10px monospace";
+        ctx.font = `bold 10px ${UI_FONT}`;
         ctx.textAlign = "center";
         ctx.fillText(st.code, sx, sy - 16);
       }

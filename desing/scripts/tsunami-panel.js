@@ -1,5 +1,5 @@
 /**
- * Panel de tsunamis: alertas oficiales vigentes (CAT-SEMAR y PTWC) y estado de ambas fuentes.
+ * Panel de tsunamis: alertas oficiales vigentes (CAT-SEMAR y PTWC) y estado de ambos centros.
  */
 import { t, formatEventDate, getLanguage } from './i18n.js';
 import { depthColor, escapeHtml, magnitudeColor, metricHtml } from './quake-panel.js';
@@ -92,26 +92,22 @@ export function tsunamiCardHtml(alert, now = Date.now()) {
     </section>`;
 }
 
-/** Fuentes oficiales y su último boletín */
-export function tsunamiSourcesHtml(sources) {
-  const rows = sources.map(({ id, ok, url, bulletin }) => `
-    <div class="tsunami-source">
-      <div class="tsunami-source-name"><i class="${ok ? 'is-ok' : ''}"></i><a href="${escapeHtml(url)}" target="_blank" rel="noopener">${t(`tsunami.source.${id}`)}</a><small>${t(ok ? 'tsunami.online' : 'tsunami.offline')}</small></div>
-      ${bulletin ? `
-        <a class="tsunami-source-bulletin" href="${escapeHtml(bulletin.url)}" target="_blank" rel="noopener">
-          <small>${bulletinTitle(bulletin)}</small>
-          <span><b>M ${Number(bulletin.quake.magnitude).toFixed(1)}</b> ${escapeHtml(bulletin.quake.place)}</span>
-        </a>` : ''}
-    </div>`);
-  return `
-    <section class="quake-card">
-      <header class="panel-card-head">${t('tsunami.watch')}</header>
-      <div class="quake-card-body">${rows.join('')}</div>
-    </section>`;
+/** Indica si los centros oficiales están dando información */
+function statusText(sources) {
+  const down = sources.filter(({ ok }) => !ok);
+  if (down.length === sources.length) return t('tsunami.status.none');
+  if (down.length === 0) return t('tsunami.status.ok');
+  return t('tsunami.status.partial', { center: t(`tsunami.center.${down[0].id}`) });
 }
 
+const tsunamiStatusHtml = (sources) => `
+  <section class="quake-card">
+    <header class="panel-card-head">${t('tsunami.watch')}</header>
+    <p class="tsunami-status">${statusText(sources)}</p>
+  </section>`;
+
 export const tsunamiPanelHtml = (state, now = Date.now()) =>
-  state.alerts.map((alert) => tsunamiCardHtml(alert, now)).join('') + tsunamiSourcesHtml(state.sources);
+  state.alerts.map((alert) => tsunamiCardHtml(alert, now)).join('') + tsunamiStatusHtml(state.sources);
 
 /** Leyenda del mapa con los niveles presentes en las alertas */
 export function coastLegendHtml(alerts) {

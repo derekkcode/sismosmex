@@ -37,6 +37,12 @@ export class TsunamiMonitor {
     else if (ended.length > 0) this.announceEnd(ended);
   }
 
+  /** Sin conexión con el servidor no se sabe nada de los centros oficiales */
+  loseSources() {
+    this.state = { ...this.state, sources: [] };
+    this.render();
+  }
+
   announce(alert) {
     const audio = this.engine.audioManager;
     this.onShow();

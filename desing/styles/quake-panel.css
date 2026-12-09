@@ -4,7 +4,6 @@
    ========================================================================== */
 
 :root {
-  --panel-font: "Bahnschrift", "DIN Alternate", "Roboto Condensed", "Segoe UI", "Yu Gothic UI", "Noto Sans JP", sans-serif;
   --panel-bg: #0b0f16;
   --panel-card: #1c2941;
   --panel-head: #30466f;
@@ -13,18 +12,12 @@
 .monitor-sidebar {
   background-color: var(--panel-bg);
   border-right: none;
-  font-family: var(--panel-font);
-}
-
-.monitor-sidebar .settings-select,
-.monitor-sidebar .settings-btn {
-  font-family: inherit;
 }
 
 .sidebar-section-header {
   background: var(--panel-head);
   border-bottom: none;
-  font-size: 16px;
+  font-size: 1.45rem;
   font-weight: 600;
 }
 
@@ -36,7 +29,6 @@
   background: var(--panel-card);
   border-radius: 12px;
   overflow: hidden;
-  font-family: var(--panel-font);
   color: #ffffff;
 }
 
@@ -53,7 +45,7 @@
   padding: 4px 10px;
   background: var(--panel-head);
   color: #ffffff;
-  font-size: 16px;
+  font-size: 1.45rem;
   font-weight: 600;
   text-align: center;
 }
@@ -75,7 +67,7 @@
   padding: 0 8px;
   background: #4b4e10;
   color: #ffffff;
-  font-size: 16px;
+  font-size: 1.45rem;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -86,7 +78,7 @@
   padding: 0 12px;
   background: #e7e600;
   color: #14140a;
-  font-size: 16px;
+  font-size: 1.45rem;
 }
 
 .quake-card.is-strong .quake-head-title {
@@ -108,7 +100,7 @@
 
 .quake-place,
 .jma-location-text {
-  font-size: 23px;
+  font-size: 2.05rem;
   font-weight: 600;
   line-height: 1.15;
 }
@@ -116,12 +108,12 @@
 .quake-time,
 .jma-time-text {
   margin-top: 5px;
-  font-size: 15px;
+  font-size: 1.35rem;
   line-height: 1.2;
 }
 
 .quake-time small {
-  font-size: 11px;
+  font-size: 1.1rem;
   opacity: 0.8;
 }
 
@@ -149,19 +141,19 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: 15px;
+  font-size: 1.35rem;
   line-height: 1.15;
   white-space: nowrap;
 }
 
 .quake-intensity-label b {
-  font-size: 24px;
+  font-size: 2.15rem;
   font-weight: 600;
 }
 
 .jma-intensity-label {
   flex: 1;
-  font-size: 20px;
+  font-size: 1.8rem;
   font-weight: 600;
   line-height: 1.1;
   text-align: center;
@@ -171,7 +163,7 @@
 .jma-intensity-num {
   flex: 0 0 auto;
   min-width: 90px;
-  font-size: 54px;
+  font-size: 4.85rem;
   font-weight: 500;
   line-height: 1;
   text-align: center;
@@ -188,11 +180,11 @@
 
 .quake-metric-label {
   flex: 1;
-  font-size: 17px;
+  font-size: 1.55rem;
 }
 
 .quake-metric-value {
-  font-size: 40px;
+  font-size: 3.6rem;
   font-weight: 500;
   line-height: 1;
 }
@@ -211,7 +203,7 @@
 .quake-note {
   margin-top: 8px;
   color: #b7ccf2;
-  font-size: 14px;
+  font-size: 1.25rem;
   line-height: 1.3;
 }
 
@@ -233,20 +225,20 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  font-size: 16px;
+  font-size: 1.45rem;
   font-weight: 600;
   line-height: 1.25;
   text-align: center;
 }
 
 .shaking-square {
-  flex: 0 0 88px;
+  flex: 0 0 calc(88px * max(1, var(--text-scale)));
   height: 76px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  font-size: 46px;
+  font-size: 4.15rem;
   font-weight: 500;
   line-height: 1;
 }
@@ -259,20 +251,20 @@
 }
 
 .shaking-chip {
-  flex: 0 0 34px;
+  flex: 0 0 calc(34px * max(1, var(--text-scale)));
   height: 30px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 7px;
-  font-size: 18px;
+  font-size: 1.6rem;
   font-weight: 600;
 }
 
 .shaking-name {
   flex: 1;
   min-width: 0;
-  font-size: 17px;
+  font-size: 1.55rem;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -281,7 +273,7 @@
 .shaking-pga {
   flex-shrink: 0;
   color: #9fb2d4;
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 /* Panel de actividad ------------------------------------------------------ */
@@ -328,7 +320,7 @@
 
 .jma-event-subtitle {
   margin-top: 3px;
-  font-size: 14px;
+  font-size: 1.25rem;
 }
 
 .jma-event-subtitle:empty {
@@ -356,7 +348,7 @@
   gap: 8px;
   padding: 30px 16px;
   color: #9fb2d4;
-  font-size: 14px;
+  font-size: 1.25rem;
   text-align: center;
 }
 
@@ -378,7 +370,7 @@
 }
 
 .history-badge {
-  flex: 0 0 60px;
+  flex: 0 0 calc(60px * max(1, var(--text-scale)));
   height: 72px;
   display: flex;
   flex-direction: column;
@@ -389,14 +381,14 @@
 }
 
 .history-badge-label {
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 600;
   line-height: 1;
   white-space: nowrap;
 }
 
 .history-badge-num {
-  font-size: 34px;
+  font-size: 3.05rem;
   font-weight: 500;
   line-height: 1;
 }
@@ -408,7 +400,7 @@
 
 .history-place {
   display: -webkit-box;
-  font-size: 17px;
+  font-size: 1.55rem;
   font-weight: 600;
   line-height: 1.12;
   overflow: hidden;
@@ -421,7 +413,7 @@
   align-items: center;
   gap: 6px;
   margin-top: 2px;
-  font-size: 13px;
+  font-size: 1.2rem;
 }
 
 .history-chip {
@@ -429,7 +421,7 @@
   border-radius: 4px;
   background: rgba(86, 178, 255, 0.25);
   color: #8fd0ff;
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 600;
 }
 
@@ -448,22 +440,22 @@
 }
 
 .history-depth-label {
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 .history-depth {
-  font-size: 16px;
+  font-size: 1.45rem;
 }
 
 .history-mag {
   margin-left: auto;
-  font-size: 24px;
+  font-size: 2.15rem;
   line-height: 0.95;
 }
 
 .history-mag small {
   margin-right: 5px;
-  font-size: 17px;
+  font-size: 1.55rem;
 }
 
 .history-metrics .quake-bar {
@@ -479,7 +471,7 @@
 
 .vertical-icon-toolbar {
   top: 0;
-  left: 280px;
+  left: var(--sidebar-width);
   gap: 4px;
   padding: 6px;
   background: var(--panel-bg);
@@ -521,7 +513,7 @@
 
 .top-floating-header {
   top: 10px;
-  left: 340px;
+  left: calc(var(--sidebar-width) + 60px);
 }
 
 .top-timestamp-pill {
@@ -529,14 +521,13 @@
   background: var(--panel-bg);
   border: none;
   border-radius: 9px;
-  font-family: var(--panel-font);
-  font-size: 18px;
+  font-size: 1.6rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
 .map-control-buttons {
-  left: 291px;
+  left: calc(var(--sidebar-width) + 11px);
 }
 
 .map-control-btn {
@@ -545,17 +536,13 @@
   background: var(--panel-bg);
   border: none;
   border-radius: 10px;
-  font-size: 26px;
+  font-size: 2.35rem;
   font-weight: 400;
 }
 
 /* Teléfonos --------------------------------------------------------------- */
 
 @media (max-width: 768px) {
-  .mobile-bottom-container {
-    font-family: var(--panel-font);
-  }
-
   .mobile-card-col,
   .mobile-single-card {
     background: var(--panel-card) !important;
@@ -565,13 +552,12 @@
 
   .mobile-card-header {
     background: var(--panel-head) !important;
-    font-size: 13px !important;
+    font-size: 1.2rem !important;
     font-weight: 600 !important;
   }
 
   .mobile-big-int-num,
   .mobile-metric-val {
-    font-family: inherit;
     font-weight: 500;
   }
 
@@ -587,8 +573,7 @@
   }
 
   .mob-hist-metrics {
-    font-family: inherit;
-    font-size: 11px;
+    font-size: 1.1rem;
   }
 
   .mob-chip .quake-bar {

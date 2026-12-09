@@ -3,6 +3,65 @@
    Paleta de colores, tipografía, mapa cartográfico y paneles de telemetría
    ========================================================================== */
 
+@font-face {
+  font-family: "Ubuntu";
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/ubuntu-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Ubuntu";
+  font-weight: 500;
+  font-display: swap;
+  src: url("../fonts/ubuntu-500.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Ubuntu";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/ubuntu-700.woff2") format("woff2");
+}
+
+:root {
+  --ui-font: "Ubuntu", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+
+  /* Tamaños que se eligen en Ajustes */
+  --ui-scale: 1;
+  --text-scale: 1;
+
+  /* La barra lateral se ensancha con el texto para que no se corte */
+  --sidebar-width: calc(280px * max(1, var(--text-scale)));
+}
+
+/* 1rem = 10px: todo el texto se mide en rem para que siga el tamaño elegido */
+html {
+  font-size: calc(10px * var(--text-scale));
+}
+
+button,
+input,
+select {
+  font-family: inherit;
+}
+
+/* El tamaño de la interfaz no cambia el del mapa */
+.monitor-sidebar,
+.vertical-icon-toolbar,
+.top-floating-header,
+.top-right-telemetry,
+.map-control-buttons,
+.mercalli-legend-card,
+.coast-legend,
+.swarm-panel,
+.seedlink-dialog-large,
+.updates-dialog,
+.mobile-tab-view,
+.mobile-bottom-nav {
+  zoom: var(--ui-scale);
+}
+
 * {
   box-sizing: border-box;
   margin: 0;
@@ -12,7 +71,8 @@
 body {
   background-color: #0d131d;
   color: #f1f5f9;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-family: var(--ui-font);
+  font-size: 1.6rem;
   overflow: hidden;
   height: 100vh;
   width: 100vw;
@@ -32,9 +92,9 @@ body {
    1. BARRA LATERAL IZQUIERDA (PANEL DE SISMOS E INTENSIDADES)
    ========================================================================== */
 .monitor-sidebar {
-  width: 280px;
-  flex: 0 0 280px;
-  height: 100vh;
+  width: var(--sidebar-width);
+  flex: 0 0 var(--sidebar-width);
+  height: 100%;
   background-color: #121b27;
   border-right: 1px solid #1e2c3e;
   display: flex;
@@ -49,7 +109,7 @@ body {
   background: #25374b;
   color: #ffffff;
   padding: 8px 12px;
-  font-size: 13px;
+  font-size: 1.2rem;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -119,7 +179,7 @@ body {
   background: transparent;
   border: none;
   color: #cbd5e1;
-  font-size: 16px;
+  font-size: 1.45rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -190,9 +250,8 @@ body {
   color: #ffffff;
   padding: 5px 14px;
   border-radius: 6px;
-  font-size: 14px;
+  font-size: 1.25rem;
   font-weight: 700;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   letter-spacing: 0.5px;
   display: flex;
   align-items: center;
@@ -216,7 +275,6 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-family: system-ui, -apple-system, sans-serif;
   box-shadow: 0 0 25px rgba(220, 38, 38, 0.85), 0 4px 14px rgba(0, 0, 0, 0.6);
   border: 2px solid #ffffff;
   animation: alerta-roja-parpadeo 0.65s cubic-bezier(0.4, 0, 0.6, 1) infinite alternate;
@@ -244,7 +302,7 @@ body {
 }
 
 .alerta-icon-blink {
-  font-size: 16px;
+  font-size: 1.45rem;
   line-height: 1;
   animation: alerta-icon-wiggle 1s ease-in-out infinite;
 }
@@ -256,7 +314,7 @@ body {
 }
 
 .alerta-title-text {
-  font-size: 14px;
+  font-size: 1.25rem;
   font-weight: 900;
   letter-spacing: 1.1px;
   color: #ffffff;
@@ -269,7 +327,7 @@ body {
   color: #fef08a;
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 800;
   letter-spacing: 0.5px;
 }
@@ -280,9 +338,8 @@ body {
   color: #ffffff;
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 800;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .alerta-close-btn {
@@ -295,7 +352,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 1.2rem;
   cursor: pointer;
   margin-left: 2px;
   transition: all 0.15s ease;
@@ -317,7 +374,6 @@ body {
   display: inline-flex;
   align-items: center;
   gap: 12px;
-  font-family: system-ui, -apple-system, sans-serif;
   box-shadow: 0 0 28px rgba(239, 68, 68, 0.9), 0 4px 16px rgba(0, 0, 0, 0.7);
   border: 2px solid #ef4444;
   animation: tsunami-banner-pulse 1.4s ease-in-out infinite alternate;
@@ -344,7 +400,7 @@ body {
 }
 
 .tsunami-icon-blink {
-  font-size: 24px;
+  font-size: 2.15rem;
   animation: tsunami-wave-bounce 1s infinite alternate ease-in-out;
 }
 
@@ -359,7 +415,7 @@ body {
 }
 
 .tsunami-banner-title {
-  font-size: 13px;
+  font-size: 1.2rem;
   font-weight: 900;
   letter-spacing: 0.8px;
   color: #ffffff;
@@ -367,7 +423,7 @@ body {
 }
 
 .tsunami-banner-sub {
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   color: #fecaca;
 }
@@ -383,7 +439,7 @@ body {
   background: rgba(0, 0, 0, 0.45);
   border: 1px solid rgba(255, 255, 255, 0.4);
   color: #ffffff;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   padding: 4px 10px;
   border-radius: 5px;
@@ -406,7 +462,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 1.1rem;
   cursor: pointer;
 }
 
@@ -421,7 +477,7 @@ body {
   color: #94a3b8;
   padding: 4px 10px;
   border-radius: 6px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   text-decoration: none;
   display: inline-flex;
@@ -440,8 +496,7 @@ body {
   position: absolute;
   top: 8px;
   right: 12px;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
+  font-size: 1.2rem;
   color: rgba(148, 163, 184, 0.7);
   z-index: 110;
 }
@@ -467,7 +522,7 @@ body {
   border: 1px solid #233448;
   border-radius: 6px;
   color: #ffffff;
-  font-size: 18px;
+  font-size: 1.6rem;
   font-weight: 700;
   display: flex;
   align-items: center;
@@ -514,7 +569,7 @@ canvas#mapCanvas {
   background: #142334;
   border: 1px solid #233b54;
   color: #38bdf8;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   letter-spacing: 0.5px;
   padding: 4px 10px;
@@ -578,9 +633,8 @@ canvas#mapCanvas {
 
 .seedlink-dialog-large {
   width: 1040px;
-  max-width: 95vw;
-  height: 85vh;
-  max-height: 85vh;
+  max-width: calc(95vw / var(--ui-scale));
+  height: calc(85vh / var(--ui-scale));
   background: #0d1520;
   border: 1px solid #233448;
   border-radius: 10px;
@@ -607,7 +661,7 @@ canvas#mapCanvas {
 }
 
 .dialog-title {
-  font-size: 15px;
+  font-size: 1.35rem;
   font-weight: 800;
   color: #f1f5f9;
   display: flex;
@@ -616,11 +670,11 @@ canvas#mapCanvas {
 }
 
 .dialog-title-icon {
-  font-size: 17px;
+  font-size: 1.55rem;
 }
 
 .dialog-subtitle {
-  font-size: 11px;
+  font-size: 1.1rem;
   color: #94a3b8;
 }
 
@@ -628,7 +682,7 @@ canvas#mapCanvas {
   background: transparent;
   border: none;
   color: #94a3b8;
-  font-size: 18px;
+  font-size: 1.6rem;
   cursor: pointer;
   padding: 4px 8px;
   border-radius: 4px;
@@ -663,7 +717,7 @@ canvas#mapCanvas {
 }
 
 .ribbon-lbl {
-  font-size: 10px;
+  font-size: 1rem;
   color: #64748b;
   text-transform: uppercase;
   font-weight: 700;
@@ -671,8 +725,7 @@ canvas#mapCanvas {
 }
 
 .ribbon-val {
-  font-size: 15px;
-  font-family: monospace;
+  font-size: 1.35rem;
   font-weight: 800;
   color: #f8fafc;
 }
@@ -697,7 +750,7 @@ canvas#mapCanvas {
   border: 1px solid transparent;
   color: #94a3b8;
   padding: 6px 14px;
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 700;
   border-radius: 6px;
   cursor: pointer;
@@ -726,7 +779,7 @@ canvas#mapCanvas {
   background: #142232;
   border: 1px solid #23374f;
   color: #cbd5e1;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 600;
   padding: 5px 12px;
   border-radius: 5px;
@@ -775,7 +828,7 @@ canvas#mapCanvas {
   background: transparent;
   border: none;
   color: #f8fafc;
-  font-size: 12px;
+  font-size: 1.2rem;
   width: 100%;
   outline: none;
 }
@@ -789,7 +842,7 @@ canvas#mapCanvas {
   background: #121c28;
   border: 1px solid #1e2c3e;
   color: #94a3b8;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 4px;
@@ -841,7 +894,7 @@ canvas#mapCanvas {
 .seedlink-data-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 .seedlink-data-table thead th {
@@ -850,7 +903,7 @@ canvas#mapCanvas {
   background: #111a26;
   color: #94a3b8;
   text-transform: uppercase;
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 800;
   letter-spacing: 0.5px;
   padding: 9px 14px;
@@ -878,7 +931,7 @@ canvas#mapCanvas {
   text-align: center;
   padding: 40px !important;
   color: #64748b;
-  font-size: 13px;
+  font-size: 1.2rem;
 }
 
 /* Celdas de Estaciones */
@@ -891,9 +944,8 @@ canvas#mapCanvas {
 .station-network-tag {
   padding: 2px 6px;
   border-radius: 3px;
-  font-size: 9px;
+  font-size: 0.9rem;
   font-weight: 800;
-  font-family: monospace;
 }
 
 .tag-ig {
@@ -927,8 +979,7 @@ canvas#mapCanvas {
   gap: 4px;
   padding: 3px 7px;
   border-radius: 4px;
-  font-family: monospace;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 800;
   letter-spacing: 0.5px;
   border: 1px solid transparent;
@@ -969,9 +1020,8 @@ canvas#mapCanvas {
   color: #bae6fd;
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
-  font-family: monospace;
 }
 
 .station-names {
@@ -982,13 +1032,12 @@ canvas#mapCanvas {
 .station-code-txt {
   font-weight: 800;
   color: #ffffff;
-  font-size: 13px;
-  font-family: monospace;
+  font-size: 1.2rem;
 }
 
 .station-site-txt {
   color: #94a3b8;
-  font-size: 11px;
+  font-size: 1.1rem;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1002,10 +1051,9 @@ canvas#mapCanvas {
 }
 
 .metric-value-num {
-  font-family: monospace;
   font-weight: 700;
   color: #f1f5f9;
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 .mini-bar-track {
@@ -1024,9 +1072,8 @@ canvas#mapCanvas {
 }
 
 .amp-value-txt {
-  font-family: monospace;
   color: #cbd5e1;
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 .status-pill-badge {
@@ -1035,7 +1082,7 @@ canvas#mapCanvas {
   gap: 6px;
   padding: 3px 8px;
   border-radius: 12px;
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 700;
 }
 
@@ -1065,14 +1112,13 @@ canvas#mapCanvas {
 }
 
 .delay-pill-txt {
-  font-family: monospace;
   font-weight: 700;
   color: #38bdf8;
   background: #0f1925;
   padding: 2px 7px;
   border-radius: 4px;
   border: 1px solid #1c2b3d;
-  font-size: 11px;
+  font-size: 1.1rem;
 }
 
 .pga-cell-group {
@@ -1082,14 +1128,13 @@ canvas#mapCanvas {
 }
 
 .pga-num-txt {
-  font-family: monospace;
   font-weight: 700;
   color: #ffffff;
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 .mmi-tag {
-  font-size: 9px;
+  font-size: 0.9rem;
   font-weight: 800;
   padding: 1px 4px;
   border-radius: 3px;
@@ -1103,7 +1148,7 @@ canvas#mapCanvas {
   color: #38bdf8;
   padding: 4px 9px;
   border-radius: 4px;
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -1121,7 +1166,7 @@ canvas#mapCanvas {
   padding: 8px 20px;
   background: #0f1c2b;
   border-bottom: 1px solid #1d2e42;
-  font-size: 11px;
+  font-size: 1.1rem;
   color: #94a3b8;
 }
 
@@ -1144,7 +1189,7 @@ canvas#mapCanvas {
   gap: 4px;
   background: linear-gradient(135deg, #0284c7, #0369a1);
   color: #ffffff;
-  font-size: 9px;
+  font-size: 0.9rem;
   font-weight: 800;
   padding: 2px 6px;
   border-radius: 4px;
@@ -1162,7 +1207,7 @@ canvas#mapCanvas {
   display: inline-block;
   padding: 3px 10px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 600;
 }
 
@@ -1208,7 +1253,7 @@ canvas#mapCanvas {
   color: #e2e8f0;
   padding: 6px 16px;
   border-radius: 6px;
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -1227,7 +1272,7 @@ canvas#mapCanvas {
   bottom: 16px;
   right: 16px;
   width: 580px;
-  max-width: calc(100vw - 320px);
+  max-width: calc(100vw / var(--ui-scale) - var(--sidebar-width) - 40px);
   background: rgba(13, 20, 30, 0.96);
   backdrop-filter: blur(12px);
   border: 1px solid #223246;
@@ -1258,7 +1303,7 @@ canvas#mapCanvas {
 }
 
 .swarm-station-code {
-  font-size: 14px;
+  font-size: 1.25rem;
   font-weight: 800;
   color: #38bdf8;
   display: flex;
@@ -1267,7 +1312,7 @@ canvas#mapCanvas {
 }
 
 .swarm-station-sub {
-  font-size: 11px;
+  font-size: 1.1rem;
   color: #94a3b8;
 }
 
@@ -1277,7 +1322,7 @@ canvas#mapCanvas {
   border-bottom: 1px solid #1a2736;
   padding: 6px 14px;
   gap: 16px;
-  font-size: 11px;
+  font-size: 1.1rem;
   flex-wrap: wrap;
   align-items: center;
 }
@@ -1296,7 +1341,6 @@ canvas#mapCanvas {
 .swarm-metric-val {
   color: #e2e8f0;
   font-weight: 700;
-  font-family: monospace;
 }
 
 .swarm-delay-badge {
@@ -1305,9 +1349,8 @@ canvas#mapCanvas {
   gap: 4px;
   padding: 2px 7px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
-  font-family: monospace;
   background: #1e293b;
   color: #94a3b8;
   border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1375,11 +1418,10 @@ canvas#staltaCanvas {
   background: rgba(34, 197, 94, 0.12);
   border: 1px solid rgba(34, 197, 94, 0.35);
   color: #4ade80;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   padding: 4px 10px;
   border-radius: 6px;
-  font-family: system-ui, -apple-system, sans-serif;
   letter-spacing: 0.2px;
 }
 
@@ -1396,7 +1438,7 @@ canvas#staltaCanvas {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 11px;
+  font-size: 1.1rem;
 }
 
 .swarm-bottom-delay-lbl {
@@ -1431,7 +1473,7 @@ canvas#staltaCanvas {
 }
 
 .mercalli-legend-title {
-  font-size: 9px;
+  font-size: 0.9rem;
   font-weight: 800;
   color: #94a3b8;
   text-transform: uppercase;
@@ -1442,6 +1484,7 @@ canvas#staltaCanvas {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 
 .legend-title-right {
@@ -1454,7 +1497,7 @@ canvas#staltaCanvas {
   background: transparent;
   border: none;
   color: #64748b;
-  font-size: 11px;
+  font-size: 1.1rem;
   line-height: 1;
   padding: 1px 3px;
   border-radius: 3px;
@@ -1471,7 +1514,7 @@ canvas#staltaCanvas {
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  font-size: 9px;
+  font-size: 0.9rem;
   font-weight: 700;
   color: #e2e8f0;
 }
@@ -1509,7 +1552,7 @@ canvas#staltaCanvas {
 }
 
 .settings-section-title {
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 800;
   color: #94a3b8;
   text-transform: uppercase;
@@ -1526,7 +1569,7 @@ canvas#staltaCanvas {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  font-size: 12px;
+  font-size: 1.2rem;
   color: #cbd5e1;
 }
 
@@ -1535,7 +1578,7 @@ canvas#staltaCanvas {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  font-size: 12px;
+  font-size: 1.2rem;
   color: #e2e8f0;
   cursor: pointer;
 }
@@ -1546,7 +1589,7 @@ canvas#staltaCanvas {
   color: #e2e8f0;
   border-radius: 6px;
   padding: 6px 8px;
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 .settings-checkbox {
@@ -1574,7 +1617,7 @@ canvas#staltaCanvas {
 .settings-range-value {
   min-width: 46px;
   text-align: right;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   color: #94a3b8;
   font-variant-numeric: tabular-nums;
@@ -1587,7 +1630,7 @@ canvas#staltaCanvas {
   color: #e2e8f0;
   border-radius: 6px;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 700;
   cursor: pointer;
   transition: all 0.15s ease;
@@ -1604,7 +1647,7 @@ canvas#staltaCanvas {
 }
 
 .settings-hint {
-  font-size: 10px;
+  font-size: 1rem;
   color: #64748b;
   line-height: 1.4;
 }
@@ -1637,7 +1680,7 @@ canvas#staltaCanvas {
 }
 
 .jquake-alert-tag {
-  font-size: 12px;
+  font-size: 1.2rem;
   font-weight: 900;
   color: #ffffff;
   letter-spacing: 0.5px;
@@ -1651,10 +1694,9 @@ canvas#staltaCanvas {
   border: 1px solid rgba(255, 255, 255, 0.2);
   padding: 2px 8px;
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 800;
   color: #fef08a;
-  font-family: ui-monospace, SFMono-Regular, monospace;
 }
 
 .jquake-core-grid {
@@ -1678,18 +1720,17 @@ canvas#staltaCanvas {
 }
 
 .jquake-intensity-lbl {
-  font-size: 8px;
+  font-size: 0.8rem;
   font-weight: 800;
   letter-spacing: 0.5px;
   text-transform: uppercase;
 }
 
 .jquake-intensity-num {
-  font-size: 38px;
+  font-size: 3.4rem;
   font-weight: 900;
   line-height: 1;
   margin-top: 2px;
-  font-family: system-ui, -apple-system, sans-serif;
 }
 
 .jquake-metrics-col {
@@ -1703,7 +1744,7 @@ canvas#staltaCanvas {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: 1.2rem;
 }
 
 .jquake-metric-item .name {
@@ -1714,8 +1755,7 @@ canvas#staltaCanvas {
 .jquake-metric-item .val {
   color: #ffffff;
   font-weight: 900;
-  font-size: 16px;
-  font-family: ui-monospace, monospace;
+  font-size: 1.45rem;
 }
 
 .jquake-advisory-box {
@@ -1723,7 +1763,7 @@ canvas#staltaCanvas {
   border: 1px solid rgba(220, 38, 38, 0.5);
   border-radius: 6px;
   padding: 7px 10px;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   color: #fca5a5;
   line-height: 1.35;
@@ -1743,7 +1783,7 @@ canvas#staltaCanvas {
 }
 
 .jquake-realtime-title {
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 800;
   color: #94a3b8;
   text-transform: uppercase;
@@ -1783,13 +1823,13 @@ canvas#staltaCanvas {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 11px;
+  font-size: 1.1rem;
   font-weight: 700;
   color: #cbd5e1;
 }
 
 .jquake-region-int-tag {
-  font-size: 10px;
+  font-size: 1rem;
   font-weight: 800;
   padding: 1px 5px;
   border-radius: 3px;
@@ -1826,7 +1866,7 @@ canvas#staltaCanvas {
 }
 
 .activity-empty-text {
-  font-size: 16px;
+  font-size: 1.45rem;
   font-weight: 500;
   color: #94a3b8;
   letter-spacing: 0.3px;
@@ -1868,7 +1908,7 @@ canvas#staltaCanvas {
   border-radius: 14px;
   width: 100%;
   max-width: 580px;
-  max-height: 85vh;
+  max-height: calc(85vh / var(--ui-scale));
   display: flex;
   flex-direction: column;
   position: relative;
@@ -1896,7 +1936,7 @@ canvas#staltaCanvas {
   background: transparent;
   border: none;
   color: #94a3b8;
-  font-size: 20px;
+  font-size: 1.8rem;
   line-height: 1;
   cursor: pointer;
   padding: 4px;
@@ -1921,7 +1961,7 @@ canvas#staltaCanvas {
 }
 
 .updates-title {
-  font-size: 20px;
+  font-size: 1.8rem;
   font-weight: 700;
   color: #ffffff;
   letter-spacing: 0.2px;
@@ -1942,7 +1982,7 @@ canvas#staltaCanvas {
   color: #94a3b8;
   border-radius: 4px;
   padding: 1px 7px;
-  font-size: 14px;
+  font-size: 1.25rem;
   cursor: pointer;
   line-height: 1.2;
 }
@@ -1958,16 +1998,15 @@ canvas#staltaCanvas {
 }
 
 .updates-page-num {
-  font-size: 12px;
+  font-size: 1.2rem;
   color: #94a3b8;
-  font-family: ui-monospace, monospace;
 }
 
 /* Cuerpo de versiones */
 .updates-body {
   overflow-y: auto;
   padding-right: 6px;
-  max-height: 52vh;
+  max-height: calc(52vh / var(--ui-scale));
   margin-bottom: 20px;
   scrollbar-width: thin;
   scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
@@ -1995,7 +2034,7 @@ canvas#staltaCanvas {
 }
 
 .update-version-label {
-  font-size: 15px;
+  font-size: 1.35rem;
   font-weight: 700;
   color: #ffffff;
   min-width: 65px;
@@ -2018,14 +2057,14 @@ canvas#staltaCanvas {
   display: flex;
   align-items: flex-start;
   gap: 7px;
-  font-size: 13.5px;
+  font-size: 1.2rem;
   line-height: 1.5;
   color: #e2e8f0;
 }
 
 .update-bullet-dot {
   color: #cbd5e1;
-  font-size: 13px;
+  font-size: 1.2rem;
   line-height: 1.5;
   user-select: none;
   flex-shrink: 0;
@@ -2033,7 +2072,7 @@ canvas#staltaCanvas {
 
 .update-bullet-text {
   color: #e2e8f0;
-  font-size: 13.5px;
+  font-size: 1.2rem;
   line-height: 1.5;
 }
 
@@ -2050,7 +2089,7 @@ canvas#staltaCanvas {
 .updates-ok-btn {
   background: #2b507d;
   color: #ffffff;
-  font-size: 14px;
+  font-size: 1.25rem;
   font-weight: 700;
   letter-spacing: 0.5px;
   padding: 7px 42px;
@@ -2076,7 +2115,7 @@ canvas#staltaCanvas {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: 1.2rem;
   color: #94a3b8;
   cursor: pointer;
   user-select: none;
