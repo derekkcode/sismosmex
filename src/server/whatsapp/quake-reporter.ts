@@ -1,9 +1,10 @@
 /**
- * QUÉ SISMOS SE REPORTAN A LOS GRUPOS DE WHATSAPP, CUÁNDO Y CON QUÉ TEXTO
+ * QUÉ SISMOS SE REPORTAN A LOS GRUPOS Y AL CANAL DE WHATSAPP, CUÁNDO Y CON QUÉ TEXTO
  *
- * Se reportan los sismos que publica el SSN. Solo si el monitor detecta y confirma uno fuerte se adelanta un reporte
- * preliminar, que se actualiza cuando llegan los datos del SSN. Las simulaciones nunca se envían: un mensaje a cientos
- * de personas no se puede retirar.
+ * A los grupos van los sismos que publica el SSN. Solo si el monitor detecta y confirma uno fuerte se adelanta un
+ * reporte preliminar, que se actualiza cuando llegan los datos del SSN. El canal recibe todos los sismos de México,
+ * también los preliminares del monitor, y los fuertes del extranjero. Las simulaciones nunca se envían: un mensaje a
+ * cientos de personas no se puede retirar.
  */
 
 import { estimatedIntensity } from '../../../desing/scripts/quake-colors.js';
@@ -23,6 +24,9 @@ const MONITOR_ABOVE_MAGNITUDE = 5;
 const ABROAD_MIN_MAGNITUDE = 6;
 // En un enjambre los sismos menores no saturan al grupo
 const MAX_PER_HOUR = 10;
+// El canal: los sismos del extranjero desde esta magnitud, y más mensajes por hora
+const CHANNEL_ABROAD_MIN_MAGNITUDE = 6.5;
+const CHANNEL_MAX_PER_HOUR = 30;
 const ALWAYS_MAGNITUDE = 5.5;
 // Los grupos reciben el mensaje uno tras otro, no de golpe
 const GROUP_PAUSE_MS = 3000;
@@ -56,6 +60,60 @@ export interface ReporterState {
   sent: SentReport[];
   // Alertas de tsunami ya enviadas
   tsunamis?: SentTsunami[];
+  // Canal de WhatsApp, con sus propias reglas
+  channel?: ChannelState | null;
+}
+
+export interface ChannelState {
+  id: string;
+  name: string;
+  link: string;
+  enabled: boolean;
+  // 0: todos los sismos de México
+  minMagnitude: number;
+  sent: SentReport[];
+  tsunamis: SentTsunami[];
+}
+
+/** A quién se envían los reportes y con qué reglas */
+export interface Audience {
+  // Para los registros: "a los grupos", "al canal"
+  label: string;
+  isEnabled: () => boolean;
+  targets: () => string[];
+  sent: () => SentReport[];
+  minMagnitude: () => number;
+  // Lo que detecta el monitor solo se envía, sin esperar al SSN, si rebasa esta magnitud
+  monitorAbove: number;
+  // Un sismo fuera de México solo interesa desde esta magnitud
+  abroadMin: number;
+  maxPerHour: number;
+}
+
+export function groupsAudience(state: ReporterState): Audience {
+  return {
+    label: 'a los grupos',
+    isEnabled: () => state.enabled,
+    targets: () => state.groups.map(({ id }) => id),
+    sent: () => state.sent,
+    minMagnitude: () => state.minMagnitude,
+    monitorAbove: MONITOR_ABOVE_MAGNITUDE,
+    abroadMin: ABROAD_MIN_MAGNITUDE,
+    maxPerHour: MAX_PER_HOUR,
+  };
+}
+
+export function channelAudience(state: ReporterState): Audience {
+  return {
+    label: 'al canal',
+    isEnabled: () => Boolean(state.channel?.enabled),
+    targets: () => (state.channel ? [state.channel.id] : []),
+    sent: () => state.channel?.sent ?? [],
+    minMagnitude: () => state.channel?.minMagnitude ?? 0,
+    monitorAbove: 0,
+    abroadMin: CHANNEL_ABROAD_MIN_MAGNITUDE,
+    maxPerHour: CHANNEL_MAX_PER_HOUR,
+  };
 }
 
 export interface OutgoingMessage {
@@ -108,13 +166,15 @@ export class QuakeReporter {
 
   /**
    * @param state ajustes y sismos ya reportados; `save` los guarda
-   * @param send envía un mensaje a un grupo, o falla si WhatsApp no está conectado
+   * @param send envía un mensaje a un grupo o canal, o falla si WhatsApp no está conectado
+   * @param audience los grupos (por omisión) o el canal, con sus reglas
    */
   constructor(
-    private readonly state: ReporterState,
+    state: ReporterState,
     private readonly save: () => void,
     private readonly send: (groupId: string, message: OutgoingMessage) => Promise<void>,
-    private readonly groupPauseMs = GROUP_PAUSE_MS
+    private readonly groupPauseMs = GROUP_PAUSE_MS,
+    private readonly audience: Audience = groupsAudience(state)
   ) {}
 
   handleEvent(event: DetectedEarthquake): void {
@@ -156,8 +216,8 @@ export class QuakeReporter {
   handleCancelled(eventId: string): void {
     clearTimeout(this.pending.get(eventId)?.timer);
     this.pending.delete(eventId);
-    const sent = this.state.sent.find(({ id, sentMs }) => id === eventId && Date.now() - sentMs < MAX_AGE_MS);
-    if (!sent || !this.state.enabled) return;
+    const sent = this.audience.sent().find(({ id, sentMs }) => id === eventId && Date.now() - sentMs < MAX_AGE_MS);
+    if (!sent || !this.audience.isEnabled()) return;
     this.broadcast({ text: `*Corrección*\nEl sismo M ${sent.magnitude.toFixed(1)} reportado a las ${HOUR_FORMAT.format(sent.sentMs)} fue descartado.` });
   }
 
@@ -185,7 +245,7 @@ export class QuakeReporter {
       } catch (err) {
         // Un grupo que falla no detiene a los demás
         console.warn(`[WhatsApp] No se pudo enviar el mensaje; se intentará de nuevo: ${(err as Error).message}`);
-        if (this.state.groups.some(({ id }) => id === item.groupId)) failed.push(item);
+        if (this.audience.targets().includes(item.groupId)) failed.push(item);
       }
     }
     this.queue.push(...failed);
@@ -195,22 +255,22 @@ export class QuakeReporter {
 
   /** Confirmado con evidencia y reciente. Las simulaciones y los sismos de otras fuentes no tienen base de confirmación */
   private isReportable(event: DetectedEarthquake): boolean {
-    return this.state.enabled && this.state.groups.length > 0 &&
+    return this.audience.isEnabled() && this.audience.targets().length > 0 &&
       event.status === 'CONFIRMED' && !event.isInter &&
       (['NETWORK', 'S_WAVE', 'SSN'] as unknown[]).includes(event.confirmationBasis) &&
       Date.now() - event.timeEpoch < MAX_AGE_MS;
   }
 
   private isRelevant(event: DetectedEarthquake): boolean {
-    if (event.magnitude < this.state.minMagnitude) return false;
-    if (event.confirmationBasis !== 'SSN' && event.magnitude <= MONITOR_ABOVE_MAGNITUDE) return false;
-    if (event.magnitude >= ABROAD_MIN_MAGNITUDE) return true;
+    if (event.magnitude < this.audience.minMagnitude()) return false;
+    if (event.confirmationBasis !== 'SSN' && event.magnitude <= this.audience.monitorAbove) return false;
+    if (event.magnitude >= this.audience.abroadMin) return true;
     return distanceToMexicoKm(event.latitude, event.longitude) <= MEXICO_MARGIN_KM;
   }
 
   /** El mismo sismo puede cambiar de id al fusionarse con otro o al reiniciar el servidor */
   private findSent(event: DetectedEarthquake): SentReport | undefined {
-    return this.state.sent.find((report) => report.id === event.id || (
+    return this.audience.sent().find((report) => report.id === event.id || (
       Math.abs(report.timeEpoch - event.timeEpoch) < 60_000 &&
       greatCircleKm(report.latitude, report.longitude, event.latitude, event.longitude) < 150
     ));
@@ -218,13 +278,14 @@ export class QuakeReporter {
 
   private report(event: DetectedEarthquake): void {
     const now = Date.now();
-    const lastHour = this.state.sent.filter(({ sentMs }) => now - sentMs < 3_600_000).length;
-    if (lastHour >= MAX_PER_HOUR && event.magnitude < ALWAYS_MAGNITUDE) {
+    const sent = this.audience.sent();
+    const lastHour = sent.filter(({ sentMs }) => now - sentMs < 3_600_000).length;
+    if (lastHour >= this.audience.maxPerHour && event.magnitude < ALWAYS_MAGNITUDE) {
       console.log(`[WhatsApp] Sismo ${event.id} M ${event.magnitude} sin reportar: ya se enviaron ${lastHour} en la última hora.`);
       return;
     }
     const message = buildReport(event, 'Sismo');
-    this.state.sent.push({
+    sent.push({
       id: event.id,
       sentMs: now,
       timeEpoch: event.timeEpoch,
@@ -233,9 +294,9 @@ export class QuakeReporter {
       magnitude: event.magnitude,
       fromSsn: event.confirmationBasis === 'SSN',
     });
-    this.state.sent.splice(0, Math.max(0, this.state.sent.length - MAX_REMEMBERED));
+    sent.splice(0, Math.max(0, sent.length - MAX_REMEMBERED));
     this.save();
-    console.log(`[WhatsApp] Reportando sismo ${event.id}: M ${event.magnitude}, ${event.location}.`);
+    console.log(`[WhatsApp] Reportando ${this.audience.label} el sismo ${event.id}: M ${event.magnitude}, ${event.location}.`);
     this.broadcast(message);
   }
 
@@ -250,7 +311,7 @@ export class QuakeReporter {
   /** Pone un mensaje en la cola de cada grupo */
   broadcast(message: OutgoingMessage): void {
     const queuedMs = Date.now();
-    for (const { id } of this.state.groups) this.queue.push({ groupId: id, message, queuedMs });
+    for (const id of this.audience.targets()) this.queue.push({ groupId: id, message, queuedMs });
     void this.flush();
   }
 }

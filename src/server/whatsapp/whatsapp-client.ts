@@ -33,6 +33,28 @@ export interface WhatsAppGroup {
   members: number;
 }
 
+export interface WhatsAppChannel {
+  id: string;
+  name: string;
+  link: string;
+  // null si WhatsApp no dice qué papel tiene el número en el canal
+  isAdmin: boolean | null;
+}
+
+/** WhatsApp a veces da los datos del canal anidados en thread_metadata */
+export function channelInfo(meta: any): WhatsAppChannel {
+  const thread = meta.thread_metadata ?? {};
+  const name = meta.name ?? thread.name?.text ?? thread.name;
+  const invite = meta.invite ?? thread.invite;
+  const role = meta.viewer_metadata?.role;
+  return {
+    id: meta.id,
+    name: typeof name === 'string' && name ? name : 'Canal',
+    link: invite ? `https://whatsapp.com/channel/${invite}` : '',
+    isAdmin: role ? ['OWNER', 'ADMIN'].includes(String(role).toUpperCase()) : null,
+  };
+}
+
 export interface WhatsAppEvents {
   onOpen: () => void;
   /** Mensaje escrito en el chat del número consigo mismo */
@@ -136,6 +158,12 @@ export class WhatsAppClient {
     return groups
       .map(({ id, subject, size, participants }) => ({ id, name: subject, members: size ?? participants.length }))
       .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+  }
+
+  /** El canal de un enlace de invitación (https://whatsapp.com/channel/...); null si no existe */
+  async channel(inviteCode: string): Promise<WhatsAppChannel | null> {
+    const meta = await this.connectedSocket().newsletterMetadata('invite', inviteCode);
+    return meta?.id ? channelInfo(meta) : null;
   }
 
   async send(jid: string, { text, picture }: OutgoingMessage): Promise<void> {

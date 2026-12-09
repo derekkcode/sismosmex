@@ -1,5 +1,5 @@
 /**
- * REPORTES DE SISMOS Y ALERTAS DE TSUNAMI EN GRUPOS DE WHATSAPP, Y SUS COMANDOS
+ * REPORTES DE SISMOS Y ALERTAS DE TSUNAMI EN GRUPOS Y EN UN CANAL DE WHATSAPP, Y SUS COMANDOS
  *
  * Los comandos se escriben en la consola del servidor o por WhatsApp: en el chat del número vinculado consigo mismo o
  * desde el número de un administrador. Los mensajes de cualquier otro número no se atienden.
@@ -10,20 +10,26 @@ import os from 'os';
 import path from 'path';
 import type { DetectedEarthquake } from '../seedlink/earthquake-types';
 import { buildDrill, type TsunamiState } from '../tsunami/tsunami-service';
-import { buildReport, QuakeReporter, type ReporterState } from './quake-reporter';
-import { buildTsunamiMessage, TsunamiReporter } from './tsunami-reporter';
+import { buildReport, channelAudience, QuakeReporter, type ReporterState } from './quake-reporter';
+import { buildTsunamiMessage, channelTsunamiAudience, TsunamiReporter } from './tsunami-reporter';
 import { WhatsAppClient, type WhatsAppGroup } from './whatsapp-client';
 
 const DEFAULT_STATE = { enabled: false, minMagnitude: 4.5 };
 const MAX_GROUPS = 3;
 // Servidor en la nube (Railway): ahí no hay consola y es el que debe enviar los reportes
 const HOSTED = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
-const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'admins', 'admin', 'desvincular'];
+const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular'];
 // Los títulos de los reportes que se envían a los grupos
 const REPORT_TITLE = /^\*(Sismo M|Actualización: (sismo|alerta de tsunami)|Corrección\*|Alerta de tsunami|Fin de la alerta de tsunami)/;
 
 // Para la prueba, si aún no hay sismos en el historial
 const EXAMPLE_QUAKE: Partial<DetectedEarthquake> = { latitude: 15.95, longitude: -98.47, depth: 18, magnitude: 5.2, maxIntensity: 4, location: 'Sismo de ejemplo, costa de Oaxaca' };
+
+const CHANNEL_HELP = `  whatsapp canal [enlace] - Elige el canal del número con su enlace (https://whatsapp.com/channel/...)
+  whatsapp canal activar - Publica en el canal todos los sismos de México, los preliminares del monitor y los del extranjero desde M 6.5
+  whatsapp canal magnitud [m] - Magnitud mínima del canal (0: todos los sismos)
+  whatsapp canal prueba - Publica un reporte de prueba en el canal
+  whatsapp canal pausar - Deja de publicar en el canal ("whatsapp canal quitar" lo olvida)`;
 
 const HELP = `  whatsapp vincular [número] - Vincula el número con un código QR, o con un código de 8 letras si das el número
   whatsapp grupos       - Lista los grupos del número vinculado
@@ -34,6 +40,7 @@ const HELP = `  whatsapp vincular [número] - Vincula el número con un código 
   whatsapp prueba tsunami - Lo mismo, con una alerta de tsunami de prueba
   whatsapp activar      - Empieza a enviar reportes y alertas de tsunami a los grupos
   whatsapp pausar       - Deja de enviar reportes
+${CHANNEL_HELP}
   whatsapp admins       - Números que pueden dar comandos por WhatsApp
   whatsapp admin agregar [número] - Agrega un administrador (también: admin quitar [número])
   whatsapp desvincular  - Cierra la sesión de WhatsApp
@@ -69,11 +76,18 @@ export function parseChatCommand(text: string, strict = false): { action: string
   return { action, values: words };
 }
 
+/** El último sismo confirmado del historial o, si no hay, uno de ejemplo */
+function testQuake(history: DetectedEarthquake[]): DetectedEarthquake {
+  return history.find(({ status, isInter }) => status === 'CONFIRMED' && !isInter) ?? { ...EXAMPLE_QUAKE, timeEpoch: Date.now() } as DetectedEarthquake;
+}
+
 export class WhatsAppReports {
   private readonly dir: string;
   private readonly state: ReporterState;
   private readonly reporter: QuakeReporter;
   private readonly tsunamis: TsunamiReporter;
+  private readonly channelReporter: QuakeReporter;
+  private readonly channelTsunamis: TsunamiReporter;
   private readonly client: WhatsAppClient;
   private listedGroups: WhatsAppGroup[] = [];
   private started = false;
@@ -84,7 +98,10 @@ export class WhatsAppReports {
     this.state = this.load();
     const isWatchedGroup = (jid: string) => this.state.groups.some(({ id }) => id === jid) || this.state.testGroup?.id === jid;
     this.client = new WhatsAppClient(path.join(dir, 'sesion'), isWatchedGroup, {
-      onOpen: () => void this.reporter.flush(),
+      onOpen: () => {
+        void this.reporter.flush();
+        void this.channelReporter.flush();
+      },
       onOwnChatMessage: (text, chat) => void this.chatCommand(text, chat),
       onOwnGroupMessage: (text) => void this.reportFromAnotherServer(text),
       // Cualquier otro número se ignora sin responder
@@ -92,6 +109,9 @@ export class WhatsAppReports {
     });
     this.reporter = new QuakeReporter(this.state, () => this.save(), (groupId, message) => this.client.send(groupId, message));
     this.tsunamis = new TsunamiReporter(this.state, () => this.save(), (message) => this.reporter.broadcast(message));
+    // El canal tiene sus propias reglas y su propia cola
+    this.channelReporter = new QuakeReporter(this.state, () => this.save(), (jid, message) => this.client.send(jid, message), undefined, channelAudience(this.state));
+    this.channelTsunamis = new TsunamiReporter(this.state, () => this.save(), (message) => this.channelReporter.broadcast(message), undefined, channelTsunamiAudience(this.state));
   }
 
   /** Solo el servidor lo llama: hasta entonces no hay conexión ni reportes */
@@ -118,25 +138,31 @@ export class WhatsAppReports {
 
   handleEvent(event: DetectedEarthquake): void {
     if (!this.started) return;
-    try {
-      this.reporter.handleEvent(event);
-    } catch (err) {
-      // Un fallo aquí no debe afectar la detección
-      console.error('[WhatsApp] Error al preparar el reporte:', err);
+    for (const reporter of [this.reporter, this.channelReporter]) {
+      try {
+        reporter.handleEvent(event);
+      } catch (err) {
+        // Un fallo aquí no debe afectar la detección ni a los demás envíos
+        console.error('[WhatsApp] Error al preparar el reporte:', err);
+      }
     }
   }
 
   handleCancelled(eventId: string): void {
-    if (this.started) this.reporter.handleCancelled(eventId);
+    if (!this.started) return;
+    this.reporter.handleCancelled(eventId);
+    this.channelReporter.handleCancelled(eventId);
   }
 
   /** Alertas oficiales de tsunami vigentes */
   handleTsunami(state: TsunamiState): void {
     if (!this.started) return;
-    try {
-      this.tsunamis.handleState(state);
-    } catch (err) {
-      console.error('[WhatsApp] Error al preparar la alerta de tsunami:', err);
+    for (const reporter of [this.tsunamis, this.channelTsunamis]) {
+      try {
+        reporter.handleState(state);
+      } catch (err) {
+        console.error('[WhatsApp] Error al preparar la alerta de tsunami:', err);
+      }
     }
   }
 
@@ -199,9 +225,8 @@ export class WhatsAppReports {
 
       case 'prueba': {
         if (values[0]?.toLowerCase() === 'tsunami') return this.sendTsunamiTest(chat);
-        const event = history.find(({ status, isInter }) => status === 'CONFIRMED' && !isInter) ?? { ...EXAMPLE_QUAKE, timeEpoch: Date.now() } as DetectedEarthquake;
         const { testGroup } = this.state;
-        await this.client.send(testGroup?.id || chat || await this.client.ownChat(), buildReport(event, 'PRUEBA: sismo'));
+        await this.client.send(testGroup?.id || chat || await this.client.ownChat(), buildReport(testQuake(history), 'PRUEBA: sismo'));
         return `[WhatsApp] Reporte de prueba enviado ${testGroup ? `al grupo de prueba "${testGroup.name}"` : chat ? 'a este chat' : 'al chat del propio número'}.`;
       }
 
@@ -216,6 +241,9 @@ export class WhatsAppReports {
         this.state.enabled = false;
         this.save();
         return '[WhatsApp] Reportes en pausa.';
+
+      case 'canal':
+        return this.channelCommand(values, history);
 
       case 'admins':
         return this.adminList();
@@ -236,7 +264,8 @@ export class WhatsAppReports {
 
       case 'desvincular':
         this.clearPending();
-        Object.assign(this.state, { enabled: false, groups: [] });
+        this.clearChannel();
+        Object.assign(this.state, { enabled: false, groups: [], channel: null });
         this.save();
         await this.client.unlink();
         return '[WhatsApp] Número desvinculado.';
@@ -246,6 +275,7 @@ export class WhatsAppReports {
           `[WhatsApp] Estado: ${this.client.status}${this.client.linkedNumber ? ` (número ${this.client.linkedNumber})` : ''}`,
           `  Grupos: ${this.groupNames || 'sin elegir'}`,
           `  Grupo de prueba: ${this.state.testGroup?.name ?? 'ninguno (las pruebas llegan a quien las pide)'}`,
+          `  Canal: ${this.state.channel ? `${this.state.channel.name} (${this.state.channel.enabled ? 'publicando' : 'en pausa'})` : 'sin elegir'}`,
           `  Administradores: ${this.admins.length}`,
           `  Reportes: ${this.state.enabled ? `activados desde M ${this.state.minMagnitude}, y alertas de tsunami` : 'en pausa'}`,
           HELP,
@@ -274,6 +304,84 @@ export class WhatsAppReports {
 
   private get groupNames(): string {
     return this.state.groups.map(({ name }) => name).join(', ');
+  }
+
+  private clearChannel(): void {
+    this.channelReporter.clear();
+    this.channelTsunamis.clear();
+  }
+
+  private get channelScope(): string {
+    const min = this.state.channel?.minMagnitude ?? 0;
+    return `${min > 0 ? `los sismos de México desde M ${min}` : 'todos los sismos de México'}, con los reportes preliminares del monitor y sus ` +
+      'actualizaciones, los sismos del extranjero desde M 6.5 y las alertas de tsunami';
+  }
+
+  private async channelCommand([verb = '', ...values]: string[], history: DetectedEarthquake[]): Promise<string> {
+    const invite = verb.match(/whatsapp\.com\/channel\/([\w-]+)/i)?.[1];
+    if (invite) return this.chooseChannel(invite);
+    const { channel } = this.state;
+    const action = verb.toLowerCase();
+    if (!channel) {
+      return action ? '[WhatsApp] Primero elige el canal con su enlace, por ejemplo: whatsapp canal https://whatsapp.com/channel/...' : `[WhatsApp] Canal: sin elegir. Los comandos del canal son:\n${CHANNEL_HELP}`;
+    }
+    switch (action) {
+      case '':
+        return [
+          `[WhatsApp] Canal: ${channel.name}`,
+          ...(channel.link ? [`  Enlace: ${channel.link}`] : []),
+          `  Publicaciones: ${channel.enabled ? `activadas: ${this.channelScope}` : 'en pausa'}`,
+        ].join('\n');
+
+      case 'activar':
+        channel.enabled = true;
+        this.save();
+        return `[WhatsApp] El canal "${channel.name}" recibirá ${this.channelScope}.`;
+
+      case 'pausar':
+        this.clearChannel();
+        channel.enabled = false;
+        this.save();
+        return '[WhatsApp] Publicaciones del canal en pausa.';
+
+      case 'magnitud': {
+        const value = values[0]?.replace(',', '.') ?? '';
+        const magnitude = value ? Number(value) : NaN;
+        if (!(magnitude >= 0 && magnitude <= 9)) return '[WhatsApp] Escribe una magnitud de 0 a 9 (0: todos los sismos), por ejemplo: whatsapp canal magnitud 3';
+        channel.minMagnitude = magnitude;
+        this.save();
+        return `[WhatsApp] El canal recibirá ${this.channelScope}.`;
+      }
+
+      case 'prueba':
+        await this.client.send(channel.id, buildReport(testQuake(history), 'PRUEBA: sismo'));
+        return `[WhatsApp] Reporte de prueba publicado en el canal "${channel.name}".`;
+
+      case 'quitar':
+        this.clearChannel();
+        this.state.channel = null;
+        this.save();
+        return '[WhatsApp] Sin canal: ya no se publicará en él.';
+
+      default:
+        return `[WhatsApp] No entendí "canal ${verb}". Los comandos del canal son:\n${CHANNEL_HELP}`;
+    }
+  }
+
+  /** Solo se puede publicar en un canal del que el número es dueño o administrador */
+  private async chooseChannel(invite: string): Promise<string> {
+    const found = await this.client.channel(invite);
+    if (!found) return '[WhatsApp] No encontré ese canal: revisa el enlace.';
+    if (found.isAdmin === false) {
+      return `[WhatsApp] El número del bot no es administrador del canal "${found.name}". Crea el canal desde WhatsApp en el teléfono del chip, o agrega el número como administrador.`;
+    }
+    const previous = this.state.channel;
+    this.clearChannel();
+    this.state.channel = previous?.id === found.id
+      ? { ...previous, name: found.name, link: found.link || previous.link }
+      : { id: found.id, name: found.name, link: found.link, enabled: false, minMagnitude: 0, sent: [], tsunamis: [] };
+    this.save();
+    return `[WhatsApp] Canal elegido: ${found.name}. Para empezar a publicar escribe: whatsapp canal activar`;
   }
 
   private chooseTestGroup(value: string): string {
@@ -324,7 +432,9 @@ export class WhatsAppReports {
       return;
     }
     this.clearPending();
+    this.clearChannel();
     this.state.enabled = false;
+    if (this.state.channel) this.state.channel.enabled = false;
     this.save();
     const notice = '[WhatsApp] Otro servidor con este mismo número ya envía reportes a los grupos. Los de esta computadora se pausaron para que no lleguen repetidos.';
     console.warn(notice);
@@ -337,9 +447,9 @@ export class WhatsAppReports {
 
   private load(): ReporterState {
     try {
-      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], tsunamis: [], ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
+      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], tsunamis: [], channel: null, ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
     } catch {
-      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], tsunamis: [] };
+      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], tsunamis: [], channel: null };
     }
   }
 

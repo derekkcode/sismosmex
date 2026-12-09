@@ -118,6 +118,20 @@ function bulletinKey(alert: TsunamiAlert): string {
   return `${main?.source}-${main?.kind}-${main?.number}-${mexicanLevel(alert)}`;
 }
 
+/** Los grupos o el canal, y las alertas que ya recibieron */
+export interface TsunamiAudience {
+  isEnabled: () => boolean;
+  sent: () => SentTsunami[];
+}
+
+export function groupsTsunamiAudience(state: ReporterState): TsunamiAudience {
+  return { isEnabled: () => state.enabled && state.groups.length > 0, sent: () => (state.tsunamis ??= []) };
+}
+
+export function channelTsunamiAudience(state: ReporterState): TsunamiAudience {
+  return { isEnabled: () => Boolean(state.channel?.enabled), sent: () => state.channel?.tsunamis ?? [] };
+}
+
 export class TsunamiReporter {
   private alerts: TsunamiAlert[] = [];
   private readonly waiting = new Map<number, NodeJS.Timeout>();
@@ -126,13 +140,15 @@ export class TsunamiReporter {
 
   /**
    * @param state ajustes y alertas ya enviadas; `save` los guarda
-   * @param broadcast pone un mensaje en la cola de los grupos
+   * @param broadcast pone un mensaje en la cola de los grupos o del canal
+   * @param audience los grupos (por omisión) o el canal
    */
   constructor(
-    private readonly state: ReporterState,
+    state: ReporterState,
     private readonly save: () => void,
     private readonly broadcast: (message: OutgoingMessage) => void,
-    private readonly settleMs = SETTLE_MS
+    private readonly settleMs = SETTLE_MS,
+    private readonly audience: TsunamiAudience = groupsTsunamiAudience(state)
   ) {}
 
   handleState({ alerts }: TsunamiState): void {
@@ -178,11 +194,11 @@ export class TsunamiReporter {
   }
 
   private get isEnabled(): boolean {
-    return this.state.enabled && this.state.groups.length > 0;
+    return this.audience.isEnabled();
   }
 
   private get sent(): SentTsunami[] {
-    return (this.state.tsunamis ??= []);
+    return this.audience.sent();
   }
 
   private findSent(alert: TsunamiAlert): SentTsunami | undefined {

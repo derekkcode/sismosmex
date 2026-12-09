@@ -96,7 +96,17 @@ Con los reportes activados también llegan a los grupos las alertas oficiales de
 costas de México, sin importar la magnitud mínima: el aviso con el peligro y la hora de llegada por estado, y una imagen
 con las costas coloreadas según el peligro, como en el panel de tsunamis; una
 actualización con cada boletín nuevo y el fin de la alerta. El primer aviso espera un minuto a que el CAT publique la
-tabla de alturas. Los simulacros nunca se envían a los grupos. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`):
+tabla de alturas. Los simulacros nunca se envían a los grupos.
+
+Además de los grupos se puede publicar en un canal de WhatsApp, que no tiene límite de seguidores. El canal se crea desde
+WhatsApp en el teléfono del número vinculado (el bot debe ser su dueño o administrador) y se elige con su enlace:
+`whatsapp canal https://whatsapp.com/channel/...`, y luego `whatsapp canal activar`. El canal recibe todos los sismos de
+México que publica el SSN, los reportes preliminares del monitor (sin esperar a que rebasen M 5) con su actualización
+cuando llegan los datos del SSN, los sismos del extranjero desde M 6.5 y las alertas de tsunami. `whatsapp canal
+magnitud [m]` pone una magnitud mínima (0: todos), `whatsapp canal prueba` publica un reporte de prueba y `whatsapp canal
+pausar` detiene las publicaciones.
+
+La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`):
 equivale a una contraseña. Se conserva al reiniciar o actualizar el servidor.
 
 En Railway, donde no hay consola:
