@@ -6,11 +6,15 @@
  */
 
 import { t, getLocale, formatEventDate } from './i18n.js';
-import { historyItemHtml, panelTheme, magnitudeColor, depthColor } from './quake-panel.js';
+import { escapeHtml, historyItemHtml, panelTheme, magnitudeColor, depthColor } from './quake-panel.js';
 import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT } from './display-settings.js';
-import { SwarmView } from './swarm-view.js';
+import { stationPhases } from './swarm-phases.js';
+import { clockTime, PHASE_COLORS, SwarmView } from './swarm-view.js';
 
 const SWARM_MOBILE_QUERY = window.matchMedia('(max-width: 768px)');
+
+// Colores de las cifras del visor Swarm, los mismos de las barras de magnitud
+const SWARM_LEVEL_COLORS = { good: '#7ddc5c', warn: '#ffc928', bad: '#ff3b28', none: '#4b5160' };
 
 const STATION_STATUS_KEYS = {
   'Recibiendo': 'seedlink.statusReceiving',
@@ -89,6 +93,9 @@ export class SeedLinkUIManager {
     this.engine.onStationSelect = (station) => {
       this.openSwarmViewer(station);
     };
+    window.addEventListener('sismosmex:languagechange', () => {
+      if (this.activeStation) this.renderSwarmHeader();
+    });
     SWARM_MOBILE_QUERY.addEventListener('change', (e) => {
       if (e.matches && this.activeStation) this.closeSwarmViewer();
     });
@@ -539,6 +546,7 @@ export class SeedLinkUIManager {
       if (msg.event) {
         this.historyRequestSequence++;
         this.handleEarthquakeDetected(msg.event);
+        this.keepStationArrivals(msg.event);
       }
     } else if (msg.type === 'seismic_candidate') {
       this.handleSeismicCandidate(msg.candidate, msg.serverTime);
@@ -989,84 +997,56 @@ export class SeedLinkUIManager {
     tbody.innerHTML = html;
   }
 
-  renderSwarmDelay(delayStr, delaySec) {
-    const delayEl = document.getElementById('swarmMetricDelay');
-    const bottomDelayEl = document.getElementById('swarmBottomDelay');
-    const subDelayEl = document.getElementById('swarmSubDelay');
-
-    const elements = [delayEl, bottomDelayEl, subDelayEl].filter(Boolean);
-    if (elements.length === 0) return;
-
-    if (!delayStr || delayStr === '—' || delayStr === 'Sin datos') {
-      elements.forEach((el) => {
-        el.innerText = '—';
-        el.className = 'swarm-metric-val swarm-delay-badge';
-      });
+  /** Retraso de la última muestra recibida de la estación abierta en el visor Swarm */
+  renderSwarmDelay() {
+    const { lastPacketTime } = this.activeStation;
+    if (!lastPacketTime) {
+      this.renderSwarmMetric('Delay', '—', '', 'none');
       return;
     }
-
-    const sec = typeof delaySec === 'number' ? delaySec : parseFloat(delayStr);
-    let colorClass = '';
-    if (!isNaN(sec)) {
-      if (sec <= 2.5) {
-        colorClass = 'delay-good';
-      } else if (sec <= 15) {
-        colorClass = 'delay-warn';
-      } else {
-        colorClass = 'delay-bad';
-      }
-    } else {
-      if (delayStr.endsWith('m') || delayStr.includes('min')) {
-        colorClass = 'delay-bad';
-      } else {
-        colorClass = 'delay-warn';
-      }
-    }
-
-    elements.forEach((el) => {
-      el.innerText = delayStr;
-      el.className = `swarm-metric-val swarm-delay-badge ${colorClass}`.trim();
-    });
+    const sec = Math.max(0.1, (Date.now() - new Date(lastPacketTime).getTime()) / 1000);
+    const level = sec <= 2.5 ? 'good' : sec <= 15 ? 'warn' : 'bad';
+    if (sec > 120) this.renderSwarmMetric('Delay', Math.round(sec / 60), 'min', level);
+    else this.renderSwarmMetric('Delay', sec.toFixed(1), 's', level);
   }
 
-  updateActiveStationDelay() {
-    if (!this.activeStation) return;
-    const st = this.activeStation;
-    let delayStr = st.delay || '—';
-    let delaySec = st.delaySec || 0;
+  renderSwarmMetric(name, value, unit, level) {
+    document.getElementById(`swarm${name}`).innerHTML = `${value}${unit ? `<small>${unit}</small>` : ''}`;
+    document.getElementById(`swarm${name}Bar`).style.background = SWARM_LEVEL_COLORS[level] ?? level;
+  }
 
-    if (st.lastPacketTime) {
-      const lastMs = new Date(st.lastPacketTime).getTime();
-      const now = Date.now();
-      const diffSec = Math.max(0.1, Number(((now - lastMs) / 1000).toFixed(1)));
-      delaySec = diffSec;
-      delayStr = diffSec > 120 ? `${Math.round(diffSec / 60)}m` : `${diffSec.toFixed(1)}s`;
-      st.delay = delayStr;
-      st.delaySec = delaySec;
+  /** Cifras de la estación; sin datos se muestran vacías */
+  renderSwarmMetrics(metrics) {
+    const theme = panelTheme(metrics?.intensity || 0);
+    const box = document.getElementById('swarmIntensity');
+    box.style.background = theme.bg;
+    box.style.color = theme.text;
+    document.getElementById('swarmIntensityNum').innerText = !metrics ? '—' : metrics.intensity > 0 ? formatIntensity(metrics.intensity) : '0';
+
+    if (!metrics) {
+      this.renderSwarmMetric('Pga', '—', '', 'none');
+      this.renderSwarmMetric('Ratio', '—', '', 'none');
+      return;
     }
-
-    this.renderSwarmDelay(delayStr, delaySec);
+    const { pga, ratio, triggered } = metrics;
+    this.renderSwarmMetric('Pga', Number((pga || 0).toPrecision(3)), 'gal', theme.bg);
+    this.renderSwarmMetric('Ratio', (ratio || 0).toFixed(2), '', triggered ? 'bad' : ratio >= 3 ? 'warn' : 'good');
   }
 
   openSwarmViewer(station) {
     // El oscilograma (swarm) está desactivado en la vista móvil
     if (SWARM_MOBILE_QUERY.matches) return;
     if (!this.isSwarmStation(station.code.trim().toUpperCase())) this.swarm.clear();
-    this.activeStation = station;
+    // Las estaciones del mapa traen menos datos que las de la lista
+    this.activeStation = this.stations.get(station.code) ?? station;
     if (this.swarmPanelEl) this.swarmPanelEl.classList.add('open');
+
+    const st = this.activeStation;
+    const hasData = st.packetCount > 0 && st.status !== 'Sin datos';
     this.renderSwarmHeader();
-
-    const hasData = (station.packetCount > 0) && (station.status !== 'Sin datos');
-    const pgaEl = document.getElementById('swarmMetricPga');
-    const intEl = document.getElementById('swarmMetricInt');
-    const ratioEl = document.getElementById('swarmMetricRatio');
-    if (pgaEl) pgaEl.innerText = hasData ? (station.pgaStr || `${(station.pga || 0).toFixed(3)} gal`) : '—';
-    if (intEl) intEl.innerText = hasData ? (station.intensity > 0 ? formatIntensity(station.intensity) : '0') : '—';
-    if (ratioEl) {
-      ratioEl.innerText = hasData && station.staLtaRatio ? station.staLtaRatio.toFixed(2) : '—';
-      ratioEl.style.color = '#e2e8f0';
-    }
-
+    this.renderSwarmMetrics(hasData ? { pga: st.pga, intensity: st.intensity, ratio: st.staLtaRatio, triggered: st.triggered } : null);
+    this.renderSwarmDelay();
+    this.renderSwarmPhases();
     this.requestSwarmTrace();
   }
 
@@ -1074,39 +1054,43 @@ export class SeedLinkUIManager {
     const station = this.activeStation;
     const { trace } = this.swarm;
     const isAm = station.network === 'AM';
-    const netPrefix = station.network || 'IG';
+    const network = station.network || 'IG';
     const chan = (trace.channel || station.primaryChannel || (isAm ? 'EHZ' : 'BHZ')).toUpperCase();
-    const chanType = (chan.startsWith('HN') || chan.startsWith('EN'))
-      ? t('seedlink.chanAccel')
-      : (chan.startsWith('EH') || chan.startsWith('SH') || isAm)
-      ? t('seedlink.chanShort')
-      : t('seedlink.chanBroadband');
-    const isZ = chan.endsWith('Z');
+    const sensor = chan[1] === 'N' ? 'seedlink.chanAccel' : isAm || /^[ES]H/.test(chan) ? 'seedlink.chanShort' : 'seedlink.chanBroadband';
+    const sampleRate = trace.sampleRate || station.sampleRate || (isAm ? 100 : 20);
+    const server = station.serverSource && station.serverSource !== '—' ? station.serverSource : isAm ? t('seedlink.amNode') : '';
 
-    const codeEl = document.getElementById('swarmStationCode');
-    const subEl = document.getElementById('swarmStationSub');
-    if (codeEl) {
-      codeEl.innerText = `${netPrefix}.${station.code} — ${station.site || station.name || station.code}`;
-    }
-    if (subEl) {
-      const serverTxt = station.serverSource && station.serverSource !== '—'
-        ? `${t('seedlink.serverPrefix')}${station.serverSource}`
-        : (isAm ? `${t('seedlink.serverPrefix')}${t('seedlink.amNode')}` : '');
-      const stateTxt = station.state ? ` (${station.state})` : '';
-      const sampleRate = trace.sampleRate || station.sampleRate || (isAm ? 100 : 20);
-      subEl.innerHTML = `
-        <span class="swarm-channel-pill"><span class="chan-dot-z"></span> ${t('seedlink.activeChannel', { chan, type: chanType, dir: isZ ? t('seedlink.vertical') : t('seedlink.horizontal') })}</span>
-        <span>• ${sampleRate} sps • Lat: ${Number(station.lat).toFixed(3)}° • Lon: ${Number(station.lon).toFixed(3)}°${stateTxt}${serverTxt}</span>
-        <span style="display:inline-flex; align-items:center; gap:4px; margin-left:4px;">• ${t('seedlink.latency')} <span class="swarm-delay-badge" id="swarmSubDelay">—</span></span>
-      `;
-    }
+    const details = [
+      [chan, t(sensor), t(chan.endsWith('Z') ? 'seedlink.vertical' : 'seedlink.horizontal'), `${sampleRate} sps`],
+      [isAm ? 'Raspberry Shake' : '', station.state, `${Number(station.lat).toFixed(3)}°, ${Number(station.lon).toFixed(3)}°`, server && t('seedlink.serverName', { server })],
+    ];
+    document.getElementById('swarmTitle').innerText = t('swarm.title', { code: `${network}.${station.code}` });
+    document.getElementById('swarmPlace').innerText = station.site || station.name || station.code;
+    document.getElementById('swarmDetails').innerHTML = details.map((line) => line.filter(Boolean).map(escapeHtml).join(' • ')).join('<br>');
+  }
 
-    const netMetricEl = document.getElementById('swarmMetricNet');
-    if (netMetricEl) {
-      netMetricEl.innerText = isAm ? 'AM (Raspberry Shake)' : (netPrefix || 'IG');
-      netMetricEl.style.color = isAm ? '#a78bfa' : '#38bdf8';
-    }
-    this.updateActiveStationDelay();
+  /** Guarda en el sismo en curso las llegadas que midieron las estaciones, para marcarlas en el visor Swarm */
+  keepStationArrivals(event) {
+    const quake = this.engine.state?.activeEvents?.find((active) => active.id === event.id);
+    if (!quake) return;
+    quake.arrivals = event.stations;
+    quake.originMs = event.timeEpoch;
+  }
+
+  /** Ondas P y S de cada sismo en curso en la estación abierta en el visor Swarm */
+  swarmPhases() {
+    return (this.engine.state?.activeEvents ?? []).map((quake) =>
+      stationPhases(this.activeStation, { ...quake, originMs: quake.originMs ?? quake.startTimeEpoch }));
+  }
+
+  renderSwarmPhases() {
+    // Si hay dos sismos, las horas son las del más reciente; en la gráfica se marcan ambos
+    const phases = this.swarmPhases().at(-1) ?? [];
+    document.getElementById('swarmPhases').innerHTML = phases.map(({ name, timeMs, detected }) => {
+      const sec = Math.ceil((timeMs - Date.now()) / 1000);
+      const status = detected ? t('swarm.phaseDetected') : sec > 0 ? t('swarm.phaseIn', { n: sec }) : t('swarm.phaseEstimated');
+      return `<div class="swarm-phase"><i style="background: ${PHASE_COLORS[name]};">${name}</i><b>${clockTime(timeMs)}</b><span>${status}</span></div>`;
+    }).join('');
   }
 
   closeSwarmViewer() {
@@ -1119,42 +1103,20 @@ export class SeedLinkUIManager {
   }
 
   updateSwarmMetrics(msg) {
-    const pgaEl = document.getElementById('swarmMetricPga');
-    const intEl = document.getElementById('swarmMetricInt');
-    const ratioEl = document.getElementById('swarmMetricRatio');
-
-    if (msg.channel && this.activeStation) {
-      this.activeStation.primaryChannel = msg.channel;
-    }
-
-    // Actualizar delay en vivo de la estación activa
-    if (this.activeStation && (msg.station === this.activeStation.code || msg.station === this.activeStation.fullCode)) {
-      if (msg.delay !== undefined || msg.delaySec !== undefined) {
-        this.activeStation.delay = msg.delay || `${(msg.delaySec || 0).toFixed(1)}s`;
-        this.activeStation.delaySec = msg.delaySec;
-        this.activeStation.lastPacketTime = msg.endTime || new Date().toISOString();
-        this.renderSwarmDelay(this.activeStation.delay, this.activeStation.delaySec);
-      } else {
-        this.updateActiveStationDelay();
-      }
-    }
-
-    if (pgaEl) pgaEl.innerText = msg.pgaStr || `${(msg.pga || msg.acceleration || 0).toFixed(3)} gal`;
-    if (intEl) intEl.innerText = msg.intensity > 0 ? formatIntensity(msg.intensity) : '0';
-    if (ratioEl && msg.staLta) {
-      ratioEl.innerText = `${msg.staLta.ratio.toFixed(2)} ${msg.staLta.triggered ? `⚡ ${t('swarm.triggered')}` : ''}`;
-      ratioEl.style.color = msg.staLta.triggered ? '#ef4444' : '#e2e8f0';
-    }
+    this.activeStation.lastPacketTime = msg.endTime;
+    this.renderSwarmDelay();
+    this.renderSwarmMetrics({ pga: msg.pga, intensity: msg.intensity, ratio: msg.staLta.ratio, triggered: msg.staLta.triggered });
   }
 
   startSwarmRenderLoop() {
-    let lastDelayTick = 0;
+    let lastTick = 0;
     const render = () => {
       if (this.activeStation && this.swarmPanelEl && this.swarmPanelEl.classList.contains('open')) {
         const now = Date.now();
-        if (now - lastDelayTick > 800) {
-          lastDelayTick = now;
-          this.updateActiveStationDelay();
+        if (now - lastTick > 500) {
+          lastTick = now;
+          this.renderSwarmDelay();
+          this.renderSwarmPhases();
         }
         this.renderSwarm();
       }
@@ -1170,7 +1132,7 @@ export class SeedLinkUIManager {
       code: `${st.network || 'AM'}.${st.code}`,
       site: site ? ` (${site})` : '',
       server: st.serverSource && st.serverSource !== '—' ? t('seedlink.fromServer', { server: st.serverSource }) : '',
-    }));
+    }), this.swarmPhases().flat());
   }
 
   // =========================================================================

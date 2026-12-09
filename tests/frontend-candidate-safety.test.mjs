@@ -17,10 +17,7 @@ const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-
   .replaceAll("'/desing/scripts/", `'${scriptsUrl}`);
 const { SeismicMonitorEngine } = await import(asModuleUrl(engineSource));
 const uiSource = (await readFile(path.resolve('desing', 'scripts', 'seedlink-ui.js'), 'utf8'))
-  .replaceAll("'./i18n.js'", `'${scriptsUrl}i18n.js'`)
-  .replaceAll("'./display-settings.js'", `'${scriptsUrl}display-settings.js'`)
-  .replaceAll("'./quake-panel.js'", `'${scriptsUrl}quake-panel.js'`)
-  .replaceAll("'./swarm-view.js'", `'${scriptsUrl}swarm-view.js'`);
+  .replaceAll("from './", `from '${scriptsUrl}`);
 const { SeedLinkUIManager } = await import(asModuleUrl(uiSource));
 
 function createEngine() {
@@ -299,4 +296,28 @@ test('the estimation sound plays only when the epicenter is recalculated', (t) =
   const confirmed = { ...base, latitude: 16.62, longitude: -98.31, status: 'CONFIRMED' };
   assert.equal(soundsAfter(() => engine.confirmCurrentEvent(confirmed)), 0);
   assert.equal(soundsAfter(() => engine.confirmCurrentEvent({ ...confirmed, latitude: 16.8 })), 1);
+});
+
+test('the Swarm viewer marks the P and S waves of active quakes and forgets a cancelled one', () => {
+  const manager = Object.create(SeedLinkUIManager.prototype);
+  const engine = createEngine();
+  manager.engine = engine;
+  manager.activeStation = { code: 'CAIG', network: 'IG', lat: 17.048, lon: -100.267 };
+  assert.deepEqual(manager.swarmPhases(), []);
+
+  const originMs = 1_800_000_000_000;
+  const quake = { id: 'eq-1', lat: 16.2, lon: -98.1, depth: 18, startTimeEpoch: originMs };
+  engine.state.activeEvents = [quake];
+  const [[estimated]] = manager.swarmPhases();
+  assert.equal(estimated.detected, false);
+  assert.ok(estimated.timeMs > originMs);
+
+  const tP = originMs + 39_000;
+  manager.keepStationArrivals({ id: 'eq-1', timeEpoch: originMs - 500, stations: [{ station: 'CAIG', network: 'IG', tP }] });
+  const [[detected]] = manager.swarmPhases();
+  assert.deepEqual(detected, { name: 'P', timeMs: tP, detected: true });
+
+  engine.state.activeEvents = [];
+  manager.keepStationArrivals({ id: 'eq-1', timeEpoch: originMs, stations: [] });
+  assert.deepEqual(manager.swarmPhases(), []);
 });

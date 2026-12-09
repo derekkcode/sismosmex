@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="/desing/styles/mobile.css">
   <link rel="stylesheet" href="/desing/styles/quake-panel.css">
   <link rel="stylesheet" href="/desing/styles/tsunami.css">
+  <link rel="stylesheet" href="/desing/styles/swarm.css">
 </head>
 <body>
   <div class="monitor-app-layout" id="appRoot">
@@ -617,55 +618,41 @@
          7. VISOR DE OSCILOGRAMA SÍSMICO Y STA/LTA (ESTILO USGS SWARM)
          ==================================================================== -->
     <div class="swarm-panel" id="swarmPanel">
-      <div class="swarm-header">
-        <div class="swarm-station-info">
-          <div class="swarm-station-code" id="swarmStationCode">IG.CJIG — Chamela, Jalisco</div>
-          <div class="swarm-station-sub" id="swarmStationSub">Canal: BHN • 20 sps • Lat: 19.53° • Lon: -105.08°</div>
-        </div>
+      <div class="panel-card-head swarm-head">
+        <span id="swarmTitle"></span>
         <button class="dialog-close-btn" id="btnSwarmClose" data-i18n-title="swarm.closeTitle" title="Cerrar oscilograma">✕</button>
       </div>
-
-      <div class="swarm-metrics-ribbon">
-        <div class="swarm-metric">
-          <span class="swarm-metric-lbl" data-i18n="swarm.delayLatency">Delay / Latencia:</span>
-          <span class="swarm-metric-val swarm-delay-badge" id="swarmMetricDelay">—</span>
+      <div class="swarm-body">
+        <div class="swarm-summary">
+          <div class="swarm-station">
+            <div class="swarm-place" id="swarmPlace"></div>
+            <div class="swarm-details" id="swarmDetails"></div>
+          </div>
+          <div class="swarm-intensity" id="swarmIntensity">
+            <span data-i18n="swarm.intensity">Intensidad</span>
+            <b id="swarmIntensityNum">—</b>
+          </div>
         </div>
-        <div class="swarm-metric">
-          <span class="swarm-metric-lbl" data-i18n="swarm.pga">PGA:</span>
-          <span class="swarm-metric-val" id="swarmMetricPga">0.000 gal</span>
+        <div class="swarm-metrics">
+          <div class="quake-metric">
+            <span class="quake-metric-label" data-i18n="swarm.pga">PGA</span>
+            <span class="quake-metric-value" id="swarmPga">—</span>
+            <i class="quake-bar" id="swarmPgaBar"></i>
+          </div>
+          <div class="quake-metric">
+            <span class="quake-metric-label" data-i18n="swarm.staltaRatio">STA/LTA</span>
+            <span class="quake-metric-value" id="swarmRatio">—</span>
+            <i class="quake-bar" id="swarmRatioBar"></i>
+          </div>
+          <div class="quake-metric">
+            <span class="quake-metric-label" data-i18n="swarm.delay">Retraso</span>
+            <span class="quake-metric-value" id="swarmDelay">—</span>
+            <i class="quake-bar" id="swarmDelayBar"></i>
+          </div>
         </div>
-        <div class="swarm-metric">
-          <span class="swarm-metric-lbl" data-i18n="swarm.intensity">Intensidad:</span>
-          <span class="swarm-metric-val" id="swarmMetricInt">0</span>
-        </div>
-        <div class="swarm-metric">
-          <span class="swarm-metric-lbl" data-i18n="swarm.staltaRatio">STA/LTA Ratio:</span>
-          <span class="swarm-metric-val" id="swarmMetricRatio">1.00</span>
-        </div>
-        <div class="swarm-metric swarm-source-metric">
-          <span class="swarm-metric-lbl" data-i18n="swarm.network">Red:</span>
-          <span class="swarm-metric-val" id="swarmMetricNet" style="color: #38bdf8;">—</span>
-        </div>
-      </div>
-
-      <div class="swarm-wave-container">
-        <canvas id="waveformCanvas"></canvas>
-      </div>
-
-      <div class="swarm-stalta-container">
-        <canvas id="staltaCanvas"></canvas>
-      </div>
-
-      <div class="swarm-controls-bar">
-        <div class="swarm-filter-badge" id="swarmActiveFilterBadge" data-i18n-title="swarm.filterTitle" title="Filtro pasa-banda sismológico 1 - 10 Hz para detección de eventos locales y ondas P/S">
-          <span class="swarm-filter-dot"></span>
-          <span class="swarm-filter-txt" data-i18n="swarm.filterLocal">Filtro Local: 1 - 10 Hz</span>
-        </div>
-        <div class="swarm-bottom-delay-wrap">
-          <span class="swarm-bottom-delay-lbl" data-i18n="swarm.delay">Delay:</span>
-          <span class="swarm-delay-badge" id="swarmBottomDelay">—</span>
-        </div>
-        <span style="font-size: 1rem; color: #64748b; font-weight: 600;">USGS Swarm Real-time Protocol</span>
+        <div class="swarm-phases" id="swarmPhases"></div>
+        <div class="swarm-graph"><canvas id="waveformCanvas"></canvas></div>
+        <div class="swarm-graph is-ratio"><canvas id="staltaCanvas"></canvas></div>
       </div>
     </div>
   </div>

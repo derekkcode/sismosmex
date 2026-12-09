@@ -1,0 +1,204 @@
+/* ==========================================================================
+   VISOR SWARM: SEÑAL EN VIVO DE UNA ESTACIÓN, CON EL ESTILO DEL PANEL LATERAL
+   ========================================================================== */
+
+.swarm-panel {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  z-index: 150;
+  display: none;
+  flex-direction: column;
+  width: calc(560px * max(1, var(--text-scale)));
+  max-width: calc(100vw / var(--ui-scale) - var(--sidebar-width) - 84px);
+  max-height: calc(100vh / var(--ui-scale) - 32px);
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--panel-card);
+  color: #ffffff;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+
+.swarm-panel.open {
+  display: flex;
+}
+
+.swarm-head {
+  position: relative;
+  flex-shrink: 0;
+  padding: 4px 44px;
+}
+
+.swarm-head .dialog-close-btn {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  color: #d5e0f5;
+  border-radius: 8px;
+}
+
+.swarm-head .dialog-close-btn:hover {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.swarm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  overflow-y: auto;
+}
+
+.swarm-body > * {
+  flex-shrink: 0;
+}
+
+/* Estación e intensidad */
+
+.swarm-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.swarm-station {
+  flex: 1 1 calc(240px * max(1, var(--text-scale)));
+  min-width: 0;
+}
+
+.swarm-place {
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1.15;
+}
+
+.swarm-details {
+  margin-top: 4px;
+  color: #b7ccf2;
+  font-size: 1.2rem;
+  line-height: 1.35;
+}
+
+.swarm-intensity {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 58px;
+  padding: 4px 16px;
+  border-radius: 12px;
+  background: #1f759c;
+  font-size: 1.45rem;
+  font-weight: 600;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.swarm-intensity b {
+  min-width: 34px;
+  font-size: 3.6rem;
+  font-weight: 500;
+  line-height: 1;
+  text-align: center;
+}
+
+/* Cifras */
+
+.swarm-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px * max(1, var(--text-scale))), 1fr));
+  gap: 0 18px;
+}
+
+.swarm-metrics .quake-metric {
+  gap: 8px;
+  min-height: 34px;
+}
+
+.swarm-metrics .quake-metric-label {
+  font-size: 1.35rem;
+}
+
+.swarm-metrics .quake-metric-value {
+  font-size: 2.3rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.swarm-metrics .quake-metric-value small {
+  font-size: 0.6em;
+}
+
+.swarm-metrics .quake-bar {
+  width: 12px;
+  height: 26px;
+  background: #4b5160;
+}
+
+/* Ondas P y S durante un sismo */
+
+.swarm-phases {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px * max(1, var(--text-scale))), 1fr));
+  gap: 8px;
+}
+
+.swarm-phases:empty {
+  display: none;
+}
+
+.swarm-phase {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 9px;
+  padding: 5px 10px 5px 6px;
+  border-radius: 10px;
+  background: var(--panel-head);
+  white-space: nowrap;
+}
+
+.swarm-phase i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: calc(28px * max(1, var(--text-scale)));
+  height: calc(28px * max(1, var(--text-scale)));
+  border-radius: 7px;
+  color: #0b0f16;
+  font-size: 1.6rem;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.swarm-phase b {
+  font-size: 1.6rem;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.swarm-phase span {
+  margin-left: auto;
+  color: #d5e0f5;
+  font-size: 1.25rem;
+}
+
+/* Gráficas */
+
+.swarm-graph {
+  height: 140px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--panel-bg);
+}
+
+.swarm-graph.is-ratio {
+  height: 72px;
+}
+
+.swarm-graph canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}

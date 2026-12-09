@@ -11,7 +11,10 @@ globalThis.document = { documentElement: {}, querySelectorAll: () => [] };
 globalThis.window = {};
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 
-const { SWARM_WINDOW_SEC, SwarmTrace } = await import('../desing/scripts/swarm-view.js');
+globalThis.getComputedStyle = () => ({ fontSize: '10px' });
+
+const { PHASE_COLORS, SWARM_WINDOW_SEC, SwarmTrace, SwarmView } = await import('../desing/scripts/swarm-view.js');
+const { stationPhases } = await import('../desing/scripts/swarm-phases.js');
 
 const T0 = Date.UTC(2026, 11, 8, 20);
 const segment = (startSec, seconds, sampleRate, value = () => 0.001) => ({
@@ -130,4 +133,79 @@ test('cada monitor recibe la estación que abrió aunque otros vean o cierren la
 
   a.emit('close');
   assert.equal(service.swarmViewers.size, 0);
+});
+
+const STATION = { code: 'CAIG', network: 'IG', lat: 17.048, lon: -100.267 };
+const QUAKE = { lat: 16.2, lon: -98.1, depth: 18, originMs: T0 };
+
+test('la hora de las ondas P y S corresponde a la distancia al epicentro', () => {
+  const [p, s] = stationPhases(STATION, QUAKE);
+  assert.deepEqual([p.name, s.name, p.detected, s.detected], ['P', 'S', false, false]);
+  const pSec = (p.timeMs - T0) / 1000;
+  const sSec = (s.timeMs - T0) / 1000;
+  // ~250 km: unos 35-42 s la P; la S tarda 1.73 veces más
+  assert.ok(pSec > 34 && pSec < 43, `P a los ${pSec} s`);
+  assert.ok(Math.abs(sSec / pSec - 1.732) < 0.01, `S a los ${sSec} s`);
+
+  // Al recalcular el epicentro más cerca de la estación las ondas llegan antes
+  const [nearP] = stationPhases(STATION, { ...QUAKE, lat: 17, lon: -100 });
+  assert.ok(nearP.timeMs < p.timeMs);
+
+  assert.deepEqual(stationPhases(STATION, { ...QUAKE, lat: 45, lon: -120 }), [], 'demasiado lejos');
+  assert.deepEqual(stationPhases({ code: 'X', network: 'IG' }, QUAKE), [], 'estación sin coordenadas');
+});
+
+test('la onda P que detectó la estación manda sobre la calculada', () => {
+  const [, theoreticalS] = stationPhases(STATION, QUAKE);
+  const [theoreticalP] = stationPhases(STATION, QUAKE);
+  const tP = theoreticalP.timeMs + 2300;
+  const record = { station: 'CAIG', network: 'IG', tP };
+
+  const [p, s] = stationPhases(STATION, { ...QUAKE, arrivals: [record] });
+  assert.deepEqual(p, { name: 'P', timeMs: tP, detected: true });
+  assert.ok(Math.abs(s.timeMs - theoreticalS.timeMs - 2300) < 1e-3 && !s.detected);
+  assert.ok(stationPhases(STATION, { ...QUAKE, arrivals: [{ ...record, sWaveArrived: true }] })[1].detected);
+
+  // Otra estación con la misma clave pero de otra red no cuenta
+  assert.ok(!stationPhases(STATION, { ...QUAKE, arrivals: [{ ...record, network: 'AM' }] })[0].detected);
+});
+
+/** Lienzo de prueba que anota las líneas verticales y los rótulos dibujados */
+function fakeCanvas(w, h) {
+  const marks = [];
+  let from = null;
+  let dash = [];
+  const ctx = new Proxy({}, {
+    get: (target, name) => {
+      if (name in target) return target[name];
+      if (name === 'setLineDash') return (value) => { dash = value; };
+      if (name === 'moveTo') return (x) => { from = x; };
+      if (name === 'stroke') return () => {
+        const phase = Object.keys(PHASE_COLORS).find((key) => PHASE_COLORS[key] === target.strokeStyle);
+        if (phase && target.lineWidth === 2) marks.push({ phase, x: Math.round(from), solid: dash.length === 0 });
+      };
+      if (name === 'fillText') return (text) => { if (text in PHASE_COLORS) marks.push({ tag: text }); };
+      return () => {};
+    },
+  });
+  return { clientWidth: w, clientHeight: h, getBoundingClientRect: () => ({ width: w }), getContext: () => ctx, marks };
+}
+
+test('las ondas P y S se marcan en su hora en ambas gráficas, solo dentro de la ventana visible', () => {
+  const wave = fakeCanvas(600, 140);
+  const ratio = fakeCanvas(600, 70);
+  const view = new SwarmView(wave, ratio);
+  view.trace.load('BHZ', [segment(0, 120, 20)]);
+  const at = (sec) => view.trace.startMs + sec * 1000;
+  const phases = [
+    { name: 'P', timeMs: at(15), detected: true },
+    { name: 'S', timeMs: at(30), detected: false },
+    { name: 'P', timeMs: at(-5), detected: false },
+    { name: 'S', timeMs: at(90), detected: false },
+  ];
+  view.draw('', phases);
+
+  const lines = [{ phase: 'P', x: 150, solid: true }, { phase: 'S', x: 300, solid: false }];
+  assert.deepEqual(wave.marks, [lines[0], { tag: 'P' }, lines[1], { tag: 'S' }]);
+  assert.deepEqual(ratio.marks, lines);
 });
