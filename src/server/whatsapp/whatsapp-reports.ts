@@ -1,8 +1,8 @@
 /**
  * REPORTES DE SISMOS EN GRUPOS DE WHATSAPP, Y SUS COMANDOS
  *
- * Los comandos se escriben en la consola del servidor o, donde no hay consola (Railway), en el chat del número
- * vinculado consigo mismo.
+ * Los comandos se escriben en la consola del servidor o por WhatsApp: en el chat del número vinculado consigo mismo o
+ * desde el número de un administrador. Los mensajes de cualquier otro número no se atienden.
  */
 
 import fs from 'fs';
@@ -14,10 +14,9 @@ import { WhatsAppClient, type WhatsAppGroup } from './whatsapp-client';
 
 const DEFAULT_STATE = { enabled: false, minMagnitude: 4.5 };
 const MAX_GROUPS = 3;
-const ON_RAILWAY = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
-// Nombre de este servidor en las respuestas, por si el número está vinculado en dos
-const SERVER_NAME = ON_RAILWAY ? 'Railway' : 'computadora';
-const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'desvincular'];
+// Servidor en la nube (Railway): ahí no hay consola y es el que debe enviar los reportes
+const HOSTED = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
+const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'admins', 'admin', 'desvincular'];
 // Los títulos de los reportes que se envían a los grupos
 const REPORT_TITLE = /^\*(Sismo M|Actualización: sismo|Corrección\*)/;
 
@@ -27,12 +26,15 @@ const EXAMPLE_QUAKE: Partial<DetectedEarthquake> = { latitude: 15.95, longitude:
 const HELP = `  whatsapp vincular [número] - Vincula el número con un código QR, o con un código de 8 letras si das el número
   whatsapp grupos       - Lista los grupos del número vinculado
   whatsapp grupo [n]    - Elige hasta 3 grupos para los reportes (ej: whatsapp grupo 1 4 5)
+  whatsapp grupo prueba [n] - Elige el grupo de prueba ("whatsapp grupo prueba quitar" lo quita)
   whatsapp magnitud [m] - Magnitud mínima que se reporta (ej: whatsapp magnitud 4.5)
-  whatsapp prueba       - Envía un reporte de prueba al propio número, no a los grupos
+  whatsapp prueba       - Envía un reporte de prueba al grupo de prueba o, si no hay, a quien lo pide
   whatsapp activar      - Empieza a enviar reportes a los grupos
   whatsapp pausar       - Deja de enviar reportes
+  whatsapp admins       - Números que pueden dar comandos por WhatsApp
+  whatsapp admin agregar [número] - Agrega un administrador (también: admin quitar [número])
   whatsapp desvincular  - Cierra la sesión de WhatsApp
-En el chat del número consigo mismo se escriben igual, sin la palabra whatsapp.`;
+Por WhatsApp se escriben igual, sin la palabra whatsapp: en el chat del número consigo mismo o desde un administrador.`;
 
 /** En Railway la sesión va en el volumen del servicio, para que no se pierda al actualizar */
 export function defaultWhatsAppDir(env: NodeJS.ProcessEnv = process.env): string {
@@ -48,11 +50,17 @@ export function normalizePhone(value: string): string {
   return /^\d{11,15}$/.test(digits) ? digits : '';
 }
 
-/** Un comando escrito en el chat del número consigo mismo; null si es otra cosa (una nota, un reporte de prueba) */
-export function parseChatCommand(text: string): { action: string; values: string[] } | null {
+/** El mismo número escrito de distintas formas: en México WhatsApp antepone un 1 a los celulares (521...) */
+export function phoneKey(value: string): string {
+  const digits = value.replace(/\D/g, '');
+  return /^521\d{10}$/.test(digits) ? `52${digits.slice(3)}` : digits;
+}
+
+/** Un comando escrito por WhatsApp; null si es otra cosa (una nota, un reporte de prueba), salvo con `strict` */
+export function parseChatCommand(text: string, strict = false): { action: string; values: string[] } | null {
   const words = text.trim().split(/\s+/);
-  const addressed = words[0]?.toLowerCase() === 'whatsapp';
-  if (addressed) words.shift();
+  const addressed = strict || words[0]?.toLowerCase() === 'whatsapp';
+  if (words[0]?.toLowerCase() === 'whatsapp') words.shift();
   const action = (words.shift() ?? 'estado').toLowerCase();
   if (!CHAT_ACTIONS.includes(action) && !addressed) return null;
   return { action, values: words };
@@ -70,10 +78,13 @@ export class WhatsAppReports {
   constructor(dir = defaultWhatsAppDir()) {
     this.dir = dir;
     this.state = this.load();
-    this.client = new WhatsAppClient(path.join(dir, 'sesion'), (jid) => this.state.groups.some(({ id }) => id === jid), {
+    const isWatchedGroup = (jid: string) => this.state.groups.some(({ id }) => id === jid) || this.state.testGroup?.id === jid;
+    this.client = new WhatsAppClient(path.join(dir, 'sesion'), isWatchedGroup, {
       onOpen: () => void this.reporter.flush(),
       onOwnChatMessage: (text, chat) => void this.chatCommand(text, chat),
       onOwnGroupMessage: (text) => void this.reportFromAnotherServer(text),
+      // Cualquier otro número se ignora sin responder
+      onDirectMessage: (text, chat, sender) => void (this.isAdmin(sender) && this.chatCommand(text, chat, true)),
     });
     this.reporter = new QuakeReporter(this.state, () => this.save(), (groupId, message) => this.client.send(groupId, message));
   }
@@ -94,8 +105,8 @@ export class WhatsAppReports {
       console.warn('[WhatsApp] WHATSAPP_NUMERO debe tener el código de país y solo números, por ejemplo 5215512345678.');
       return;
     }
-    if (ON_RAILWAY && !process.env.WHATSAPP_DIR && !process.env.RAILWAY_VOLUME_MOUNT_PATH) {
-      console.warn('[WhatsApp] El servicio no tiene volumen: la sesión se perderá en cada despliegue. Agrega un volumen en Railway.');
+    if (HOSTED && !process.env.WHATSAPP_DIR && !process.env.RAILWAY_VOLUME_MOUNT_PATH) {
+      console.warn('[WhatsApp] El servidor no tiene un volumen: la sesión se perderá en cada actualización.');
     }
     this.client.link(phone).catch(fail);
   }
@@ -114,6 +125,17 @@ export class WhatsAppReports {
     if (this.started) this.reporter.handleCancelled(eventId);
   }
 
+  /** Administradores de la variable WHATSAPP_ADMINS y los agregados con "whatsapp admin agregar" */
+  isAdmin(phone: string): boolean {
+    return this.admins.some(({ key }) => key === phoneKey(phone));
+  }
+
+  private get admins(): { number: string; key: string; fixed: boolean }[] {
+    const fixed = (process.env.WHATSAPP_ADMINS ?? '').split(/[,;]/).map(normalizePhone).filter(Boolean);
+    return [...fixed.map((number) => ({ number, fixed: true })), ...this.state.admins.map((number) => ({ number, fixed: false }))]
+      .map((admin) => ({ ...admin, key: phoneKey(admin.number) }));
+  }
+
   async command([action = '', ...values]: string[], history: DetectedEarthquake[]): Promise<void> {
     try {
       console.log(`\n${await this.run(action.toLowerCase(), values, history)}`);
@@ -122,7 +144,8 @@ export class WhatsAppReports {
     }
   }
 
-  private async run(action: string, values: string[], history: DetectedEarthquake[]): Promise<string> {
+  /** @param chat el chat de WhatsApp que pidió el comando; la prueba llega ahí si no hay grupo de prueba */
+  private async run(action: string, values: string[], history: DetectedEarthquake[], chat = ''): Promise<string> {
     switch (action) {
       case 'vincular': {
         if (this.client.status === 'conectado') return '[WhatsApp] Ya está conectado.';
@@ -133,12 +156,13 @@ export class WhatsAppReports {
       }
 
       case 'grupos':
-        if (values.length > 0) return this.run('grupo', values, history);
+        if (values.length > 0) return this.run('grupo', values, history, chat);
         this.listedGroups = await this.client.groups();
         if (this.listedGroups.length === 0) return '[WhatsApp] El número vinculado no está en ningún grupo.';
         return ['[WhatsApp] Grupos:', ...this.listedGroups.map(({ name, members }, i) => `  ${i + 1}. ${name} (${members} personas)`), 'Elige hasta 3 con sus números, por ejemplo: whatsapp grupo 1 4 5'].join('\n');
 
       case 'grupo': {
+        if (values[0]?.toLowerCase() === 'prueba') return this.chooseTestGroup(values[1] ?? '');
         const numbers = [...new Set(values.join(' ').split(/[\s,]+/).filter((value) => /^\d+$/.test(value)))];
         const chosen = numbers.map((number) => this.listedGroups[Number(number) - 1]);
         if (chosen.length === 0 || chosen.includes(undefined as never)) return '[WhatsApp] Primero escribe "whatsapp grupos" y luego "whatsapp grupo" con números de la lista.';
@@ -160,8 +184,9 @@ export class WhatsAppReports {
 
       case 'prueba': {
         const event = history.find(({ status, isInter }) => status === 'CONFIRMED' && !isInter) ?? { ...EXAMPLE_QUAKE, timeEpoch: Date.now() } as DetectedEarthquake;
-        await this.client.send(await this.client.ownChat(), buildReport(event, 'PRUEBA: sismo'));
-        return '[WhatsApp] Reporte de prueba enviado al chat del propio número.';
+        const { testGroup } = this.state;
+        await this.client.send(testGroup?.id || chat || await this.client.ownChat(), buildReport(event, 'PRUEBA: sismo'));
+        return `[WhatsApp] Reporte de prueba enviado ${testGroup ? `al grupo de prueba "${testGroup.name}"` : chat ? 'a este chat' : 'al chat del propio número'}.`;
       }
 
       case 'activar':
@@ -176,6 +201,23 @@ export class WhatsAppReports {
         this.save();
         return '[WhatsApp] Reportes en pausa.';
 
+      case 'admins':
+        return this.adminList();
+
+      case 'admin': {
+        const verb = values[0]?.toLowerCase();
+        const number = normalizePhone(values.slice(1).join(''));
+        if (!['agregar', 'quitar'].includes(verb) || !number) return '[WhatsApp] Escribe el número con código de país, por ejemplo: whatsapp admin agregar 528331234567 (o admin quitar)';
+        const key = phoneKey(number);
+        if (verb === 'agregar' && !this.isAdmin(number)) this.state.admins.push(number);
+        if (verb === 'quitar') {
+          if (this.admins.some((admin) => admin.key === key && admin.fixed)) return '[WhatsApp] Ese número está en la variable WHATSAPP_ADMINS: quítalo de ahí.';
+          this.state.admins = this.state.admins.filter((admin) => phoneKey(admin) !== key);
+        }
+        this.save();
+        return this.adminList();
+      }
+
       case 'desvincular':
         this.reporter.clear();
         Object.assign(this.state, { enabled: false, groups: [] });
@@ -187,6 +229,8 @@ export class WhatsAppReports {
         return [
           `[WhatsApp] Estado: ${this.client.status}${this.client.linkedNumber ? ` (número ${this.client.linkedNumber})` : ''}`,
           `  Grupos: ${this.groupNames || 'sin elegir'}`,
+          `  Grupo de prueba: ${this.state.testGroup?.name ?? 'ninguno (las pruebas llegan a quien las pide)'}`,
+          `  Administradores: ${this.admins.length}`,
           `  Reportes: ${this.state.enabled ? `activados desde M ${this.state.minMagnitude}` : 'en pausa'}`,
           HELP,
         ].join('\n');
@@ -200,18 +244,37 @@ export class WhatsAppReports {
     return this.state.groups.map(({ name }) => name).join(', ');
   }
 
-  /** Comando escrito en el chat del número consigo mismo; la respuesta llega al mismo chat */
-  private async chatCommand(text: string, chat: string): Promise<void> {
-    const command = parseChatCommand(text);
+  private chooseTestGroup(value: string): string {
+    if (value.toLowerCase() === 'quitar') {
+      this.state.testGroup = null;
+      this.save();
+      return '[WhatsApp] Sin grupo de prueba: las pruebas llegarán a quien las pida.';
+    }
+    const group = /^\d+$/.test(value) ? this.listedGroups[Number(value) - 1] : undefined;
+    if (!group) return '[WhatsApp] Primero escribe "whatsapp grupos" y luego "whatsapp grupo prueba" con un número de la lista.';
+    this.state.testGroup = { id: group.id, name: group.name };
+    this.save();
+    return `[WhatsApp] Grupo de prueba: ${group.name}. Para enviarle un reporte de prueba escribe: whatsapp prueba`;
+  }
+
+  private adminList(): string {
+    const { admins } = this;
+    if (admins.length === 0) return '[WhatsApp] No hay administradores. Agrega uno con: whatsapp admin agregar [número]';
+    return ['[WhatsApp] Pueden dar comandos por WhatsApp:', ...admins.map(({ number, fixed }) => `  +${number}${fixed ? ' (variable WHATSAPP_ADMINS)' : ''}`)].join('\n');
+  }
+
+  /** Comando por WhatsApp; la respuesta llega al mismo chat. En el chat consigo mismo las notas no son comandos */
+  private async chatCommand(text: string, chat: string, fromAdmin = false): Promise<void> {
+    const command = parseChatCommand(text, fromAdmin);
     if (!command) return;
     const { action, values } = command;
-    console.log(`[WhatsApp] Comando desde el chat del número: ${action}`);
-    const reply = (answer: string) => this.client.send(chat, { text: answer.replace(/^\[WhatsApp\]/, `[SismosMex · ${SERVER_NAME}]`) });
+    console.log(`[WhatsApp] Comando por WhatsApp${fromAdmin ? ' de un administrador' : ''}: ${action}`);
+    const reply = (answer: string) => this.client.send(chat, { text: answer.replace(/^\[WhatsApp\]/, '[SismosMex]') });
     try {
       if (action === 'vincular') return await reply('[WhatsApp] Este número ya está vinculado.');
       // Después de desvincular ya no se puede responder
       if (action === 'desvincular') await reply('[WhatsApp] Desvinculando el número...');
-      const answer = await this.run(['estado', 'ayuda'].includes(action) ? '' : action, values, this.getHistory());
+      const answer = await this.run(['estado', 'ayuda'].includes(action) ? '' : action, values, this.getHistory(), chat);
       if (action !== 'desvincular') await reply(answer);
     } catch (err) {
       await reply(`[WhatsApp] ${(err as Error).message}`).catch(() => {});
@@ -220,11 +283,11 @@ export class WhatsAppReports {
 
   /**
    * El mismo número envió un reporte a los grupos desde otro servidor. Para que no lleguen repetidos, la computadora le
-   * deja los envíos a Railway
+   * deja los envíos al servidor en la nube
    */
   private async reportFromAnotherServer(text: string): Promise<void> {
     if (!REPORT_TITLE.test(text) || !this.state.enabled) return;
-    if (ON_RAILWAY) {
+    if (HOSTED) {
       console.warn('[WhatsApp] Otro servidor con este mismo número también envía reportes a los grupos: pausa los reportes de ese servidor.');
       return;
     }
@@ -233,7 +296,7 @@ export class WhatsAppReports {
     this.save();
     const notice = '[WhatsApp] Otro servidor con este mismo número ya envía reportes a los grupos. Los de esta computadora se pausaron para que no lleguen repetidos.';
     console.warn(notice);
-    await this.client.send(await this.client.ownChat(), { text: notice.replace('[WhatsApp]', '[SismosMex · computadora]') }).catch(() => {});
+    await this.client.send(await this.client.ownChat(), { text: notice.replace('[WhatsApp]', '[SismosMex]') }).catch(() => {});
   }
 
   private get file(): string {
@@ -242,9 +305,9 @@ export class WhatsAppReports {
 
   private load(): ReporterState {
     try {
-      return { ...DEFAULT_STATE, groups: [], sent: [], ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
+      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [], ...JSON.parse(fs.readFileSync(this.file, 'utf8')) };
     } catch {
-      return { ...DEFAULT_STATE, groups: [], sent: [] };
+      return { ...DEFAULT_STATE, groups: [], testGroup: null, admins: [], sent: [] };
     }
   }
 

@@ -7,9 +7,9 @@ import { SeismicDetectorEngine } from '../src/server/seedlink/detector.ts';
 import { buildReport, QuakeReporter } from '../src/server/whatsapp/quake-reporter.ts';
 import { distanceToMexicoKm } from '../src/server/whatsapp/report-image.ts';
 import { WhatsAppClient } from '../src/server/whatsapp/whatsapp-client.ts';
-import { defaultWhatsAppDir, normalizePhone, parseChatCommand, WhatsAppReports } from '../src/server/whatsapp/whatsapp-reports.ts';
+import { defaultWhatsAppDir, normalizePhone, parseChatCommand, phoneKey, WhatsAppReports } from '../src/server/whatsapp/whatsapp-reports.ts';
 
-const NO_EVENTS = { onOpen() {}, onOwnChatMessage() {}, onOwnGroupMessage() {} };
+const NO_EVENTS = { onOpen() {}, onOwnChatMessage() {}, onOwnGroupMessage() {}, onDirectMessage() {} };
 
 const NOW = Date.UTC(2026, 11, 9, 1, 30);
 const SETTLE_MS = 45_000;
@@ -305,7 +305,7 @@ test('sin consola: la sesión va al volumen de Railway y el número se vincula c
   assert.equal(connect.mock.callCount(), 1, 'no se piden códigos sin fin');
 });
 
-test('solo se atienden los mensajes del número en su chat consigo mismo y en los grupos de reportes', async (t) => {
+test('se atienden los mensajes del número consigo mismo, sus reportes en los grupos y los chats directos', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const seen = [];
@@ -313,26 +313,37 @@ test('solo se atienden los mensajes del número en su chat consigo mismo y en lo
     onOpen() {},
     onOwnChatMessage: (text, chat) => seen.push(['chat', text, chat]),
     onOwnGroupMessage: (text, group) => seen.push(['grupo', text, group]),
+    onDirectMessage: (text, chat, sender) => seen.push(['directo', text, chat, sender]),
   });
   client.lib = await import('baileys');
-  const socket = { user: { id: '5215512345678:3@s.whatsapp.net', lid: '123456:3@lid' } };
+  const lids = { '999@lid': '5215500000002@s.whatsapp.net' };
+  const socket = {
+    user: { id: '5215512345678:3@s.whatsapp.net', lid: '123456:3@lid' },
+    signalRepository: { lidMapping: { getPNForLID: async (lid) => lids[lid] ?? null } },
+  };
   const now = Math.floor(Date.now() / 1000);
   const receive = (id, remoteJid, message, { fromMe = true, time = now } = {}) =>
-    client.handleOwnMessage(socket, { key: { id, remoteJid, fromMe }, messageTimestamp: time, message });
+    client.handleMessage(socket, { key: { id, remoteJid, fromMe }, messageTimestamp: time, message });
 
-  receive('1', '123456@lid', { conversation: 'grupos' });
-  receive('1', '123456@lid', { conversation: 'grupos' });
-  receive('2', '5215512345678@s.whatsapp.net', { extendedTextMessage: { text: ' activar ' } });
-  receive('3', '123456@lid', { conversation: 'pausar' }, { fromMe: false });
-  receive('4', 'otro@s.whatsapp.net', { conversation: 'pausar' });
-  receive('5', '123456@lid', { conversation: 'pausar' }, { time: now - 3600 });
-  receive('6', 'grupo@g.us', { imageMessage: { caption: '*Sismo M 5.1*' } });
+  await receive('1', '123456@lid', { conversation: 'grupos' });
+  await receive('1', '123456@lid', { conversation: 'grupos' });
+  await receive('2', '5215512345678@s.whatsapp.net', { extendedTextMessage: { text: ' activar ' } });
+  await receive('4', '5215500000001@s.whatsapp.net', { conversation: 'pausar' });
+  await receive('5', '123456@lid', { conversation: 'pausar' }, { time: now - 3600 });
+  await receive('6', 'grupo@g.us', { imageMessage: { caption: '*Sismo M 5.1*' } });
   client.remember('7');
-  receive('7', '123456@lid', { conversation: '[SismosMex · computadora] Grupos:' });
+  await receive('7', '123456@lid', { conversation: '[SismosMex] Grupos:' });
+  // Otras personas: solo los chats directos, con su número aunque WhatsApp solo dé su LID
+  await receive('8', '5215500000001@s.whatsapp.net', { conversation: 'estado' }, { fromMe: false });
+  await receive('9', '999@lid', { conversation: 'grupos' }, { fromMe: false });
+  await receive('10', '888@lid', { conversation: 'grupos' }, { fromMe: false });
+  await receive('11', 'grupo@g.us', { conversation: 'pausar' }, { fromMe: false });
   assert.deepEqual(seen, [
     ['chat', 'grupos', '123456@lid'],
     ['chat', 'activar', '5215512345678@s.whatsapp.net'],
     ['grupo', '*Sismo M 5.1*', 'grupo@g.us'],
+    ['directo', 'estado', '5215500000001@s.whatsapp.net', '5215500000001'],
+    ['directo', 'grupos', '999@lid', '5215500000002'],
   ]);
 });
 
@@ -353,7 +364,7 @@ test('los comandos del chat responden en el mismo chat, y la computadora le deja
   reports.client.groups = async () => [{ id: 'A@g.us', name: 'A', members: 438 }];
   for (const text of ['hola', 'grupos', 'grupo 1', 'activar', 'whatsapp hola']) await reports.chatCommand(text, 'yo@lid');
   assert.deepEqual(sent.map(([jid]) => jid), ['yo@lid', 'yo@lid', 'yo@lid', 'yo@lid']);
-  assert.match(sent[0][1], /^\[SismosMex · computadora\] Grupos:\n {2}1\. A \(438 personas\)/);
+  assert.match(sent[0][1], /^\[SismosMex\] Grupos:\n {2}1\. A \(438 personas\)/);
   assert.match(sent[2][1], /Reportes activados/);
   assert.match(sent[3][1], /No entendí "hola"/);
   assert.equal(reports.state.enabled, true);
@@ -362,5 +373,53 @@ test('los comandos del chat responden en el mismo chat, y la computadora le deja
   assert.equal(reports.state.enabled, true);
   await reports.reportFromAnotherServer('*Sismo M 4.8*\n12 km al Sur de Pinotepa');
   assert.equal(reports.state.enabled, false);
-  assert.match(sent.at(-1)[1], /^\[SismosMex · computadora\] Otro servidor/);
+  assert.match(sent.at(-1)[1], /^\[SismosMex\] Otro servidor/);
+});
+
+test('solo los administradores dan comandos por WhatsApp, y la prueba puede ir a un grupo de prueba', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(console, 'log', () => {});
+  assert.equal(phoneKey('5215500000001'), phoneKey('+52 55 0000 0001'));
+  assert.notEqual(phoneKey('15500000001'), phoneKey('525500000001'));
+
+  const reports = new WhatsAppReports(dir);
+  const sent = [];
+  reports.client.send = async (jid, { text }) => sent.push([jid, text.split('\n')[0]]);
+  reports.client.ownChat = async () => 'yo@s.whatsapp.net';
+  reports.client.groups = async () => ['A', 'B'].map((name) => ({ id: `${name}@g.us`, name, members: 5 }));
+  const direct = (text, sender) => reports.client.events.onDirectMessage(text, `${sender}@s.whatsapp.net`, sender);
+  const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+  direct('estado', '5215500000001');
+  await settle();
+  assert.equal(sent.length, 0, 'un número que no es administrador no recibe respuesta');
+
+  await reports.command(['admin', 'agregar', '+52', '55', '0000', '0001'], []);
+  assert.equal(reports.isAdmin('5215500000001'), true);
+  direct('hola', '5215500000001');
+  await settle();
+  assert.deepEqual(sent.at(-1), ['5215500000001@s.whatsapp.net', '[SismosMex] No entendí "hola". Los comandos son:']);
+
+  // Sin grupo de prueba, la prueba llega a quien la pide
+  direct('prueba', '5215500000001');
+  await settle();
+  await settle();
+  assert.deepEqual(sent.slice(-2).map(([jid]) => jid), ['5215500000001@s.whatsapp.net', '5215500000001@s.whatsapp.net']);
+  assert.match(sent.at(-1)[1], /a este chat/);
+
+  await reports.command(['grupos'], []);
+  await reports.command(['grupo', 'prueba', '2'], []);
+  assert.deepEqual(reports.state.testGroup, { id: 'B@g.us', name: 'B' });
+  assert.deepEqual(reports.state.groups, [], 'el grupo de prueba no recibe reportes reales');
+  await reports.command(['prueba'], []);
+  assert.deepEqual(sent.at(-1), ['B@g.us', '*PRUEBA: sismo M 5.2*']);
+  await reports.command(['grupo', 'prueba', 'quitar'], []);
+  assert.equal(reports.state.testGroup, null);
+
+  await reports.command(['admin', 'quitar', '525500000001'], []);
+  assert.equal(reports.isAdmin('5215500000001'), false);
+  process.env.WHATSAPP_ADMINS = '525500000003';
+  t.after(() => delete process.env.WHATSAPP_ADMINS);
+  assert.equal(reports.isAdmin('5215500000003'), true, 'también los de la variable WHATSAPP_ADMINS');
 });

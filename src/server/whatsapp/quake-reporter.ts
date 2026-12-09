@@ -47,6 +47,10 @@ export interface SentReport {
 export interface ReporterState {
   enabled: boolean;
   groups: { id: string; name: string }[];
+  // Recibe los reportes de prueba, nunca los reales
+  testGroup?: { id: string; name: string } | null;
+  // Números agregados con "whatsapp admin agregar"
+  admins: string[];
   minMagnitude: number;
   sent: SentReport[];
 }

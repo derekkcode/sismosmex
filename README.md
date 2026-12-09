@@ -86,8 +86,11 @@ En la consola del servidor:
 3. `whatsapp grupos` y `whatsapp grupo 1 4 5` eligen hasta tres grupos; `whatsapp activar` empieza a enviar.
 
 `whatsapp magnitud`, `whatsapp pausar` y `whatsapp desvincular` cambian la magnitud mínima (4.5), detienen los envíos y
-cierran la sesión. Los mismos comandos, sin la palabra `whatsapp`, se pueden escribir en el chat del número consigo
-mismo, y la respuesta llega ahí. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`):
+cierran la sesión. Los mismos comandos, sin la palabra `whatsapp`, se pueden escribir por WhatsApp, y la respuesta llega
+al mismo chat: en el chat del número consigo mismo o desde el número de un administrador. Los administradores se ponen
+en la variable `WHATSAPP_ADMINS` (números con código de país, separados por comas) o con `whatsapp admin agregar
+[número]`; los mensajes de cualquier otro número se ignoran. `whatsapp grupo prueba [n]` elige un grupo que recibe los
+reportes de `whatsapp prueba`, nunca los reales. La sesión se guarda fuera del proyecto (`~/.sismosmex/whatsapp`, o `WHATSAPP_DIR`):
 equivale a una contraseña. Se conserva al reiniciar o actualizar el servidor.
 
 En Railway, donde no hay consola:
@@ -97,7 +100,7 @@ En Railway, donde no hay consola:
    espacios. `whatsapp` en la consola de una computadora donde ya esté vinculado muestra el número como lo usa WhatsApp.
 3. Al arrancar aparece en los registros un código de 8 letras. En el teléfono del chip: WhatsApp > Dispositivos
    vinculados > Vincular un dispositivo > Vincular con el número de teléfono, y escribe el código.
-4. En el chat del chip consigo mismo escribe `grupos`, `grupo 1 2 3` y `activar`.
+4. En el chat del chip consigo mismo, o desde un administrador, escribe `grupos`, `grupo 1 2 3` y `activar`.
 
 Usa un solo servidor con el número (`whatsapp desvincular` en la computadora). Si la computadora ve que otro servidor
 envía reportes a los grupos, pausa los suyos para que no lleguen repetidos.

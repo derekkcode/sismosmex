@@ -2,8 +2,9 @@
  * CONEXIÓN CON WHATSAPP COMO DISPOSITIVO VINCULADO (EL MISMO MECANISMO DE WHATSAPP WEB)
  *
  * La sesión vinculada equivale a una contraseña: se guarda fuera del proyecto, y el código QR o de vinculación solo se
- * muestra en la consola del servidor, nunca por la red. De los mensajes del número solo se leen los del chat consigo
- * mismo (los comandos) y los que el mismo número envía a los grupos de reportes; ninguno se guarda.
+ * muestra en la consola del servidor, nunca por la red. De los mensajes del número solo se leen los comandos (del chat
+ * consigo mismo y de los chats directos, que solo se atienden si los envía un administrador) y los que el mismo número
+ * envía a los grupos de reportes; ninguno se guarda.
  */
 
 import fs from 'fs';
@@ -38,6 +39,8 @@ export interface WhatsAppEvents {
   onOwnChatMessage: (text: string, chat: string) => void;
   /** Mensaje que este mismo número envió a un grupo de reportes desde otro dispositivo o servidor */
   onOwnGroupMessage: (text: string, group: string) => void;
+  /** Mensaje de otra persona en un chat directo, con el número que lo envía */
+  onDirectMessage: (text: string, chat: string, sender: string) => void;
 }
 
 export class WhatsAppClient {
@@ -116,11 +119,7 @@ export class WhatsAppClient {
     socket.ev.on('messages.upsert', ({ messages }) => {
       if (this.socket !== socket) return;
       for (const message of messages) {
-        try {
-          this.handleOwnMessage(socket, message);
-        } catch (err) {
-          console.warn(`[WhatsApp] No se pudo leer un mensaje: ${(err as Error).message}`);
-        }
+        this.handleMessage(socket, message).catch((err) => console.warn(`[WhatsApp] No se pudo leer un mensaje: ${err.message}`));
       }
     });
   }
@@ -189,17 +188,32 @@ export class WhatsAppClient {
     }).catch((err) => console.warn(`[WhatsApp] No se pudo pedir el código de vinculación: ${err.message}`));
   }
 
-  private handleOwnMessage(socket: WASocket, message: WAMessage): void {
+  private async handleMessage(socket: WASocket, message: WAMessage): Promise<void> {
     const { key } = message;
-    if (!key.fromMe || !key.id || !key.remoteJid || this.knownIds.has(key.id)) return;
+    if (!key.id || !key.remoteJid || this.knownIds.has(key.id)) return;
     this.remember(key.id);
-    const { normalizeMessageContent, toNumber } = this.lib!;
+    const { isLidUser, isPnUser, normalizeMessageContent, toNumber } = this.lib!;
     if (Date.now() - toNumber(message.messageTimestamp as number) * 1000 > MAX_COMMAND_AGE_MS) return;
     const content = normalizeMessageContent(message.message);
     const text = (content?.conversation || content?.extendedTextMessage?.text || content?.imageMessage?.caption || '').trim();
     if (!text) return;
-    if (this.isReportGroup(key.remoteJid)) this.events.onOwnGroupMessage(text, key.remoteJid);
-    else if (this.isOwnChat(socket, key)) this.events.onOwnChatMessage(text, key.remoteJid);
+    if (key.fromMe) {
+      if (this.isReportGroup(key.remoteJid)) this.events.onOwnGroupMessage(text, key.remoteJid);
+      else if (this.isOwnChat(socket, key)) this.events.onOwnChatMessage(text, key.remoteJid);
+      return;
+    }
+    // De otras personas solo cuentan los chats directos, y quién escribe
+    if (!isPnUser(key.remoteJid) && !isLidUser(key.remoteJid)) return;
+    const sender = await this.phoneOf(socket, key);
+    if (sender) this.events.onDirectMessage(text, key.remoteJid, sender);
+  }
+
+  /** El número de quien escribe; WhatsApp a veces solo da su identificador interno (LID) */
+  private async phoneOf(socket: WASocket, key: WAMessage['key']): Promise<string> {
+    const { isLidUser, isPnUser, jidDecode } = this.lib!;
+    const phoneJid = [key.remoteJid, key.remoteJidAlt].find((jid) => isPnUser(jid ?? undefined)) ??
+      (isLidUser(key.remoteJid!) ? await socket.signalRepository.lidMapping.getPNForLID(key.remoteJid!) : null);
+    return phoneJid ? jidDecode(phoneJid)?.user ?? '' : '';
   }
 
   /** El chat consigo mismo puede llegar con el número o con el identificador interno (LID) */

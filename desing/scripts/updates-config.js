@@ -73,7 +73,7 @@ export const UPDATES_CONFIG = {
             "Zoom automático que sigue solo ondas sísmicas; Costa Rica requiere detección confirmada por el servidor.",
             "El narrador solo habla durante un sismo activo; se eliminó la alerta por aceleración sin sismo declarado.",
             "El narrador ya no se solapa; mejoras de interfaz, ajustes y catálogo de estaciones.",
-            "Corrección del build de despliegue en Railway."
+            "Corrección del build de despliegue del servidor."
           ],
           translations: {
             en: [
@@ -85,7 +85,7 @@ export const UPDATES_CONFIG = {
               "Automatic zoom follows only seismic waves; Costa Rica requires server-confirmed detection.",
               "The narrator speaks only during an active earthquake; removed the acceleration alert without a declared earthquake.",
               "The narrator no longer overlaps; interface, settings and station catalog improvements.",
-              "Fixed the Railway deployment build."
+              "Fixed the server deployment build."
             ],
             ja: [
               "検出：少なくとも6つの独立した観測点があり、残差RMSが1秒の場合にのみ地震を発表します。",
@@ -96,7 +96,7 @@ export const UPDATES_CONFIG = {
               "自動ズームは地震波のみに追従します。コスタリカはサーバーで確認された検出が必要です。",
               "ナレーションは地震の発生中のみ再生されます。宣言されていない加速度による警報を削除しました。",
               "ナレーションの重なりを修正。インターフェース、設定、観測点カタログを改善。",
-              "Railwayへのデプロイビルドを修正しました。"
+              "サーバーのデプロイビルドを修正しました。"
             ]
           }
         },
