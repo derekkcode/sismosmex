@@ -63,6 +63,21 @@ const SPANISH_UNITS = [
 ];
 const SPANISH_TENS = ['', '', '', 'treinta', 'cuarenta', 'cincuenta', 'sesenta', 'setenta', 'ochenta', 'noventa'];
 
+// Abreviaturas de estados que usan los nombres de lugar, para que la voz diga el nombre completo
+const STATE_NAMES = {
+  Gro: 'Guerrero', Oax: 'Oaxaca', Chis: 'Chiapas', Mich: 'Michoacán', Col: 'Colima', Ver: 'Veracruz', Pue: 'Puebla',
+  Jal: 'Jalisco', Mor: 'Morelos', Edomex: 'Estado de México', CDMX: 'Ciudad de México', BCS: 'Baja California Sur',
+  BC: 'Baja California', GRO: 'Guerrero', OAX: 'Oaxaca', CHIS: 'Chiapas', MICH: 'Michoacán', COL: 'Colima',
+  VER: 'Veracruz', PUE: 'Puebla', JAL: 'Jalisco', MOR: 'Morelos', MEX: 'Estado de México',
+};
+
+/** Un lugar como se dice en voz: estados completos y, en español, "kilómetros" en vez de "km" */
+export function spokenPlace(place) {
+  let text = String(place || '').replace(/,\s*([A-Za-z]+)\.?\s*$/, (match, abbr) => (STATE_NAMES[abbr] ? `, ${STATE_NAMES[abbr]}` : match));
+  if (getLanguage() === 'es') text = text.replace(/(\d+)\s*km\b/gi, '$1 kilómetros');
+  return text;
+}
+
 export class SeismicNarratorClient {
   constructor(options = {}) {
     this.enabled = true;
@@ -499,7 +514,7 @@ export class SeismicNarratorClient {
     }
 
     const mag = Number(event.magnitude || event.mag || 0).toFixed(1);
-    const loc = event.location || t('narr.bulletin.defaultLoc');
+    const loc = spokenPlace(event.location) || t('narr.bulletin.defaultLoc');
     const depth = Math.round(event.depth || 15);
     const reportNum = event.reportNumber || 1;
     const isUpdate = reportNum > 1;

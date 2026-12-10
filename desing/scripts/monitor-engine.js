@@ -10,6 +10,8 @@ import { formatIntensity, getAutoZoomEnabled, getIntensityScale, UI_FONT } from 
 import { estimatedIntensity } from '/desing/scripts/quake-panel.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
+import { frontRadiusKm, MAX_SCENARIO_DISTANCE_KM, shakingFraction, stationArrival } from '/desing/scripts/quake-scenario.js';
+import { monitorNow } from '/desing/scripts/sim-clock.js';
 
 export const MERCALLI_ROMAN = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
 
@@ -47,6 +49,9 @@ export function hexToRgba(hex, alpha = 1.0) {
 // Desde aquí un sismo es moderado y suena meow.mp3
 const MODERATE = { intensity: 4, magnitude: 5 };
 
+// Locución de los reportes que corrigen un sismo ya anunciado
+const NARRATION = { magnitudeStep: 0.3, epicenterKm: 30, minGapMs: 20000, intensityRegions: 3 };
+
 // Un epicentro se considera recalculado si se mueve al menos esta distancia (cerca de 1 km)
 const EPICENTER_STEP_DEG = 0.01;
 
@@ -70,44 +75,26 @@ const STATION_PULSE = { durationMs: 1200, alpha: 0.6, radiusKm: 65, minHeight: 0
 
 // Estados y países coloreados según la intensidad máxima que les produce un sismo confirmado
 const LAND_COLOR = '#27342b';
-const REGION = {
+// Mapa de intensidades de un sismo confirmado: se colorea solo la zona donde se siente, no estados completos
+const SHAKE_MAP = {
   minIntensity: 2,
-  epicentralKm: 100, // hasta aquí, el estado más cercano al epicentro recibe la intensidad máxima del sismo
+  epicentralKm: 100, // alrededor del epicentro la intensidad sube hasta la máxima estimada del sismo
+  stationFalloffKm: 25, // lo que registró una estación se extiende a su alrededor, un grado menos cada 25 km
+  cellDeg: 0.025, // tamaño de cada celda del cálculo (~2.8 km)
+  maxCells: 520, // celdas por lado como máximo; en sismos muy grandes las celdas crecen
+  hexKm: 15, // radio de los hexágonos con los que se colorea
+  maxHexes: 12000, // en sismos muy grandes los hexágonos crecen para no pasar de esta cantidad
   opacity: 0.85,
-  stroke: 'rgba(255, 255, 255, 0.55)',
+  stroke: 'rgba(180, 205, 190, 0.40)',
   refreshMs: 500,
   countries: new Set(['Guatemala', 'Belize', 'El Salvador', 'Honduras', 'Nicaragua', 'Costa Rica', 'Panama']),
 };
+const KM_PER_DEG = 111.32;
 
-const outerRings = (geometry) =>
-  geometry?.type === 'Polygon' ? [geometry.coordinates[0]] : geometry?.type === 'MultiPolygon' ? geometry.coordinates.map((p) => p[0]) : [];
-
-function isInsideRing(lon, lat, ring) {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (yi > lat !== yj > lat && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-
-const isInsideRegion = (lon, lat, region) => outerRings(region.geometry).some((ring) => isInsideRing(lon, lat, ring));
-
-/** Distancia (km) de un punto al lugar más cercano de una región; 0 si está dentro */
-function distanceToRegionKm(lon, lat, region) {
-  if (isInsideRegion(lon, lat, region)) return 0;
-  const cos = Math.cos((lat * Math.PI) / 180);
-  let best = Infinity;
-  for (const ring of outerRings(region.geometry)) {
-    for (const [x, y] of ring) best = Math.min(best, Math.hypot(y - lat, (x - lon) * cos));
-  }
-  return best * 111;
-}
-
-function mixHex(hex, base, weight) {
+/** Mezcla de dos colores hexadecimales, como [r, g, b] */
+function mixRgb(hex, base, weight) {
   const channel = (color, i) => parseInt(color.slice(1 + i * 2, 3 + i * 2), 16);
-  return `rgb(${[0, 1, 2].map((i) => Math.round(channel(hex, i) * weight + channel(base, i) * (1 - weight))).join(', ')})`;
+  return [0, 1, 2].map((i) => Math.round(channel(hex, i) * weight + channel(base, i) * (1 - weight)));
 }
 
 export function getIntensityTheme(intVal) {
@@ -211,10 +198,11 @@ export class SeismicMonitorEngine {
     this.tsunamiCoasts = [];
     this.coastlineFinder = null;
 
-    // Intensidad con la que se colorea cada estado o país durante un sismo (región del mapa -> intensidad)
-    this.regionIntensities = new Map();
-    this.stationRegions = new Map();
-    this.lastRegionUpdate = -Infinity;
+    // Mapa de intensidades de los sismos confirmados (malla geográfica) y su imagen para dibujarlo
+    this.shakeMap = null;
+    this.shakeHexes = null;
+    this.shakeMapKey = '';
+    this.lastShakeMapUpdate = -Infinity;
 
     // Red de estaciones sísmicas y acelerográficas
     this.stations = [];
@@ -992,6 +980,8 @@ export class SeismicMonitorEngine {
     if (!this.audioManager) return;
     const ev = targetEvent || this.state.activeEvent;
     if (!ev) return;
+    // Solo suena con el sismo detectado y confirmado; mientras se calcula, no
+    if (ev.confirmed !== true && ev.status !== 'CONFIRMED') return;
 
     if (!this.playedModerateMeowEvents) {
       this.playedModerateMeowEvents = new Set();
@@ -1079,6 +1069,9 @@ export class SeismicMonitorEngine {
 
     const isSim = Boolean(eventData.isSimulation || (eventData.source && eventData.source.toLowerCase().includes('simula')));
     this.state.simulationMode = isSim;
+    // Simulación realista del servidor (comando sim): los reportes y la confirmación llegan del servidor como en un
+    // sismo real, y la sacudida de las estaciones la lleva el escenario desde el origen
+    const scenarioDriven = Boolean(eventData.simulationId);
 
     // Estado 3: Evento Declarado o en Evaluación
     this.state.mode = elapsedSec > 4.0 ? "EVALUATION" : "DECLARED";
@@ -1109,7 +1102,7 @@ export class SeismicMonitorEngine {
     // Determinar si es una nueva detección que debe iniciar con estimación preliminar
     // (apenas se detecta el sismo se inicia la detección con el hipocentro / primera estación,
     // y el monitor busca el epicentro exacto, ajusta la profundidad y la magnitud progresivamente)
-    const isNewDetection = simulated && elapsedSec < 4.0 && !eventData.isLocked && (!eventData.reportNumber || eventData.reportNumber <= 1);
+    const isNewDetection = simulated && !scenarioDriven && elapsedSec < 4.0 && !eventData.isLocked && (!eventData.reportNumber || eventData.reportNumber <= 1);
 
     let initialLat = targetLat;
     let initialLon = targetLon;
@@ -1151,7 +1144,7 @@ export class SeismicMonitorEngine {
         startTimeEpoch: eventData.timeEpoch || (eventData.detectedAt ? new Date(eventData.detectedAt).getTime() : Date.now()),
         lastReportTime: now,
         lastRefineTime: now,
-        reportNumber: isNewDetection ? 1 : Math.max(1, Math.min(6, Math.floor(elapsedSec / 8) + 1)),
+        reportNumber: isNewDetection ? 1 : scenarioDriven ? (eventData.reportNumber || 1) : Math.max(1, Math.min(6, Math.floor(elapsedSec / 8) + 1)),
         pRadiusKm: elapsedSec * 6.0,
         sRadiusKm: elapsedSec * 3.5,
         pSpeedKm: 6.0,  // Velocidad de Onda P: ~6.0 km/s
@@ -1162,6 +1155,7 @@ export class SeismicMonitorEngine {
         refinementStep: isNewDetection ? 0 : Math.min(4, Math.floor(elapsedSec / 3.0)),
         recordedStations: eventData.recordedStations ? { ...eventData.recordedStations } : {},
         simulated,
+        scenarioDriven,
         serverConfirmed: trustedServerPayload,
       };
 
@@ -1186,7 +1180,7 @@ export class SeismicMonitorEngine {
     this.state.activeEvent = this.state.activeEvents[this.state.activeEvents.length - 1];
 
     // Solo las simulaciones pueden confirmarse automáticamente; los eventos reales requieren confirmación del servidor.
-    if (simulated && !isConfirmed) {
+    if (simulated && !isConfirmed && !scenarioDriven) {
       setTimeout(() => {
         if (this.state.activeEvents?.some(e => e.id === targetId && !e.confirmed && (e.status === 'PRELIMINARY' || e.status === 'IN_PROGRESS'))) {
           this.confirmCurrentEvent({ id: targetId });
@@ -1214,11 +1208,10 @@ export class SeismicMonitorEngine {
       });
     }
 
-    // Actualizar nombre según coordenadas
-    activeEv.location = this.resolveMexicanLocation(
-      activeEv.lat,
-      activeEv.lon
-    );
+    // Nombre del lugar: el que calculó el servidor (con el nombre completo del estado) o, si no lo trae, el local
+    activeEv.location = eventData.location && !isNewDetection
+      ? eventData.location
+      : this.resolveMexicanLocation(activeEv.lat, activeEv.lon);
 
     // Calcular sectorización de alertas (cajas delimitadoras)
     if (isConfirmed) {
@@ -1227,32 +1220,24 @@ export class SeismicMonitorEngine {
       this.updateAlertSectorization();
     }
 
-    // Reproducir alerta sonora de detección sísmica (deteccion.mp3) una sola vez por evento activo
-    if (!this.playedEventAudio) this.playedEventAudio = new Set();
-    const evId = activeEv.id || `${lat}_${lon}`;
-    if (!this.playedEventAudio.has(evId)) {
-      this.playedEventAudio.add(evId);
-      if (eventData.isAlert !== false && !eventData.isMicro) {
-        this.audioManager.playEarthquakeDeclared();
-        // Locución metódica del boletín sísmico inicial (Plantilla 3)
-        setTimeout(() => {
-          this.audioManager.narrateBulletin(activeEv);
-        }, 1100);
-      }
-    }
+    if (eventData.isLocked) activeEv.isLocked = true; // reporte final: ya no cambia
+    if (eventData.isAlert !== undefined) activeEv.isAlert = eventData.isAlert;
+    if (eventData.isMicro !== undefined) activeEv.isMicro = eventData.isMicro;
+    this.announceDetection(activeEv);
 
     this.checkAndPlayModerateMeow(activeEv, intVal);
 
     // Centrar automáticamente con animación suave sobre el epicentro
     this.smoothFlyTo(lat, lon, 1.45, 1200);
 
-    // Reiniciar marcas de estaciones. Un sismo real continúa el movimiento que lo reveló: sus pulsos no se repiten
-    if (isSim) {
+    // Reiniciar marcas de estaciones. Un sismo real continúa el movimiento que lo reveló: sus pulsos no se repiten.
+    // La simulación realista tampoco: sus estaciones ya se están moviendo desde antes de declarar el sismo
+    if (isSim && !scenarioDriven) {
       this.stationPulses = [];
       this.resetStationMotions();
     }
     if (this.latchedAbnormalStations) this.latchedAbnormalStations.clear();
-    if (isSim) {
+    if (isSim && !scenarioDriven) {
       this.stations.forEach((st) => {
         st.swaveHitTime = 0;
         st.simStaltaTriggered = false;
@@ -1264,6 +1249,39 @@ export class SeismicMonitorEngine {
     }
 
     this.onStateChange(this.getStateSnapshot());
+  }
+
+  /**
+   * El sonido de detección (deteccion.mp3) suena una sola vez, cuando ya se ubicó el epicentro (sismo
+   * confirmado) y no mientras se calcula. Le sigue la locución del boletín, solo en los que alertan.
+   */
+  announceDetection(ev) {
+    if (!ev || (ev.confirmed !== true && ev.status !== 'CONFIRMED')) return;
+    if (!this.playedEventAudio) this.playedEventAudio = new Set();
+    if (this.playedEventAudio.has(ev.id)) return;
+    this.playedEventAudio.add(ev.id);
+    this.audioManager.playEarthquakeDeclared();
+    if (ev.isAlert !== false && !ev.isMicro) {
+      // Locución metódica del boletín sísmico inicial (Plantilla 3)
+      ev.narratedBulletin = { mag: ev.mag, lat: ev.lat, lon: ev.lon, at: Date.now(), final: Boolean(ev.isLocked) };
+      setTimeout(() => this.audioManager.narrateBulletin(ev), 1100);
+    }
+  }
+
+  /**
+   * Locución de un reporte nuevo, ya con la detección anunciada. Para no hablar sin parar mientras el sismo se
+   * corrige, solo se narra si la magnitud cambió 0.3 o más o el epicentro se movió más de 30 km (y pasaron 20 s
+   * desde la locución anterior), o si es el reporte final.
+   */
+  narrateReportUpdate(ev, estimate) {
+    const last = ev.narratedBulletin;
+    if (!last || last.final) return;
+    const isFinal = Boolean(estimate.isLocked);
+    const movedKm = Math.hypot(ev.lat - last.lat, (ev.lon - last.lon) * Math.cos((ev.lat * Math.PI) / 180)) * 111;
+    const significant = Math.abs(ev.mag - last.mag) >= NARRATION.magnitudeStep || movedKm > NARRATION.epicenterKm;
+    if (!isFinal && (!significant || Date.now() - last.at < NARRATION.minGapMs)) return;
+    ev.narratedBulletin = { mag: ev.mag, lat: ev.lat, lon: ev.lon, at: Date.now(), final: isFinal };
+    setTimeout(() => this.audioManager.narrateBulletin(ev), 800);
   }
 
   /** Cambia el epicentro de un sismo en curso. Un cambio real es lo único que hace sonar estimacion.mp3 */
@@ -1287,6 +1305,12 @@ export class SeismicMonitorEngine {
     }
 
     let changed = false;
+
+    // En la simulación realista el origen también se corrige con cada reporte: los frentes de onda lo siguen
+    if (ev.scenarioDriven && Number.isFinite(estimate.timeEpoch) && Number.isFinite(ev.startTimeEpoch)) {
+      ev.startTime += estimate.timeEpoch - ev.startTimeEpoch;
+      ev.startTimeEpoch = estimate.timeEpoch;
+    }
 
     if (estimate.latitude !== undefined && estimate.longitude !== undefined) {
       changed = this.recalculateEpicenter(ev, estimate.latitude, estimate.longitude);
@@ -1334,12 +1358,8 @@ export class SeismicMonitorEngine {
     if (changed) {
       ev.lastReportTime = performance.now();
       this.checkAndPlayModerateMeow(ev, ev.maxIntensity);
-      // Locución de actualización del boletín si cambió significativamente la magnitud o el reporte
-      if (estimate.reportNumber && estimate.reportNumber > 1) {
-        setTimeout(() => {
-          this.audioManager.narrateBulletin(ev);
-        }, 800);
-      }
+      if (estimate.isLocked) ev.isLocked = true;
+      if (estimate.reportNumber && estimate.reportNumber > 1) this.narrateReportUpdate(ev, estimate);
     }
 
     // SIEMPRE notificar el cambio de estado para actualizar de inmediato la tarjeta en la interfaz
@@ -1412,6 +1432,7 @@ export class SeismicMonitorEngine {
     ev.maxIntensity = Math.min(maxTheoreticalInt, Math.max(1, rawInt));
     this.state.highestIntensity = ev.maxIntensity;
 
+    this.announceDetection(ev);
     this.checkAndPlayModerateMeow(ev);
 
     // Las cajas delimitadoras de alerta parpadeantes DESAPARECEN de inmediato
@@ -1552,7 +1573,10 @@ export class SeismicMonitorEngine {
       mag: ev.mag,
       magnitude: ev.mag,
       location: ev.location || this.resolveMexicanLocation(ev.lat, ev.lon),
-      time: ev.time || ev.timeStr || new Date().toISOString(),
+      // Fecha y hora del origen (timeStr solo trae la hora y rompía la fecha en el historial)
+      time: ev.time || new Date(Number.isFinite(ev.startTimeEpoch) ? ev.startTimeEpoch : Date.now()).toISOString(),
+      timeEpoch: Number.isFinite(ev.startTimeEpoch) ? ev.startTimeEpoch : undefined,
+      isLocked: ev.isLocked,
       maxIntensity: ev.maxIntensity || this.state.highestIntensity || this.state.realtimeMaxInt || 1,
       maxPga: ev.maxPga || this.state.maxPga || 0.1,
       status: 'CONFIRMED',
@@ -1700,27 +1724,175 @@ export class SeismicMonitorEngine {
     }
   }
 
+  // =========================================================================
+  // SIMULACIÓN REALISTA (COMANDO sim DEL SERVIDOR)
+  // =========================================================================
+
+  /**
+   * Sismo simulado que mueve las estaciones desde su origen, antes y después de que se declare.
+   * @param scenario { id, latitude, longitude, depth, magnitude, originMs, stations? } con `originMs` en la hora del
+   *   monitor y `stations` los códigos de las estaciones que lo registran (las de México aunque no transmitan)
+   */
+  setScenario(scenario) {
+    const codes = Array.isArray(scenario.stations) ? scenario.stations.map((code) => String(code).trim().toUpperCase()) : null;
+    this.scenario = { ...scenario, stationCodes: codes ? new Set(codes) : null, arrivals: new Map(), narrated: false };
+    this.state.simulationMode = true;
+    this.stationPulses = [];
+    this.resetStationMotions();
+    this.resetSimulatedStations();
+  }
+
+  clearScenario() {
+    if (!this.scenario) return;
+    this.scenario = null;
+    if (!this.state.activeEvent) {
+      this.state.simulationMode = false;
+      this.stationPulses = [];
+      this.resetStationMotions();
+      this.resetSimulatedStations();
+    }
+  }
+
+  resetSimulatedStations() {
+    this.stations.forEach((st) => {
+      st.swaveHitTime = 0;
+      st.simStaltaTriggered = false;
+      st.simPga = 0.0;
+      st.simInt = 0;
+      st.simAmp = 0.0;
+      st.maxEventInt = 0;
+    });
+  }
+
+  /** Intensidad Mercalli de una aceleración (gal) */
+  intensityOfPga(pgaGal) {
+    return pgaToMercalli(pgaGal);
+  }
+
+  /** true cuando las estaciones muestran la sacudida simulada en lugar de sus datos en vivo */
+  isSimulatedMotion() {
+    return Boolean(this.scenario) || Boolean(this.state.activeEvent && this.state.simulationMode);
+  }
+
+  /**
+   * true si la estación registra el sismo simulado: las que indicó el servidor (todas las de México y las
+   * de otros países que transmiten); sin esa lista, todas
+   */
+  recordsScenario(st) {
+    const codes = this.scenario?.stationCodes;
+    return Boolean(this.scenario) && (!codes || codes.has((st.code || '').trim().toUpperCase()));
+  }
+
+  /** Llegadas del escenario a una estación (se calculan una sola vez) */
+  scenarioArrival(st) {
+    const key = (st.fullCode || st.code || '').trim().toUpperCase();
+    let arrival = this.scenario.arrivals.get(key);
+    if (!arrival) {
+      arrival = stationArrival(this.scenario, st);
+      this.scenario.arrivals.set(key, arrival);
+    }
+    return arrival;
+  }
+
+  /** Sacudida de cada estación según las ondas P y S que ya le llegaron */
+  updateScenarioMotion() {
+    const scenario = this.scenario;
+    if (!scenario) return;
+    const now = performance.now();
+    const tSec = (monitorNow() - scenario.originMs) / 1000;
+    for (const st of this.stations) {
+      if (!Number.isFinite(Number(st.lat)) || !Number.isFinite(Number(st.lon)) || !this.recordsScenario(st)) {
+        st.simPga = 0;
+        st.simAmp = 0;
+        st.simInt = 0;
+        st.simStaltaTriggered = false;
+        continue;
+      }
+      const arrival = this.scenarioArrival(st);
+      const fraction = arrival.distKm <= MAX_SCENARIO_DISTANCE_KM ? shakingFraction(arrival, scenario.magnitude, tSec) : 0;
+      // La aceleración sigue la envolvente de la sacudida, sin saltos de un instante a otro
+      const pga = arrival.peakGal * fraction;
+      const isAm = SeismicMonitorEngine.isRaspberryShake(st);
+      st.simPga = pga >= 0.001 ? Number(pga.toFixed(3)) : 0;
+      st.simAmp = st.simPga * (tSec < arrival.sSec ? 40 : 100);
+      st.simInt = pgaToMercalli(pga);
+      st.simStaltaTriggered = fraction > 0 && pga >= (isAm ? 0.3 : 0.02);
+      if (fraction > 0 && tSec >= arrival.sSec && !st.swaveHitTime) st.swaveHitTime = now;
+
+      if (st.simInt > 0) this.checkAndTriggerStationIntensityPulse(st, st.simInt, st.simPga);
+      // La primera estación que siente el sismo se anuncia, como con los datos en vivo
+      if (!scenario.narrated && !isAm && pga >= 0.7) {
+        scenario.narrated = true;
+        this.audioManager?.narrateTrigger(st);
+      }
+    }
+  }
+
+  /** Registra en el sismo en curso la intensidad que alcanzó cada estación del escenario */
+  recordScenarioStations(ev, regionMap) {
+    let maxPga = 0;
+    let maxInt = 1;
+    if (!ev.recordedStations) ev.recordedStations = {};
+    for (const st of this.stations) {
+      const pga = Number(st.simPga || 0);
+      const intensity = Number(st.simInt || 0);
+      if (intensity < 1) continue;
+      if (!SeismicMonitorEngine.isRaspberryShake(st)) {
+        if (intensity > (st.maxEventInt || 0)) st.maxEventInt = intensity;
+        const code = (st.code || '').trim().toUpperCase();
+        const prev = ev.recordedStations[code];
+        if (code && (!prev || intensity > prev.int || (intensity === prev.int && pga > prev.pga))) {
+          ev.recordedStations[code] = { code, lat: st.lat, lon: st.lon, site: st.site || code, state: st.state, int: intensity, pga: Number(pga.toFixed(3)) };
+        }
+      }
+      const region = st.state || st.site || t('geo.seismicRegion');
+      if (!regionMap.has(region) || regionMap.get(region).int < intensity) regionMap.set(region, { name: region, int: intensity, pga });
+      maxPga = Math.max(maxPga, pga);
+      maxInt = Math.max(maxInt, intensity);
+    }
+    return { maxPga, maxInt };
+  }
+
+  /** Máximos por estado de un sismo en curso (se olvidan los de sismos que ya terminaron) */
+  eventRegionPeaks(ev) {
+    if (!this.regionPeaks) this.regionPeaks = new Map();
+    for (const id of this.regionPeaks.keys()) {
+      if (!(this.state.activeEvents || []).some((active) => active.id === id)) this.regionPeaks.delete(id);
+    }
+    if (!this.regionPeaks.has(ev.id)) this.regionPeaks.set(ev.id, { regions: new Map(), maxInt: 1, maxPga: 0 });
+    return this.regionPeaks.get(ev.id);
+  }
+
   updateSimulation(dt) {
     this.state.simTime += dt;
 
     // Actualización continua de sectorización de alertas (cajas delimitadoras)
     this.updateAlertSectorization();
 
+    // Sacudida de las estaciones en una simulación realista: empieza en el origen, antes de que se declare el sismo
+    this.updateScenarioMotion();
+
     if (this.state.activeEvent) {
       const ev = this.state.activeEvent;
       const now = performance.now();
       const elapsedS = (now - ev.startTime) / 1000;
 
-      // FÓRMULA OFICIAL DE FRENTES DE ONDA:
-      // Radio P = (Tiempo_actual - Tiempo_origen) * 6.0 km/s
-      // Radio S = (Tiempo_actual - Tiempo_origen) * 3.5 km/s
-      ev.pRadiusKm = elapsedS * ev.pSpeedKm;
-      ev.sRadiusKm = elapsedS * ev.sSpeedKm;
+      if (ev.scenarioDriven) {
+        // Frentes desde el hipocentro estimado con el modelo de tiempos de viaje (la P se acelera al pasar al manto)
+        ev.pRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'P');
+        ev.sRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'S');
+      } else {
+        // FÓRMULA OFICIAL DE FRENTES DE ONDA:
+        // Radio P = (Tiempo_actual - Tiempo_origen) * 6.0 km/s
+        // Radio S = (Tiempo_actual - Tiempo_origen) * 3.5 km/s
+        ev.pRadiusKm = elapsedS * ev.pSpeedKm;
+        ev.sRadiusKm = elapsedS * ev.sSpeedKm;
+      }
 
       // =====================================================================
       // Solo las simulaciones generan variaciones; los eventos reales usan las estimaciones del servidor.
       // =====================================================================
-      if (ev.simulated && !ev.confirmed && !ev.finalized && elapsedS < 150.0) {
+      if (ev.simulated && !ev.scenarioDriven && !ev.confirmed && !ev.finalized && elapsedS < 150.0) {
         if (!ev.lastRefineElapsedS) ev.lastRefineElapsedS = 0;
         const timeSinceLastRefine = elapsedS - ev.lastRefineElapsedS;
         // Intervalos dinámicos progresivos entre reportes sucesivos (~3 a 5 segundos)
@@ -1782,8 +1954,11 @@ export class SeismicMonitorEngine {
       // Radio perceptible físico máximo para la magnitud del sismo actual
       const maxPerceptibleRadiusKm = Math.min(500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
 
-      // Calcular propagación física sobre las estaciones (tanto en sismos simulados como reales)
-      this.stations.forEach((st) => {
+      // Calcular propagación física sobre las estaciones (tanto en sismos simulados como reales).
+      // En la simulación realista la sacudida ya la calculó el escenario: aquí solo se registra para el sismo
+      if (ev.scenarioDriven && this.scenario) {
+        ({ maxPga, maxInt } = this.recordScenarioStations(ev, regionMap));
+      } else this.stations.forEach((st) => {
         if (!isSim && !st.maxEventInt && (!st.packetCount || st.packetCount <= 0 || st.status === 'Sin datos')) return;
 
         // Comprobar decaimiento por inactividad de paquetes reales (> 20s)
@@ -1956,16 +2131,29 @@ export class SeismicMonitorEngine {
         }
       });
 
-      this.state.realtimeMaxPga = maxPga;
-      this.state.realtimeMaxInt = maxInt;
+      // Lo máximo que registró cada estado durante el sismo: el panel no baja ni parpadea mientras dura
+      const peaks = this.eventRegionPeaks(ev);
+      for (const region of regionMap.values()) {
+        const peak = peaks.regions.get(region.name);
+        peaks.regions.set(region.name, {
+          name: region.name,
+          int: Math.max(region.int, peak?.int ?? 0),
+          pga: Number(Math.max(region.pga, peak?.pga ?? 0).toFixed(1)),
+        });
+      }
+      peaks.maxInt = Math.max(peaks.maxInt, maxInt);
+      peaks.maxPga = Math.max(peaks.maxPga, maxPga);
+
+      this.state.realtimeMaxPga = peaks.maxPga;
+      this.state.realtimeMaxInt = peaks.maxInt;
       this.state.maxPga = Math.max(this.state.maxPga, maxPga);
 
       this.checkAndPlayModerateMeow(ev, maxInt);
 
       // Ordenar regiones por mayor sacudida para la UI
-      this.state.topRegions = Array.from(regionMap.values())
+      this.state.topRegions = Array.from(peaks.regions.values())
         .sort((a, b) => b.int - a.int || b.pga - a.pga)
-        .slice(0, 4);
+        .slice(0, 8);
 
       // Estado 5: Reporte Final tras completar la propagación (~240s o > 900km)
       if (elapsedS >= 240 && !ev.finalized) {
@@ -1978,7 +2166,8 @@ export class SeismicMonitorEngine {
           const topReg = this.state.topRegions[0];
           const intKeys = ['', 'intensity.1', 'intensity.2', 'intensity.3', 'intensity.4', 'intensity.5', 'intensity.6', 'intensity.7', 'intensity.8', 'intensity.9', 'intensity.10'];
           const intName = t(intKeys[topReg.int] || 'intensity.4');
-          const regNames = this.state.topRegions.map(r => r.name);
+          // Solo los estados que alcanzaron esa intensidad, para que el aviso sea corto
+          const regNames = this.state.topRegions.filter((r) => r.int === topReg.int).slice(0, NARRATION.intensityRegions).map((r) => r.name);
           setTimeout(() => {
             this.audioManager.narrateIntensity(intName, regNames);
           }, 1200);
@@ -2008,7 +2197,7 @@ export class SeismicMonitorEngine {
     const w = this.width;
     const h = this.height;
 
-    this.updateRegionIntensities(performance.now());
+    this.updateShakeMap(performance.now());
 
     // 1. Renderizar capa cartográfica base desde el canvas offscreen (Caché ultrarrápida: ~0.1ms)
     if (this.mapCacheDirty) {
@@ -2113,12 +2302,6 @@ export class SeismicMonitorEngine {
         this.renderFeatureCollection(ctx, this.maps.cuba, w, h);
       }
 
-      // 3.5 Países de Centroamérica coloreados por la intensidad del sismo en curso
-      if (this.regionIntensities.size > 0 && this.maps.america?.features) {
-        ctx.lineWidth = 0.95;
-        this.renderFeatureCollection(ctx, { features: this.maps.america.features.filter((f) => this.regionIntensities.has(f)) }, w, h);
-      }
-
       // 4. República Mexicana (División Estatal Principal)
       if (this.maps.mexico && this.maps.mexico.features) {
         ctx.fillStyle = landFill;
@@ -2126,6 +2309,9 @@ export class SeismicMonitorEngine {
         ctx.lineWidth = 0.95;
         this.renderFeatureCollection(ctx, this.maps.mexico, w, h);
       }
+
+      // 5. Intensidades del sismo en curso, solo en tierra y debajo de las fronteras
+      if (this.shakeHexes?.hexes.length) this.renderShakeMap(ctx, w, h);
     }
 
     ctx.restore();
@@ -2138,11 +2324,6 @@ export class SeismicMonitorEngine {
       const geom = feature.geometry || feature;
       if (!geom) continue;
       ctx.save();
-      const intensity = this.regionIntensities.get(feature);
-      if (intensity) {
-        ctx.fillStyle = mixHex(getIntensityTheme(intensity).bg, LAND_COLOR, REGION.opacity);
-        ctx.strokeStyle = REGION.stroke;
-      }
       if (geom.type === "Polygon") {
         this.drawPolygon(ctx, geom.coordinates, w, h);
       } else if (geom.type === "MultiPolygon") {
@@ -2212,62 +2393,233 @@ export class SeismicMonitorEngine {
   }
 
   // =========================================================================
-  // ESTADOS COLOREADOS SEGÚN LA INTENSIDAD MÁXIMA DEL SISMO
+  // MAPA DE INTENSIDADES DEL SISMO (SOLO DONDE SE SIENTE)
   // =========================================================================
+
+  /** Intensidad Mercalli esperada a cierta distancia del epicentro, sin redondear */
+  static expectedIntensityValue(mag, depthKm, distKm) {
+    const hypKm = Math.max(5, Math.hypot(distKm, depthKm));
+    return Math.max(0, Math.min(10, mag * 1.35 - 2.2 * Math.log10(hypKm) - 0.0015 * hypKm - 0.2));
+  }
 
   /** Intensidad Mercalli esperada a cierta distancia del epicentro */
   static expectedIntensity(mag, depthKm, distKm) {
-    const hypKm = Math.max(5, Math.hypot(distKm, depthKm));
-    return Math.max(0, Math.min(10, Math.round(mag * 1.35 - 2.2 * Math.log10(hypKm) - 0.0015 * hypKm - 0.2)));
-  }
-
-  /** Región (estado o país) donde está una estación */
-  findStationRegion(station, regions) {
-    const key = `${station.lat},${station.lon}`;
-    if (!this.stationRegions.has(key)) {
-      this.stationRegions.set(key, regions.find((region) => isInsideRegion(station.lon, station.lat, region)) ?? null);
-    }
-    return this.stationRegions.get(key);
+    return Math.round(SeismicMonitorEngine.expectedIntensityValue(mag, depthKm, distKm));
   }
 
   /**
-   * Intensidad máxima de cada estado durante los sismos confirmados: la esperada en su punto más cercano al
-   * epicentro (sin rebasar la máxima que muestra el panel) o la que registró alguna de sus estaciones, si es mayor.
+   * Intensidad máxima de los sismos confirmados en una malla geográfica. En cada punto manda lo mayor entre:
+   * la esperada por la distancia al epicentro (que cerca de él sube hasta la máxima estimada del sismo) y lo que
+   * registró cada estación, que se extiende a su alrededor y baja un grado cada `stationFalloffKm`.
+   * @returns {{ west: number, north: number, cellDeg: number, cols: number, rows: number, values: Float32Array } | null}
    */
-  computeRegionIntensities() {
-    const result = new Map();
+  computeShakeMap() {
     const events = (this.state.activeEvents || []).filter((ev) => ev.confirmed === true || ev.status === 'CONFIRMED');
-    if (events.length === 0 || this.activeMapRegion === 'japan' || !this.maps.mexico?.features) return result;
+    if (events.length === 0 || this.activeMapRegion === 'japan') return null;
 
-    const countries = (this.maps.america?.features || []).filter((f) => REGION.countries.has(f.properties?.name));
-    const regions = [...this.maps.mexico.features, ...countries];
-    const raise = (region, intensity) => {
-      if (region && intensity >= REGION.minIntensity && intensity > (result.get(region) || 0)) result.set(region, intensity);
-    };
+    const visible = SHAKE_MAP.minIntensity - 0.5; // desde aquí se redondea a la mínima que se colorea
+    const sources = [];
+    const stations = [];
     for (const ev of events) {
+      if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lon) || !Number.isFinite(ev.mag)) continue;
+      const depth = ev.depth ?? 10;
       const maximum = estimatedIntensity(ev);
-      let nearest = null;
-      for (const region of regions) {
-        const distKm = distanceToRegionKm(ev.lon, ev.lat, region);
-        if (!nearest || distKm < nearest.distKm) nearest = { region, distKm };
-        raise(region, Math.min(maximum, SeismicMonitorEngine.expectedIntensity(ev.mag, ev.depth ?? 10, distKm)));
-      }
-      if (nearest?.distKm <= REGION.epicentralKm) raise(nearest.region, maximum);
+      const boost = Math.max(0, maximum - SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, 0));
+      let reachKm = 0;
+      while (reachKm < 2500 && SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, reachKm) + boost * Math.exp(-((reachKm / SHAKE_MAP.epicentralKm) ** 2)) >= visible) reachKm += 10;
+      if (reachKm > 0) sources.push({ lat: ev.lat, lon: ev.lon, mag: ev.mag, depth, maximum, boost, reachKm });
       for (const rec of Object.values(ev.recordedStations || {})) {
-        if (Number.isFinite(rec.lat) && Number.isFinite(rec.lon)) raise(this.findStationRegion(rec, regions), rec.int);
+        const intensity = Number(rec.int);
+        if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon) || !(intensity >= visible)) continue;
+        stations.push({ lat: rec.lat, lon: rec.lon, intensity, reachKm: (intensity - visible) * SHAKE_MAP.stationFalloffKm });
       }
     }
-    return result;
+    const spots = [...sources, ...stations];
+    if (spots.length === 0) return null;
+
+    // Extensión de la malla: todo lo que alcanzan los sismos y las estaciones
+    let west = Infinity; let east = -Infinity; let south = Infinity; let north = -Infinity;
+    for (const spot of spots) {
+      const dLat = spot.reachKm / KM_PER_DEG;
+      const dLon = spot.reachKm / (KM_PER_DEG * Math.max(0.2, Math.cos((spot.lat * Math.PI) / 180)));
+      west = Math.min(west, spot.lon - dLon); east = Math.max(east, spot.lon + dLon);
+      south = Math.min(south, spot.lat - dLat); north = Math.max(north, spot.lat + dLat);
+    }
+    west = Math.max(west, -125); east = Math.min(east, -75); south = Math.max(south, 5); north = Math.min(north, 36);
+    if (!(east > west && north > south)) return null;
+    const cellDeg = Math.max(SHAKE_MAP.cellDeg, Math.max(east - west, north - south) / SHAKE_MAP.maxCells);
+    const cols = Math.ceil((east - west) / cellDeg);
+    const rows = Math.ceil((north - south) / cellDeg);
+    const values = new Float32Array(cols * rows);
+
+    // Recorre las celdas que alcanza un punto y deja en cada una la intensidad mayor
+    const spread = (spot, intensityAt) => {
+      const cos = Math.max(0.2, Math.cos((spot.lat * Math.PI) / 180));
+      const dLat = spot.reachKm / KM_PER_DEG;
+      const dLon = spot.reachKm / (KM_PER_DEG * cos);
+      const r0 = Math.max(0, Math.floor((north - spot.lat - dLat) / cellDeg));
+      const r1 = Math.min(rows - 1, Math.ceil((north - spot.lat + dLat) / cellDeg));
+      const c0 = Math.max(0, Math.floor((spot.lon - dLon - west) / cellDeg));
+      const c1 = Math.min(cols - 1, Math.ceil((spot.lon + dLon - west) / cellDeg));
+      for (let r = r0; r <= r1; r++) {
+        const lat = north - (r + 0.5) * cellDeg;
+        const dyKm = (lat - spot.lat) * KM_PER_DEG;
+        const rowCos = Math.cos((((lat + spot.lat) / 2) * Math.PI) / 180) * KM_PER_DEG;
+        for (let c = c0; c <= c1; c++) {
+          const dxKm = (west + (c + 0.5) * cellDeg - spot.lon) * rowCos;
+          const distKm = Math.hypot(dxKm, dyKm);
+          if (distKm > spot.reachKm) continue;
+          const intensity = intensityAt(distKm);
+          const i = r * cols + c;
+          if (intensity > values[i]) values[i] = intensity;
+        }
+      }
+    };
+    for (const src of sources) {
+      // La intensidad solo depende de la distancia: se tabula por kilómetro para no calcularla en cada celda
+      const table = new Float32Array(Math.ceil(src.reachKm) + 2);
+      for (let km = 0; km < table.length; km++) {
+        table[km] = Math.min(src.maximum,
+          SeismicMonitorEngine.expectedIntensityValue(src.mag, src.depth, km) + src.boost * Math.exp(-((km / SHAKE_MAP.epicentralKm) ** 2)));
+      }
+      spread(src, (distKm) => table[Math.round(distKm)]);
+    }
+    for (const st of stations) spread(st, (distKm) => st.intensity - distKm / SHAKE_MAP.stationFalloffKm);
+    return { west, north, cellDeg, cols, rows, values };
   }
 
-  updateRegionIntensities(now) {
-    if (now - this.lastRegionUpdate < REGION.refreshMs) return;
-    this.lastRegionUpdate = now;
-    const next = this.computeRegionIntensities();
-    const current = this.regionIntensities;
-    if (next.size === current.size && [...next].every(([region, intensity]) => current.get(region) === intensity)) return;
-    this.regionIntensities = next;
+  /** Intensidad (redondeada) del mapa en un punto; 0 fuera de la zona donde se siente */
+  static shakeIntensityAt(map, lat, lon) {
+    if (!map) return 0;
+    const r = Math.floor((map.north - lat) / map.cellDeg);
+    const c = Math.floor((lon - map.west) / map.cellDeg);
+    if (r < 0 || c < 0 || r >= map.rows || c >= map.cols) return 0;
+    const intensity = Math.min(10, Math.round(map.values[r * map.cols + c]));
+    return intensity >= SHAKE_MAP.minIntensity ? intensity : 0;
+  }
+
+  /**
+   * Hexágonos con los que se colorea el mapa: una malla fija (no se mueve al actualizarse el sismo) en la misma
+   * proyección del mapa, para que se vean regulares. Cada hexágono toma la intensidad de su centro y solo se
+   * conservan los que se colorean.
+   * @returns {{ radiusDeg: number, cos: number, hexes: { lon: number, lat: number, level: number }[] } | null}
+   */
+  buildShakeHexes(map) {
+    if (!map) return null;
+    // Relación entre los grados de longitud y de latitud en pantalla (la proyección del mapa)
+    const a = this.geoToCanvas(-100, 20, 1000, 1000);
+    const b = this.geoToCanvas(-99, 20, 1000, 1000);
+    const c = this.geoToCanvas(-100, 21, 1000, 1000);
+    const cos = (b.x - a.x) / (a.y - c.y) || Math.cos((22.75 * Math.PI) / 180);
+
+    const east = map.west + map.cols * map.cellDeg;
+    const south = map.north - map.rows * map.cellDeg;
+    const areaDeg = (east - map.west) * cos * (map.north - south);
+    let radiusDeg = SHAKE_MAP.hexKm / KM_PER_DEG;
+    const hexArea = (r) => 2.598 * r * r;
+    if (areaDeg / hexArea(radiusDeg) > SHAKE_MAP.maxHexes) radiusDeg = Math.sqrt(areaDeg / SHAKE_MAP.maxHexes / 2.598);
+
+    // Hexágonos con punta arriba: columnas cada √3·r (en x proyectada = lon·cos) y filas cada 1.5·r
+    const dx = Math.sqrt(3) * radiusDeg;
+    const dy = 1.5 * radiusDeg;
+    const hexes = [];
+    for (let row = Math.floor(south / dy); row <= Math.ceil(map.north / dy); row++) {
+      const lat = row * dy;
+      const shift = (row & 1) ? dx / 2 : 0;
+      for (let col = Math.floor((map.west * cos - shift) / dx); col <= Math.ceil((east * cos - shift) / dx); col++) {
+        const lon = (col * dx + shift) / cos;
+        const level = SeismicMonitorEngine.shakeIntensityAt(map, lat, lon);
+        if (level >= SHAKE_MAP.minIntensity) hexes.push({ lon, lat, level });
+      }
+    }
+    return { radiusDeg, cos, hexes };
+  }
+
+  /** Lo que define el mapa: si no cambia, no se vuelve a calcular */
+  shakeMapSignature() {
+    if (this.activeMapRegion === 'japan') return '';
+    return (this.state.activeEvents || [])
+      .filter((ev) => ev.confirmed === true || ev.status === 'CONFIRMED')
+      .map((ev) => [ev.id, ev.lat, ev.lon, ev.mag, ev.depth, estimatedIntensity(ev),
+        ...Object.values(ev.recordedStations || {}).map((rec) => `${rec.code}:${rec.int}`)].join('|'))
+      .join('#');
+  }
+
+  updateShakeMap(now) {
+    if (now - this.lastShakeMapUpdate < SHAKE_MAP.refreshMs) return;
+    this.lastShakeMapUpdate = now;
+    const key = this.shakeMapSignature();
+    if (key === this.shakeMapKey) return;
+    this.shakeMapKey = key;
+    this.shakeMap = key ? this.computeShakeMap() : null;
+    this.shakeHexes = this.buildShakeHexes(this.shakeMap);
     this.mapCacheDirty = true;
+  }
+
+  /** Dibuja los hexágonos recortados a México y Centroamérica, y encima las fronteras de los estados */
+  renderShakeMap(ctx, w, h) {
+    const { radiusDeg, hexes } = this.shakeHexes;
+    const land = [
+      ...(this.maps.mexico?.features || []),
+      ...(this.maps.america?.features || []).filter((f) => SHAKE_MAP.countries.has(f.properties?.name)),
+    ];
+    const tracePath = () => {
+      ctx.beginPath();
+      for (const feature of land) {
+        const geom = feature.geometry || feature;
+        const polygons = geom?.type === 'Polygon' ? [geom.coordinates] : geom?.type === 'MultiPolygon' ? geom.coordinates : [];
+        for (const rings of polygons) {
+          for (const ring of rings) {
+            if (!ring || ring.length < 3) continue;
+            ring.forEach(([lon, lat], i) => {
+              const pt = this.geoToCanvas(lon, lat, w, h);
+              if (i === 0) ctx.moveTo(pt.x, pt.y);
+              else ctx.lineTo(pt.x, pt.y);
+            });
+            ctx.closePath();
+          }
+        }
+      }
+    };
+    // Radio en pantalla: la proyección es uniforme, así que basta medirlo en vertical
+    const origin = this.geoToCanvas(-100, 20, w, h);
+    // Medio píxel de más para que no se vea ninguna línea entre hexágonos vecinos
+    const radiusPx = Math.abs(this.geoToCanvas(-100, 20 + radiusDeg, w, h).y - origin.y) + 0.5;
+    const corners = [0, 1, 2, 3, 4, 5].map((k) => {
+      const angle = ((60 * k - 90) * Math.PI) / 180;
+      return [Math.cos(angle) * radiusPx, Math.sin(angle) * radiusPx];
+    });
+    const byLevel = new Map();
+    for (const hex of hexes) {
+      if (!byLevel.has(hex.level)) byLevel.set(hex.level, []);
+      byLevel.get(hex.level).push(hex);
+    }
+
+    ctx.save();
+    tracePath();
+    ctx.clip();
+    // De menor a mayor intensidad: donde se tocan, queda encima la mayor
+    for (const [level, group] of [...byLevel].sort((x, y) => x[0] - y[0])) {
+      const [r, g, b] = mixRgb(getIntensityTheme(level).bg, LAND_COLOR, SHAKE_MAP.opacity);
+      ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+      ctx.beginPath();
+      for (const hex of group) {
+        const { x, y } = this.geoToCanvas(hex.lon, hex.lat, w, h);
+        if (x < -radiusPx || y < -radiusPx || x > w + radiusPx || y > h + radiusPx) continue;
+        ctx.moveTo(x + corners[0][0], y + corners[0][1]);
+        for (let k = 1; k < 6; k++) ctx.lineTo(x + corners[k][0], y + corners[k][1]);
+        ctx.closePath();
+      }
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.save();
+    tracePath();
+    ctx.strokeStyle = SHAKE_MAP.stroke;
+    ctx.lineWidth = 0.95;
+    ctx.stroke();
+    ctx.restore();
   }
 
   drawPolygon(ctx, rings, w, h) {
@@ -3365,14 +3717,34 @@ export class SeismicMonitorEngine {
     // Un movimiento termina si en un minuto ninguna estación se suma ni aumenta (una estación ruidosa no lo prolonga)
     if (!this.state.activeEvent) this.motions = this.motions.filter((m) => now - m.lastNewsAt < MOTION.windowMs);
     const distKm = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
-    // Las estaciones que ya alcanzó la onda de un mismo sismo son un solo movimiento, por lejos que estén entre sí
-    const wave = this.state.activeEvents?.find((ev) => distKm(ev, station) <= (ev.pRadiusKm || 0) + MOTION.waveMarginKm);
-    const isLinked = (other) =>
-      distKm(station, other) <= MOTION.linkKm || Boolean(wave && distKm(wave, other) <= (wave.pRadiusKm || 0) + MOTION.waveMarginKm);
-    let motion = this.motions.find((m) => m.stations.some(isLinked));
-    if (!motion) {
-      motion = { stations: [], maxInt: 0, lastNewsAt: now, lastPulseAt: -Infinity, pending: null };
-      this.motions.push(motion);
+    // Las estaciones que ya alcanzó la onda de un mismo sismo son un solo movimiento, por lejos que estén entre sí:
+    // cada intensidad pulsa una sola vez en todo el sismo. En la simulación, todas las estaciones son de su sismo
+    const inWave = (ev, other) => distKm(ev, other) <= (ev.pRadiusKm || 0) + MOTION.waveMarginKm;
+    const wave = this.scenario ? { id: this.scenario.id } : this.state.activeEvents?.find((ev) => inWave(ev, station));
+    let motion;
+    if (wave) {
+      motion = this.motions.find((m) => m.quakeId === wave.id);
+      // Se suman los movimientos que ya había en la zona de la onda (y el de esta estación): lo que ya pulsó no se repite
+      const absorbed = this.motions.filter((m) => m !== motion &&
+        (this.scenario || m.stations.includes(station) || m.stations.some((other) => inWave(wave, other))));
+      if (!motion || absorbed.length > 0) {
+        const parts = motion ? [motion, ...absorbed] : absorbed;
+        motion = {
+          stations: parts.flatMap((m) => m.stations),
+          maxInt: Math.max(0, ...parts.map((m) => m.maxInt)),
+          lastNewsAt: now,
+          lastPulseAt: Math.max(-Infinity, ...parts.map((m) => m.lastPulseAt)),
+          pending: parts.find((m) => m.pending)?.pending ?? null,
+          quakeId: wave.id,
+        };
+        this.motions = [...this.motions.filter((m) => !parts.includes(m)), motion];
+      }
+    } else {
+      motion = this.motions.find((m) => m.stations.some((other) => distKm(station, other) <= MOTION.linkKm));
+      if (!motion) {
+        motion = { stations: [], maxInt: 0, lastNewsAt: now, lastPulseAt: -Infinity, pending: null };
+        this.motions.push(motion);
+      }
     }
     motion.lastNewsAt = now;
     if (!motion.stations.includes(station)) motion.stations.push(station);
@@ -3395,7 +3767,7 @@ export class SeismicMonitorEngine {
     }
 
     // 1.5 Comparación combinada de PGA y STA/LTA con filtro de ruido basal estricto
-    const isSim = Boolean(this.state.activeEvent && this.state.simulationMode);
+    const isSim = this.isSimulatedMotion();
     const stRatio = Number(station.staLtaRatio || (station.staLta && station.staLta.ratio) || 1.0);
     const stTrig = Boolean(station.triggered || station.staltaTriggered);
     const isIG = SeismicMonitorEngine.isMexicanIG(station);
@@ -3481,7 +3853,7 @@ export class SeismicMonitorEngine {
    */
   getContinuousIntensityValue(st) {
     if (!st) return 0.0;
-    const isSim = Boolean(this.state.activeEvent && this.state.simulationMode);
+    const isSim = this.isSimulatedMotion();
     const pga = Number(isSim && st.simPga !== undefined ? st.simPga : (st.pga !== undefined ? st.pga : (st.acceleration || 0)));
     const intVal = Number(isSim && st.simInt !== undefined ? st.simInt : (st.int !== undefined ? st.int : (st.intensity || 0)));
     const isTriggered = Boolean(isSim ? st.simStaltaTriggered : (st.staltaTriggered || st.triggered));
@@ -3610,7 +3982,7 @@ export class SeismicMonitorEngine {
     }
 
     const stKey = (st.code || st.id || '').toUpperCase();
-    const isSim = Boolean(this.state.activeEvent && this.state.simulationMode);
+    const isSim = this.isSimulatedMotion();
     const isRealQuake = Boolean(
       this.state.activeEvent && 
       (this.state.activeEvent.confirmed || this.state.activeEvent.status === 'CONFIRMED' || this.state.simulationMode)
@@ -3685,7 +4057,7 @@ export class SeismicMonitorEngine {
    */
   renderStations(ctx, w, h) {
     const isConfirmedEarthquake = Boolean(this.state.activeEvent && this.state.mode !== "NORMAL");
-    const isSim = Boolean(this.state.activeEvent && this.state.simulationMode);
+    const isSim = this.isSimulatedMotion();
     const isLiveActive = this.hasActiveShakingDetection();
     const lastEvent = (!isLiveActive && this.state.lastSavedEvent) ? this.state.lastSavedEvent : null;
     const recordedMap = lastEvent ? (lastEvent.recordedStations || {}) : null;
@@ -3705,8 +4077,10 @@ export class SeismicMonitorEngine {
       const isRecordedInActive = Boolean(activeRecordedMap && (activeRecordedMap[stCode] || activeRecordedMap[fullCode] || activeRecordedMap[st.code]));
       const hasEventInt = Boolean(st.maxEventInt && st.maxEventInt >= 1);
 
-      // Si no es simulación y no tiene registro en evento activo ni en el guardado, y no tiene paquetes, omitir
-      if (!isSim && !isRecordedInActive && !hasEventInt && !isRecordedInSaved && (!st.packetCount || st.packetCount <= 0 || st.status === 'Sin datos')) {
+      // Si no es simulación y no tiene registro en evento activo ni en el guardado, y no tiene paquetes, omitir.
+      // La simulación realista muestra las estaciones que registran su sismo, aunque no estén transmitiendo
+      const showsStation = isSim && (!this.scenario || this.recordsScenario(st));
+      if (!showsStation && !isRecordedInActive && !hasEventInt && !isRecordedInSaved && (!st.packetCount || st.packetCount <= 0 || st.status === 'Sin datos')) {
         continue;
       }
       const pt = this.geoToCanvas(st.lon, st.lat, w, h);
@@ -3765,7 +4139,7 @@ export class SeismicMonitorEngine {
         let isShowingIntensityNumber = false;
         let displayInt = 0;
 
-        if (this.state.activeEvent && !isAm) {
+        if (this.state.activeEvent) {
           const ev = this.state.activeEvent;
           const stCode = (st.code || '').trim().toUpperCase();
           const fullCode = (st.fullCode || '').trim().toUpperCase();
@@ -3775,14 +4149,16 @@ export class SeismicMonitorEngine {
           const dLon = (st.lon - ev.lon) * 111.0 * Math.cos((ev.lat * Math.PI) / 180);
           const distKm = Math.hypot(dLat, dLon);
 
-          // Radio perceptible físico máximo según la magnitud
-          const maxPerceptibleRadiusKm = Math.min(500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
-          const waveArrived = distKm <= (ev.pRadiusKm || 0) + 15.0;
+          // Radio perceptible físico máximo según la magnitud. En la simulación realista la sacudida de cada
+          // estación ya es la física del escenario: todas las que la sienten marcan su intensidad
+          const scenarioDriven = Boolean(ev.scenarioDriven && this.scenario);
+          const maxPerceptibleRadiusKm = scenarioDriven ? Infinity : Math.min(1500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
+          const waveArrived = scenarioDriven || distKm <= (ev.pRadiusKm || 0) + 15.0;
 
           // Si la estación está dentro de la zona de afectación y la onda ya arribó:
           if (distKm <= maxPerceptibleRadiusKm && waveArrived) {
             // Límite físico de intensidad a esta distancia (rechaza picos de ruido aislados)
-            const maxIntAtDist = Math.max(1, Math.round((ev.mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
+            const maxIntAtDist = scenarioDriven ? 12 : Math.max(1, Math.round((ev.mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
 
             // 1. Obtener intensidad previamente registrada en este sismo
             let recInt = Number(st.maxEventInt || 0);
@@ -3793,7 +4169,11 @@ export class SeismicMonitorEngine {
 
             // 2. Si la aceleración o intensidad actual es mayor, actualizar para mayor
             const validEffInt = Math.min(maxIntAtDist, effectiveInt);
-            if (validEffInt > recInt) {
+            if (validEffInt > recInt && isAm) {
+              // Las de la Red AM marcan su intensidad, pero no cuentan en el registro del sismo
+              recInt = validEffInt;
+              st.maxEventInt = recInt;
+            } else if (validEffInt > recInt) {
               recInt = validEffInt;
               st.maxEventInt = recInt;
               if (!ev.recordedStations) ev.recordedStations = {};
@@ -3929,7 +4309,7 @@ export class SeismicMonitorEngine {
         st.int = Math.min(st.int, 3);
       }
 
-      if (st.int >= 1 && isMotion) {
+      if (st.int >= 1 && isMotion && !this.isSimulatedMotion()) {
         this.checkAndTriggerStationIntensityPulse(st, st.int, st.pga);
       }
 
@@ -4004,7 +4384,7 @@ export class SeismicMonitorEngine {
           st.int = Math.min(st.int, 3);
         }
 
-        if (st.int >= 1 && isMotion) {
+        if (st.int >= 1 && isMotion && !this.isSimulatedMotion()) {
           this.checkAndTriggerStationIntensityPulse(st, st.int, st.pga);
         }
       }
@@ -4063,7 +4443,7 @@ export class SeismicMonitorEngine {
   }
 
   getStateSnapshot() {
-    const isSim = Boolean(this.state.activeEvent && this.state.simulationMode);
+    const isSim = this.isSimulatedMotion();
     const activeStations = this.stations.filter(
       (s) => (s.packetCount > 0 && s.status !== 'Sin datos') || (s.pga || 0) > 0 || s.triggered || (isSim && (s.simPga || 0) > 0)
     );

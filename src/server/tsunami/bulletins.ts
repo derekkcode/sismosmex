@@ -44,6 +44,8 @@ export interface TsunamiAlert {
   level: TsunamiLevel;
   affectsMexico: boolean;
   drill: boolean;
+  /** Generada por el simulador (comando sim): se ve como real, pero nunca sale a WhatsApp */
+  simulated?: boolean;
   quake: TsunamiQuake;
   areas: TsunamiArea[];
   bulletins: TsunamiBulletin[];

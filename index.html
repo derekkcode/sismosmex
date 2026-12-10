@@ -664,6 +664,7 @@
   <script type="module">
     import { SeismicMonitorEngine } from '/desing/scripts/monitor-engine.js';
     import { SeedLinkUIManager } from '/desing/scripts/seedlink-ui.js';
+    import { monitorNow } from '/desing/scripts/sim-clock.js';
     import { panelTheme, magnitudeColor, depthColor, quakeCardHtml, shakingCardHtml, shakingRegions } from '/desing/scripts/quake-panel.js';
     import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
     import { UpdatesUIManager } from '/desing/scripts/updates-ui.js';
@@ -1176,15 +1177,22 @@
       updateClockConnectionState(seedlinkUI.connectionState);
     }
 
+    // Durante una simulación el reloj marca la hora simulada (con fecha pasada, la de ese día)
     function updateLiveClock() {
-      const now = new Date();
+      const now = new Date(monitorNow());
       const pad = (n) => String(n).padStart(2, '0');
       const dateStr = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
       const clockEl = document.getElementById('clockText');
-      if (clockEl) clockEl.innerText = dateStr;
+      if (clockEl && clockEl.innerText !== dateStr) clockEl.innerText = dateStr;
     }
     updateLiveClock();
-    setInterval(updateLiveClock, 1000);
+    setInterval(updateLiveClock, 250);
+
+    // Al entrar o salir de una simulación el reloj cambia de hora de inmediato
+    seedlinkUI.onSimulationChange = () => {
+      updateLiveClock();
+      tsunami.render(); // las horas de llegada se comparan con el reloj del monitor
+    };
 
     // Controles de Zoom del Mapa
     document.getElementById('btnZoomIn')?.addEventListener('click', () => engine.zoomIn());

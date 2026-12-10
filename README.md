@@ -43,6 +43,12 @@ confirma nada:
 
 Tres estaciones coherentes solo son un *candidato*: no suena ni entra al historial. Si sus llegadas forman un
 epicentro creíble, el mapa lo anima en amarillo (destello y frentes de onda), igual que un sismo aún sin confirmar.
+Con el sismo confirmado, el mapa se colorea con hexágonos (de 15 km) solo donde se siente: la intensidad esperada según la distancia al
+epicentro (cerca de él, la máxima estimada) o la que registró cada estación, que se extiende a su alrededor y baja un
+grado cada 25 km; manda la mayor. Los estados no se colorean completos. El sonido meow suena una sola vez, cuando el
+sismo se confirma y es moderado o mayor (intensidad IV o M 5).
+El sonido de detección suena una sola vez, cuando el sismo se confirma (ya con el epicentro ubicado), seguido de la
+locución del boletín; mientras se calcula el epicentro no suena.
 
 Los sismos que el SSN publica y que la red no pudo localizar por sí sola (uno a tres sitios) se corroboran con el RSS
 del SSN: si, pasados 90 s, las estaciones tienen una llegada P fuerte (cociente >= 16, a <= 300 km) compatible con el
@@ -68,7 +74,7 @@ El color de cada costa depende de la altura esperada: morado (más de 3 m), rojo
 celeste (menos de 0.3 m) y naranja (olas peligrosas aún sin altura calculada).
 
 En la consola del servidor, `tsunami` inicia un simulacro con los boletines reales del sismo M 7.4 de Chiapas del
-17/07/2026 y `tsunami stop` lo termina.
+17/07/2026 y `tsunami stop` lo termina. Para simular el tsunami de cualquier sismo, ver [Tsunamis](#tsunamis).
 
 **No sustituye a los avisos de Protección Civil y de la Secretaría de Marina.** Si en la costa se siente un sismo fuerte
 o largo, hay que subir a un lugar alto sin esperar un boletín.
@@ -125,6 +131,51 @@ Se reportan los sismos que publica el SSN, a menos de 150 km de México o desde 
 mayor a M 5.0 se adelanta un reporte preliminar, 45 s después de confirmarse para que la magnitud se estabilice, y se
 actualiza cuando llegan los datos del SSN. Si un sismo enviado se cancela se envía una corrección. Las simulaciones nunca
 se envían, y como máximo se reportan 10 sismos por hora, salvo los de M 5.5 o más.
+
+## Simulación de sismos
+
+En la consola del servidor, `sim` simula un sismo en todos los monitores conectados, con la magnitud, las coordenadas,
+la profundidad y, si se quiere, la fecha y hora de México:
+
+```
+sim 7.1 18.40 -98.72 57 2017-09-19 13:14:40
+sim 6.8 (16.85, -99.90) (20) (19/09/2026 08:30)
+sim stop
+```
+
+- Con una fecha pasada los monitores cambian su reloj a esa fecha, 15 s antes del sismo, y cargan el historial de los
+  7 días previos (catálogo de USGS más lo que registró el monitor). Sin fecha, el sismo ocurre en 2 s.
+- Las ondas P y S salen del hipocentro con el mismo modelo de tiempos de viaje del detector y sacuden las estaciones
+  según la distancia y la magnitud: todas las de México, aunque no estén transmitiendo, y las de otros países que
+  transmiten. El visor Swarm muestra la señal simulada de cada estación.
+- La red lo detecta como un sismo real: primero un posible sismo, luego reportes que corrigen el epicentro y la
+  magnitud con las llegadas de cada estación, la confirmación y, a los 2 min, el reporte final con los datos exactos.
+  Un sismo muy pequeño o lejano de las estaciones puede no detectarse.
+- Se ve igual que un sismo real, sin ninguna marca de simulación. Termina sola a los 5 min del sismo, con `sim stop` o
+  si ocurre un sismo real. Nunca se envía a WhatsApp ni se guarda en el historial. Si el monitor se reconecta a media
+  simulación, la continúa sin repetir los pulsos ni los sonidos.
+
+### Tsunamis
+
+Un sismo en el mar de M 7.0 o más y a menos de 100 km de profundidad genera además su tsunami, con la alerta como la
+publicarían los centros oficiales: el PTWC a los 6 min (países y hora de llegada), el CAT a los 9 min (estados de
+México con la altura y la hora de llegada en cada puerto), seguimientos cada 30 min con las alturas medidas cuando
+llegan las olas y la cancelación 90 min después de la última llegada peligrosa. Mientras dura la alerta la simulación
+sigue (con `sim stop` termina). `tsunami <magnitud> <latitud longitud> [profundidad] [fecha hora]` hace lo mismo, pero
+avisa si ese sismo no generaría un tsunami (en tierra, profundo o menor a M 7):
+
+```
+tsunami 8.2 14.761 -94.103 45.9 2017-09-07 23:49:18
+```
+
+Las alturas siguen a Abe (1995), log H = M - log R - 5.8 (H en m, R en km), menores si el sismo es profundo; las olas
+viajan a ~720 km/h en mar profundo y tardan más en la plataforma continental, y a los puertos del Golfo de California
+llegan rodeando Cabo San Lucas. Con el sismo de Huatulco de 2020 (M 7.4) da 0.67 m en Oaxaca (se midieron ~0.7 m) y
+con el de Chiapas de 2017 (M 8.2), 1.2 m en Chiapas. La alerta simulada tampoco se envía a WhatsApp.
+
+Sin consola (por ejemplo, en el servidor de producción), la misma orden se da con
+`POST /api/seedlink/simulation` y la clave de administrador: `{ "key": "...", "command": "7.1 18.40 -98.72 57 2017-09-19 13:14:40" }`
+la inicia y `{ "key": "...", "stop": true }` la termina.
 
 ## Pruebas
 

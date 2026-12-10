@@ -12,6 +12,7 @@ import { SeedLinkService } from './service';
 import { handleSismosMpEndpoint } from '../sismosmp/endpoint';
 import { SeismicNarratorService } from './narrator-service';
 import { getSsnHistory } from './ssn-history';
+import { parseSimulationArgs } from './quake-simulation';
 
 /** Envía la voz del narrador conforme se genera, para que empiece a sonar de inmediato */
 async function sendSpeech(req: IncomingMessage, res: ServerResponse, speech: Buffer | AsyncGenerator<Buffer>): Promise<void> {
@@ -270,6 +271,37 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
         }
         const ev = service.getDetector().simulateSeismicEvent(payload);
         sendJson(200, { ok: true, event: ev });
+      } catch (err: any) {
+        sendJson(400, { ok: false, error: err.message });
+      }
+    });
+    return true;
+  }
+
+  // POST /api/seedlink/simulation: simulación realista en todos los monitores, con el mismo texto del comando sim.
+  // { key, command: "7.1 18.40 -98.72 57 2017-09-19 13:14:40" } la inicia; { key, stop: true } la termina.
+  if (url === '/api/seedlink/simulation' && method === 'POST') {
+    let body = '';
+    req.on('data', (chunk) => { body += chunk; });
+    req.on('end', () => {
+      try {
+        const payload = JSON.parse(body || '{}');
+        if (!isAuthorizedAdmin(null, payload.key || payload.apiKey)) {
+          sendJson(403, { ok: false, error: 'No autorizado para simulación. Proporcione API Key válida.' });
+          return;
+        }
+        if (payload.stop) {
+          sendJson(200, { ok: true, stopped: service.simulation.stop() });
+          return;
+        }
+        const parsed = parseSimulationArgs(String(payload.command ?? '').split(/\s+/));
+        if (!parsed.ok) {
+          sendJson(400, { ok: false, error: parsed.error });
+          return;
+        }
+        service.simulation.start(parsed.request)
+          .then((simulation) => sendJson(200, { ok: true, simulation }))
+          .catch((err: Error) => sendJson(500, { ok: false, error: err.message }));
       } catch (err: any) {
         sendJson(400, { ok: false, error: err.message });
       }

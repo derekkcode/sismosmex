@@ -1,0 +1,406 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+globalThis.document = {
+  documentElement: {},
+  getElementById: () => null,
+};
+globalThis.window = { matchMedia: () => ({ matches: false }) };
+globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+
+const scriptsUrl = pathToFileURL(path.resolve('desing', 'scripts') + path.sep).href;
+const asModuleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
+const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-engine.js'), 'utf8'))
+  .replaceAll("'/desing/scripts/", `'${scriptsUrl}`);
+const { SeismicMonitorEngine } = await import(asModuleUrl(engineSource));
+const uiSource = (await readFile(path.resolve('desing', 'scripts', 'seedlink-ui.js'), 'utf8'))
+  .replaceAll("from './", `from '${scriptsUrl}`);
+const { SeedLinkUIManager } = await import(asModuleUrl(uiSource));
+const { monitorNow, activeSimulation } = await import(`${scriptsUrl}sim-clock.js`);
+const { frontRadiusKm, stationArrival } = await import(`${scriptsUrl}quake-scenario.js`);
+const { moveOnGlobe } = await import('../src/server/seedlink/gq-geo.ts');
+
+const NOW = Date.UTC(2026, 11, 9, 18, 0, 0);
+const ORIGIN = Date.UTC(2017, 8, 19, 18, 14, 40);
+const SCENARIO = { id: 'sim-20170919181440-ab12', latitude: 18.4, longitude: -98.72, depth: 57, magnitude: 7.1 };
+
+function station(code, distKm, live = true) {
+  const [lat, lon] = moveOnGlobe(SCENARIO.latitude, SCENARIO.longitude, distKm, 45);
+  return { code, fullCode: `IG.${code}`, network: 'IG', lat, lon, alt: 0, state: 'Puebla', site: code, packetCount: live ? 10 : 0, status: live ? 'Recibiendo' : 'Sin datos' };
+}
+
+function createEngine() {
+  const engine = Object.create(SeismicMonitorEngine.prototype);
+  engine.state = {
+    activeEvents: [], activeEvent: null, lastSavedEvent: null, simTime: 0,
+    alertBoxes: [], highestIntensity: 0, realtimeMaxInt: 0, realtimeMaxPga: 0, maxPga: 0,
+  };
+  engine.stations = [];
+  engine.stationPulses = [];
+  engine.resetStationMotions();
+  engine.narrated = [];
+  engine.sounds = [];
+  engine.pulseSounds = [];
+  engine.audioManager = new Proxy({}, {
+    get: (_target, name) => (name === 'narrateTrigger' ? (st) => engine.narrated.push(st.code)
+      : name === 'playEarthquakeDeclared' ? () => engine.sounds.push('deteccion')
+        : name === 'playStationIntensityPulseSound' ? (tier, intensity) => engine.pulseSounds.push(intensity)
+          : name === 'narrateBulletin' ? () => engine.sounds.push('boletin') : () => {}),
+  });
+  engine.onStateChange = () => {};
+  engine.getStateSnapshot = () => engine.state;
+  engine.resolveMexicanLocation = () => 'Lugar de prueba';
+  engine.updateAlertSectorization = () => {};
+  engine.updateStationColors = () => {};
+  engine.smoothFlyTo = () => {};
+  engine.focusOnCoordinates = () => {};
+  engine.setLastSavedEvent = (event) => { engine.state.lastSavedEvent = event; };
+  return engine;
+}
+
+function createManager() {
+  const manager = Object.create(SeedLinkUIManager.prototype);
+  manager.engine = createEngine();
+  manager.earthquakes = [];
+  manager.historyRequestSequence = 0;
+  manager.historyReloads = 0;
+  manager.renderEarthquakeHistory = () => {};
+  manager.loadEarthquakeHistory = () => { manager.historyReloads++; };
+  manager.keepStationArrivals = () => {};
+  return manager;
+}
+
+test('las estaciones se mueven desde el origen del sismo simulado, antes de que se declare', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  const engine = createEngine();
+  const near = station('NEAR', 30);
+  const far = station('FAR', 300);
+  const offline = station('OFF', 40, false);
+  const foreign = station('GTX', 25, false);
+  engine.stations = [near, far, offline, foreign];
+  // El servidor manda las estaciones que lo registran: las de México aunque no transmitan
+  engine.setScenario({ ...SCENARIO, originMs: NOW, stations: ['NEAR', 'FAR', 'OFF'] });
+  assert.equal(engine.isSimulatedMotion(), true);
+  assert.equal(engine.state.activeEvent, null);
+
+  const arrival = stationArrival(SCENARIO, near);
+  const at = (sec) => {
+    clock = NOW + sec * 1000;
+    engine.updateSimulation(0.016);
+  };
+
+  at(arrival.pSec - 0.5);
+  assert.equal(near.simPga, 0, 'antes de la onda P no hay movimiento');
+  at((arrival.pSec + arrival.sSec) / 2);
+  const pPga = near.simPga;
+  assert.ok(pPga > 0 && near.simStaltaTriggered, 'la onda P ya dispara la estación');
+  at(arrival.sSec + 6);
+  assert.ok(near.simPga > pPga * 3, 'la onda S sacude mucho más');
+  assert.ok(near.simInt >= 5);
+  assert.equal(far.simPga, 0, 'a 300 km todavía no llega nada');
+  assert.ok(offline.simPga > 0, 'una estación de México sin datos también registra el sismo');
+  assert.equal(foreign.simPga, 0, 'una estación que el servidor no incluye no se mueve');
+  assert.deepEqual(engine.narrated, ['NEAR'], 'la primera estación que lo siente se anuncia una sola vez');
+
+  engine.clearScenario();
+  assert.equal(engine.isSimulatedMotion(), false);
+  assert.equal(near.simPga, 0);
+});
+
+test('el sismo de la simulación sigue los reportes del servidor, sin variaciones propias', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const engine = createEngine();
+  engine.stations = [station('NEAR', 30), station('MID', 120)];
+  engine.setScenario({ ...SCENARIO, originMs: NOW });
+
+  const report = {
+    id: SCENARIO.id, simulationId: SCENARIO.id, isSimulation: true, source: 'Simulación', status: 'PRELIMINARY', reportNumber: 1,
+    latitude: 18.42, longitude: -98.67, depth: 10, magnitude: 5.2, timeEpoch: NOW + 300, isAlert: false,
+  };
+  clock = NOW + 18_000;
+  engine.triggerEvent(report, 17_700);
+  const quake = engine.state.activeEvent;
+  assert.equal(quake.scenarioDriven, true);
+  assert.deepEqual([quake.lat, quake.lon, quake.mag, quake.reportNumber], [18.42, -98.67, 5.2, 1]);
+
+  // Pasan 20 s sin reportes: no se mueve ni se confirma solo
+  t.mock.timers.tick(20_000);
+  for (let i = 0; i < 5; i++) engine.updateSimulation(0.016);
+  assert.deepEqual([quake.lat, quake.lon, quake.mag], [18.42, -98.67, 5.2]);
+  assert.equal(quake.confirmed, false);
+
+  // Frentes de onda con el modelo de tiempos de viaje, desde el hipocentro estimado
+  const elapsedSec = (performance.now() - quake.startTime) / 1000;
+  assert.ok(Math.abs(quake.pRadiusKm - frontRadiusKm(elapsedSec, 10, 'P')) < 1);
+  assert.ok(quake.sRadiusKm < quake.pRadiusKm);
+
+  // Lo que sintieron las estaciones queda registrado en el sismo
+  clock = NOW + 40_000;
+  engine.updateSimulation(0.016);
+  assert.ok(quake.recordedStations.NEAR.int >= 5);
+
+  // El reporte siguiente corrige epicentro, magnitud y origen
+  const before = quake.startTime;
+  engine.updateEventEstimation({ ...report, reportNumber: 2, latitude: 18.4, longitude: -98.72, magnitude: 6.8, depth: 41, timeEpoch: NOW });
+  assert.deepEqual([quake.lat, quake.lon, quake.mag, quake.depth, quake.reportNumber], [18.4, -98.72, 6.8, 41, 2]);
+  assert.equal(before - quake.startTime, 300);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(engine.sounds, [], 'mientras se calcula el epicentro no suena la detección');
+
+  // Con el epicentro ubicado (sismo confirmado) suena una sola vez
+  const confirmed = { ...report, status: 'CONFIRMED', confirmed: true, reportNumber: 3, latitude: 18.4, longitude: -98.72, magnitude: 7.1, depth: 57, timeEpoch: NOW };
+  engine.updateEventEstimation(confirmed);
+  engine.confirmCurrentEvent(confirmed);
+  engine.confirmCurrentEvent(confirmed);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(engine.sounds, ['deteccion']);
+});
+
+test('cada intensidad pulsa una sola vez en todo el sismo, aunque la alcancen estaciones lejanas entre sí', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  // Estaciones a más de 300 km entre sí: antes contaban como movimientos distintos y repetían los pulsos
+  const codes = ['N1', 'N2', 'F1', 'F2', 'F3'];
+  engine.stations = [station('N1', 25), station('N2', 60), station('F1', 380), station('F2', 520), station('F3', 700)];
+  engine.setScenario({ ...SCENARIO, originMs: NOW, stations: codes });
+  let now = 0;
+  t.mock.method(performance, 'now', () => now);
+  for (let sec = 0; sec <= 200; sec += 0.5) {
+    clock = NOW + sec * 1000;
+    now = sec * 1000;
+    engine.updateSimulation(0.5);
+    engine.firePendingPulses(now);
+    if (sec === 20) engine.triggerEvent({ id: SCENARIO.id, simulationId: SCENARIO.id, isSimulation: true, source: 'Simulación', status: 'CONFIRMED', reportNumber: 3, latitude: 18.4, longitude: -98.72, depth: 57, magnitude: 7.1, timeEpoch: NOW }, 20_000);
+  }
+  assert.ok(engine.pulseSounds.length >= 3, `pulsos: ${engine.pulseSounds}`);
+  assert.equal(new Set(engine.pulseSounds).size, engine.pulseSounds.length, `ninguna intensidad se repite: ${engine.pulseSounds}`);
+  assert.deepEqual([...engine.pulseSounds].sort((a, b) => a - b), engine.pulseSounds, 'solo sube');
+});
+
+test('la aceleración de cada estado en Sacudida Detectada no baja ni parpadea durante el sismo', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  engine.stations = [station('NEAR', 30), station('MID', 120)];
+  engine.setScenario({ ...SCENARIO, originMs: NOW, stations: ['NEAR', 'MID'] });
+  engine.triggerEvent({ id: SCENARIO.id, simulationId: SCENARIO.id, isSimulation: true, source: 'Simulación', status: 'CONFIRMED', reportNumber: 3, latitude: 18.4, longitude: -98.72, depth: 57, magnitude: 7.1, timeEpoch: NOW }, 0);
+  let previous = 0;
+  let peak = 0;
+  for (let sec = 1; sec <= 150; sec += 0.25) {
+    clock = NOW + sec * 1000;
+    engine.updateSimulation(0.25);
+    const pga = engine.state.topRegions[0]?.pga ?? 0;
+    assert.ok(pga >= previous, `a los ${sec} s bajó de ${previous} a ${pga} gal`);
+    previous = pga;
+    peak = Math.max(peak, engine.stations[0].simPga);
+  }
+  assert.ok(previous > 10, 'registró la sacudida fuerte');
+  assert.ok(Math.abs(previous - peak) < 0.1, 'el panel muestra el máximo que alcanzó la estación');
+});
+
+test('el narrador solo repite el boletín si el sismo cambió de verdad, sin encimarse, y siempre con el reporte final', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const engine = createEngine();
+  const base = { id: 'eq-n', status: 'CONFIRMED', latitude: 16.8, longitude: -99.9, depth: 20, magnitude: 6.0, timeEpoch: NOW, reportNumber: 2 };
+  engine.triggerEvent(base, 0);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(engine.sounds, ['deteccion', 'boletin']);
+  const report = (changes, afterMs) => {
+    clock += afterMs;
+    engine.updateEventEstimation({ ...base, ...changes });
+    t.mock.timers.tick(1000);
+    return engine.sounds.filter((sound) => sound === 'boletin').length;
+  };
+  assert.equal(report({ reportNumber: 3, magnitude: 6.1 }, 5000), 1, '0.1 de cambio no se narra');
+  assert.equal(report({ reportNumber: 4, magnitude: 6.5 }, 5000), 1, 'un cambio grande pero muy pronto tampoco');
+  assert.equal(report({ reportNumber: 5, magnitude: 6.6 }, 20_000), 2, 'un cambio grande, ya pasado el tiempo, sí');
+  assert.equal(report({ reportNumber: 6, magnitude: 6.6, isLocked: true }, 3000), 3, 'el reporte final siempre');
+  assert.equal(report({ reportNumber: 7, magnitude: 7.2 }, 30_000), 3, 'después del final ya no');
+});
+
+test('en el historial el sismo queda con su fecha y la magnitud del reporte final, no la mayor de los preliminares', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  const origin = NOW - 30_000; // sismo en curso
+  const report = (changes) => manager.handleEarthquakeDetected({
+    id: 'eq-h', simulationId: 'eq-h', isSimulation: true, source: 'Simulación', status: 'CONFIRMED',
+    latitude: 14.76, longitude: -94.1, depth: 46, timeEpoch: origin, time: new Date(origin).toISOString(), ...changes,
+  });
+  report({ reportNumber: 12, magnitude: 8.3 });
+  report({ reportNumber: 13, magnitude: 8.2, isLocked: true });
+  report({ reportNumber: 11, magnitude: 8.4 }); // un preliminar atrasado
+  assert.equal(manager.earthquakes[0].magnitude, 8.2);
+
+  // Al archivarse el sismo conserva la fecha de su origen (no solo la hora)
+  globalThis.window.SeedLinkUIInstance = manager;
+  try {
+    manager.engine.archiveEventToSaved(manager.engine.state.activeEvent);
+  } finally {
+    delete globalThis.window.SeedLinkUIInstance;
+  }
+  assert.equal(manager.engine.state.lastSavedEvent?.id, 'eq-h', 'se archivó');
+  assert.equal(manager.earthquakes[0].time, new Date(origin).toISOString());
+  assert.equal(manager.earthquakes[0].magnitude, 8.2);
+});
+
+test('un sismo que llega ya confirmado suena de inmediato, seguido de su boletín', (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const engine = createEngine();
+  engine.triggerEvent({ id: 'ssn-1', status: 'CONFIRMED', latitude: 16.8, longitude: -99.9, depth: 20, magnitude: 5.6, timeEpoch: Date.now() - 30_000, isAlert: true }, 30_000);
+  assert.deepEqual(engine.sounds, ['deteccion']);
+  t.mock.timers.tick(1100);
+  assert.deepEqual(engine.sounds, ['deteccion', 'boletin']);
+});
+
+test('con fecha pasada el monitor cambia su reloj y su historial, y al terminar regresa a lo real', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  const changes = [];
+  manager.onSimulationChange = (simulation) => changes.push(simulation?.id ?? null);
+  const simulation = {
+    ...SCENARIO, location: 'Puebla', originMs: ORIGIN, originTime: new Date(ORIGIN).toISOString(),
+    startMs: ORIGIN - 15_000, realStartMs: NOW - 2000, past: true,
+  };
+  const history = [
+    { id: 'hist-1', timeEpoch: ORIGIN - 3_600_000, status: 'CONFIRMED', latitude: 16, longitude: -98, magnitude: 4.4 },
+    { id: 'hist-2', timeEpoch: ORIGIN - 7_200_000, status: 'CONFIRMED', latitude: 15, longitude: -94, magnitude: 4.0 },
+  ];
+
+  // Llega 2 s después de que el servidor arrancó la simulación
+  manager.handleWsMessage({ type: 'simulation_start', simulation, history, serverTime: NOW });
+  assert.equal(monitorNow(), ORIGIN - 13_000, 'el reloj marca la fecha simulada');
+  assert.equal(activeSimulation().id, SCENARIO.id);
+  assert.deepEqual(manager.earthquakes.map((e) => e.id), ['hist-1', 'hist-2']);
+  assert.equal(manager.engine.state.lastSavedEvent.id, 'hist-1');
+  assert.equal(manager.engine.scenario.originMs, ORIGIN);
+  assert.deepEqual(changes, [SCENARIO.id]);
+  assert.equal(manager.historyRequestSequence, 1, 'una carga del historial real en curso queda descartada');
+
+  // Un posible sismo real del detector no se mezcla con la simulación
+  manager.handleWsMessage({ type: 'seismic_candidate', candidate: { stationCount: 3, estimate: { latitude: 30, longitude: -110, originTime: new Date(NOW).toISOString() } }, serverTime: NOW });
+  assert.equal(manager.engine.candidateEstimate ?? null, null);
+
+  // La recarga periódica del historial real no borra el de la fecha simulada
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => { throw new Error('no debe pedirse'); });
+  SeedLinkUIManager.prototype.loadEarthquakeHistory.call(manager);
+  assert.equal(fetchMock.mock.callCount(), 0);
+  assert.deepEqual(manager.earthquakes.map((e) => e.id), ['hist-1', 'hist-2']);
+
+  // El reporte de la simulación se mide con el reloj simulado
+  clock = NOW + 31_000; // 18 s después del origen
+  manager.handleWsMessage({
+    type: 'earthquake_detected',
+    event: { id: SCENARIO.id, simulationId: SCENARIO.id, isSimulation: true, source: 'Simulación', status: 'PRELIMINARY', reportNumber: 1, latitude: 18.42, longitude: -98.67, depth: 10, magnitude: 5.2, timeEpoch: ORIGIN, isAlert: false },
+  });
+  const quake = manager.engine.state.activeEvent;
+  assert.equal(quake.id, SCENARIO.id);
+  assert.ok(Math.abs((performance.now() - quake.startTime) - 18_000) < 50, 'propaga desde los 18 s, no desde 2017');
+  assert.equal(manager.earthquakes[0].id, SCENARIO.id);
+
+  manager.handleWsMessage({ type: 'simulation_end', id: SCENARIO.id, reason: 'stopped' });
+  assert.equal(monitorNow(), clock, 'el reloj vuelve a la hora real');
+  assert.equal(activeSimulation(), null);
+  assert.equal(manager.engine.scenario, null);
+  assert.equal(manager.engine.state.activeEvent, null);
+  assert.equal(manager.historyReloads, 1, 'se vuelve a cargar el historial real');
+  assert.deepEqual(changes, [SCENARIO.id, null]);
+
+  // Lo que llegue tarde de esa simulación ya no hace nada
+  manager.handleWsMessage({ type: 'earthquake_detected', event: { id: SCENARIO.id, simulationId: SCENARIO.id, latitude: 18, longitude: -98, magnitude: 7, timeEpoch: ORIGIN } });
+  assert.equal(manager.engine.state.activeEvent, null);
+});
+
+test('un sismo real termina la simulación y se muestra con la hora real', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  manager.handleWsMessage({
+    type: 'simulation_start',
+    simulation: { ...SCENARIO, originMs: ORIGIN, startMs: ORIGIN - 15_000, realStartMs: NOW, past: true },
+    history: [],
+    serverTime: NOW,
+  });
+  manager.handleWsMessage({
+    type: 'earthquake_detected',
+    event: { id: 'eq-real', status: 'CONFIRMED', confirmationBasis: 'NETWORK', latitude: 16.2, longitude: -98.4, depth: 20, magnitude: 5.1, timeEpoch: NOW - 20_000, isAlert: false },
+  });
+  assert.equal(activeSimulation(), null);
+  assert.equal(monitorNow(), NOW);
+  assert.equal(manager.engine.state.activeEvent.id, 'eq-real');
+  assert.equal(manager.engine.state.activeEvent.scenarioDriven, false);
+});
+
+test('un monitor que se conecta a media simulación entra en ella', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  manager.resumeSimulation({
+    simulation: { ...SCENARIO, originMs: ORIGIN, startMs: ORIGIN - 15_000, realStartMs: NOW - 60_000, past: true },
+    history: [{ id: 'hist-1', timeEpoch: ORIGIN - 60_000, status: 'CONFIRMED' }],
+    event: { id: SCENARIO.id, simulationId: SCENARIO.id, isSimulation: true, source: 'Simulación', status: 'CONFIRMED', reportNumber: 6, latitude: 18.39, longitude: -98.72, depth: 41, magnitude: 6.9, timeEpoch: ORIGIN, isAlert: false },
+    candidate: null,
+    serverTime: NOW,
+    virtualTime: ORIGIN + 45_000,
+  });
+  assert.equal(monitorNow(), ORIGIN + 45_000);
+  assert.equal(manager.engine.state.activeEvent.reportNumber, 6);
+  assert.ok(Math.abs((performance.now() - manager.engine.state.activeEvent.startTime) - 45_000) < 50);
+  manager.endSimulation();
+});
+
+test('al reconectarse a media simulación sigue la misma: no se repiten los pulsos ni se reinicia el sismo', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  manager.renderSummaryCounters = () => {};
+  manager.renderStationsTable = () => {};
+  manager.renderServersTable = () => {};
+  const simulation = { ...SCENARIO, originMs: ORIGIN, startMs: ORIGIN - 15_000, realStartMs: NOW, past: true, stations: ['NEAR'] };
+  const event = { id: SCENARIO.id, simulationId: SCENARIO.id, isSimulation: true, source: 'Simulación', status: 'CONFIRMED', reportNumber: 5, latitude: 18.4, longitude: -98.72, depth: 57, magnitude: 7.0, timeEpoch: ORIGIN };
+  manager.handleWsMessage({ type: 'simulation_start', simulation, history: [], serverTime: NOW });
+  clock = NOW + 40_000;
+  manager.handleWsMessage({ type: 'earthquake_detected', event });
+  const quake = manager.engine.state.activeEvent;
+  quake.recordedStations.NEAR = { code: 'NEAR', lat: 18.6, lon: -98.5, int: 6 };
+  const motion = { stations: [], maxInt: 6, lastNewsAt: 0, lastPulseAt: 0, pending: null, quake: true };
+  manager.engine.motions = [motion];
+
+  // El servidor manda el estado inicial al reconectar, con la misma simulación en curso
+  clock = NOW + 45_000;
+  manager.handleWsMessage({
+    type: 'initial_state', stations: [], servers: [], events: [], serverTime: clock,
+    simulation: { simulation, history: [], event: { ...event, reportNumber: 6, magnitude: 7.1 }, candidate: null, serverTime: clock, virtualTime: ORIGIN + 30_000 },
+  });
+  assert.equal(manager.engine.state.activeEvent, quake, 'el mismo sismo sigue');
+  assert.equal(quake.reportNumber, 6);
+  assert.equal(quake.recordedStations.NEAR.int, 6, 'lo que registraron las estaciones se conserva');
+  assert.deepEqual(manager.engine.motions, [motion], 'las intensidades que ya pulsaron no se repiten');
+  assert.equal(monitorNow(), ORIGIN + 30_000);
+  manager.endSimulation();
+});

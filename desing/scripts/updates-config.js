@@ -23,9 +23,9 @@ export const UPDATES_CONFIG = {
             "Nuevo pulso en la estación que detecta movimiento, con el color de su intensidad. Sale una vez y solo se repite si la intensidad aumenta.",
             "Las ondas sísmicas y la X del epicentro se muestran por encima de las estaciones, y la X parpadea durante el sismo.",
             "Nuevo diseño del panel lateral: sismo en curso, sacudida detectada, último sismo e historial.",
-            "Durante un sismo confirmado, cada estado se colorea según la intensidad máxima esperada; se quitó el contorno de los estados en alerta.",
+            "Durante un sismo confirmado, el mapa se colorea con hexágonos según la intensidad esperada y la que registran las estaciones, solo donde se siente; se quitó el contorno de los estados en alerta.",
             "Al terminar la alerta sísmica, el sismo en curso ya no desaparece del mapa.",
-            "El sonido meow suena en sismos moderados y mayores; se quitó el sonido de sismo extremo.",
+            "El sonido meow suena al confirmarse un sismo moderado o mayor; se quitó el sonido de sismo extremo.",
             "Nueva fuente Ubuntu y ajustes para cambiar el tamaño de la interfaz y del texto.",
             "Se eliminó el recuadro de coincidencia de estaciones."
           ],
@@ -39,9 +39,9 @@ export const UPDATES_CONFIG = {
               "New pulse at the station that detects motion, in the color of its intensity. It appears once and repeats only if the intensity rises.",
               "Seismic waves and the epicenter X are shown above the stations, and the X blinks during the earthquake.",
               "New side panel design: ongoing earthquake, detected shaking, latest earthquake and history.",
-              "During a confirmed earthquake, each state is colored by its expected maximum intensity; removed the outline of states on alert.",
+              "During a confirmed earthquake, the map is colored with hexagons according to the expected intensity and what the stations record, only where it is felt; removed the outline of states on alert.",
               "When the earthquake alert ends, the ongoing earthquake no longer disappears from the map.",
-              "The meow sound plays for moderate and larger earthquakes; removed the extreme earthquake sound.",
+              "The meow sound plays when a moderate or larger earthquake is confirmed; removed the extreme earthquake sound.",
               "New Ubuntu font and settings to change the interface and text size.",
               "Removed the station coincidence box."
             ],
@@ -54,9 +54,9 @@ export const UPDATES_CONFIG = {
               "揺れを検知した観測点に、震度の色の新しいパルスを表示。一度だけ表示され、震度が上がった場合のみ繰り返します。",
               "地震波と震央の×印を観測点より前面に表示し、地震の発生中は×印が点滅します。",
               "サイドパネルのデザインを一新：発生中の地震、揺れの検出、最新の地震、地震履歴。",
-              "確定した地震の発生中は、予想される最大震度に応じて各州を色分けします。警報中の州の輪郭線は削除しました。",
+              "確定した地震の発生中は、予想震度と観測点の記録に基づき、揺れを感じる地域だけを震度ごとに六角形で色分けします。警報中の州の輪郭線は削除しました。",
               "地震警報の終了時に、発生中の地震が地図から消えなくなりました。",
-              "中規模以上の地震で meow の音を再生します。極端な地震の音は削除しました。",
+              "中規模以上の地震が確定すると meow の音を再生します。極端な地震の音は削除しました。",
               "Ubuntu フォントを採用し、画面表示と文字のサイズを設定で変更できるようになりました。",
               "観測点の一致を示す枠を削除しました。"
             ]

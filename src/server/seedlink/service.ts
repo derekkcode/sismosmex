@@ -18,6 +18,8 @@ import { NoiseCalibrator } from './noise-calibrator';
 import { StationReceptionQc } from './station-qc';
 import { StationWaveform, WaveformSegment, WaveformStore } from './waveform-store';
 import { WhatsAppReports } from '../whatsapp/whatsapp-reports';
+import { distanceToMexicoKm } from '../whatsapp/report-image';
+import { loadHistoryBefore, QuakeSimulation, SimStation } from './quake-simulation';
 
 export interface StationMetadata {
   network: string;
@@ -102,6 +104,14 @@ export class SeedLinkService {
   // Reportes de sismos y alertas de tsunami en grupos de WhatsApp (inactivos hasta que el servidor los inicia)
   public readonly whatsapp = new WhatsAppReports();
 
+  // Simulación realista de un sismo en todos los monitores (comando sim). No toca el detector, el historial ni WhatsApp
+  public readonly simulation = new QuakeSimulation({
+    broadcast: (message) => this.broadcastWebSocket(message),
+    stations: () => this.simulationStations(),
+    tsunami: (alert) => this.tsunami.setSimulation(alert),
+    historyBefore: (beforeMs) => loadHistoryBefore(beforeMs, this.detector.getEarthquakeHistory()),
+  });
+
   // Señal reciente de las estaciones y la estación que cada monitor tiene abierta en el visor Swarm
   private readonly waveforms = new WaveformStore();
   private readonly swarmViewers: Map<WebSocket, string> = new Map();
@@ -125,6 +135,8 @@ export class SeedLinkService {
 
     this.detector = SeismicDetectorEngine.getInstance();
     this.detector.setOnEventDetected((event) => {
+      // Un sismo real manda: la simulación termina y los monitores regresan a la hora real
+      if (this.simulation.info) this.simulation.stop('real');
       console.log(`[SeedLinkService] Difundiendo evento sísmico detectado vía WebSocket: ${event.id} (${event.location})`);
       this.broadcastWebSocket({
         type: 'earthquake_detected',
@@ -786,6 +798,7 @@ export class SeedLinkService {
         seismicCandidate: this.detector.getSeismicCandidate(),
         serverTime: Date.now(),
         tsunami: this.tsunami.getState(),
+        simulation: this.simulation?.snapshot() ?? null,
       }));
 
       ws.on('message', (message: string) => {
@@ -829,6 +842,42 @@ export class SeedLinkService {
       serverStartTime: this.serverStartTime,
       timestamp: Date.now(),
     });
+  }
+
+  /** Estaciones que registrarían un sismo simulado: las que están transmitiendo, o todo el catálogo si aún no hay datos */
+  /**
+   * Estaciones de la simulación: todas las de México, aunque no estén transmitiendo, y las de otros países
+   * solo si transmiten. Las que transmiten conservan su retraso real.
+   */
+  private simulationStations(): SimStation[] {
+    const stations: SimStation[] = [];
+    for (const state of this.liveStates.values()) {
+      const live = state.packetCount > 0 && state.status !== 'Sin datos';
+      if (!live && !this.isStationInMexico(state)) continue;
+      stations.push({
+        code: state.code,
+        network: state.network,
+        channel: state.primaryChannel,
+        lat: state.lat,
+        lon: state.lon,
+        elevationM: Number(this.stationsCatalog.get(state.code.toUpperCase())?.alt) || 0,
+        site: state.site,
+        state: state.state,
+        delaySec: live ? state.delaySec : undefined,
+      });
+    }
+    return stations;
+  }
+
+  private readonly stationsInMexico = new Map<string, boolean>();
+  private isStationInMexico(state: LiveStationState): boolean {
+    let inside = this.stationsInMexico.get(state.code);
+    if (inside === undefined) {
+      // Las costeras pueden quedar a unos cientos de metros fuera del contorno del mapa
+      inside = Number.isFinite(state.lat) && Number.isFinite(state.lon) && distanceToMexicoKm(state.lat, state.lon) <= 3;
+      this.stationsInMexico.set(state.code, inside);
+    }
+    return inside;
   }
 
   public getServersStatus(): SeedLinkServerStatus[] {

@@ -3,6 +3,8 @@
  */
 import { t, formatEventDate, getLanguage } from './i18n.js';
 import { depthColor, escapeHtml, magnitudeColor, metricHtml } from './quake-panel.js';
+// La hora del monitor: en una simulación de una fecha pasada, la de esa fecha
+import { monitorNow } from './sim-clock.js';
 
 /** Niveles de peligro, de mayor a menor */
 export const TSUNAMI_LEVELS = [
@@ -65,7 +67,7 @@ const bulletinTitle = (bulletin) => `${t(`tsunami.kind.${bulletin.kind}`)} ${bul
 const bulletinLink = (bulletin) =>
   `<a href="${escapeHtml(bulletin.url)}" target="_blank" rel="noopener">${bulletin.source} · ${bulletinTitle(bulletin)}</a>`;
 
-export function tsunamiCardHtml(alert, now = Date.now()) {
+export function tsunamiCardHtml(alert, now = monitorNow()) {
   const top = tsunamiLevel(alert.level);
   const { quake } = alert;
   const depth = Math.round(quake.depthKm);
@@ -106,7 +108,7 @@ const tsunamiStatusHtml = (sources) => `
     <p class="tsunami-status">${statusText(sources)}</p>
   </section>`;
 
-export const tsunamiPanelHtml = (state, now = Date.now()) =>
+export const tsunamiPanelHtml = (state, now = monitorNow()) =>
   state.alerts.map((alert) => tsunamiCardHtml(alert, now)).join('') + tsunamiStatusHtml(state.sources);
 
 /** Leyenda del mapa con los niveles presentes en las alertas */

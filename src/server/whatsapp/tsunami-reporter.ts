@@ -153,7 +153,8 @@ export class TsunamiReporter {
 
   handleState({ alerts }: TsunamiState): void {
     if (!this.isEnabled) return;
-    this.alerts = alerts.filter((alert) => !alert.drill && alert.affectsMexico);
+    // Los simulacros y las simulaciones nunca se envían
+    this.alerts = alerts.filter((alert) => !alert.drill && !alert.simulated && alert.affectsMexico);
     const current = new Set<SentTsunami>();
     for (const alert of this.alerts) {
       const sent = this.findSent(alert);

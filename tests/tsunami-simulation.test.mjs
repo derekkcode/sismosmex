@@ -1,0 +1,118 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { planTsunami, tsunamiAlertAt } from '../src/server/tsunami/tsunami-scenario.ts';
+import { TsunamiService } from '../src/server/tsunami/tsunami-service.ts';
+import { QuakeSimulation } from '../src/server/seedlink/quake-simulation.ts';
+import { TsunamiReporter } from '../src/server/whatsapp/tsunami-reporter.ts';
+import { moveOnGlobe } from '../src/server/seedlink/gq-geo.ts';
+
+const MIN = 60_000;
+// Sismo M 8.2 del Golfo de Tehuantepec, 7 de septiembre de 2017, 23:49:18 hora de México
+const CHIAPAS = { id: 'chiapas-2017', magnitude: 8.2, latitude: 14.761, longitude: -94.103, depth: 45.9, originMs: Date.UTC(2017, 8, 8, 4, 49, 18), place: '141 km al Suroeste de Pijijiapan, Chiapas' };
+
+const planOf = (source) => {
+  const result = planTsunami(source);
+  assert.ok('plan' in result, result.reason);
+  return result.plan;
+};
+
+test('un sismo grande en el mar genera olas que llegan primero a la costa más cercana', () => {
+  const plan = planOf(CHIAPAS);
+  assert.equal(plan.coast, 'pacific');
+  const byName = Object.fromEntries(plan.mexico.map((area) => [area.name, area]));
+  assert.ok(byName.Chiapas.heightM >= 1 && byName.Chiapas.heightM <= 2, `Chiapas ${byName.Chiapas.heightM} m (en 2017 se midieron hasta 1.75 m)`);
+  assert.ok(byName.Oaxaca.heightM > byName.Guerrero.heightM, 'la altura baja con la distancia');
+  assert.ok(byName.Chiapas.arrivalMs < byName.Oaxaca.arrivalMs && byName.Oaxaca.arrivalMs < byName.Guerrero.arrivalMs);
+  const minutes = (byName.Chiapas.arrivalMs - CHIAPAS.originMs) / MIN;
+  assert.ok(minutes > 10 && minutes < 30, `llega a Chiapas en ${minutes.toFixed(0)} min`);
+  // A los puertos del Golfo de California llega rodeando Cabo San Lucas
+  assert.ok(byName.Sonora.arrivalMs > byName['Baja California Sur'].arrivalMs);
+  assert.ok(plan.abroad.some((area) => area.country === 'GT'), 'también a Guatemala');
+  assert.ok(plan.mexico.every((area) => area.heightM >= 0.03), 'sin zonas con olas imperceptibles');
+});
+
+test('los sismos en tierra, profundos o menores a M 7 no generan tsunami', () => {
+  const reason = (changes) => planTsunami({ ...CHIAPAS, ...changes }).reason;
+  assert.match(reason({ magnitude: 7.1, latitude: 18.4, longitude: -98.72, depth: 57 }), /tierra/, 'Puebla 2017');
+  assert.match(reason({ depth: 150 }), /profundo/);
+  assert.match(reason({ magnitude: 6.8 }), /magnitud/);
+  // El de Huatulco 2020 (M 7.4, en la costa) sí generó un tsunami de ~0.7 m
+  const huatulco = planOf({ ...CHIAPAS, id: 'huatulco', magnitude: 7.4, latitude: 15.784, longitude: -96.12, depth: 22.6 });
+  const oaxaca = huatulco.mexico.find((area) => area.name === 'Oaxaca');
+  assert.ok(oaxaca.heightM > 0.3 && oaxaca.heightM < 1.2, `Oaxaca ${oaxaca.heightM} m`);
+});
+
+test('la alerta sale como la de los centros oficiales: PTWC, CAT, seguimientos con lo medido y cancelación', () => {
+  const plan = planOf(CHIAPAS);
+  const at = (min) => tsunamiAlertAt(plan, CHIAPAS.originMs + min * MIN);
+  assert.equal(at(5), null, 'los primeros minutos todavía no hay boletín');
+
+  const ptwc = at(7);
+  assert.deepEqual(ptwc.bulletins.map((b) => `${b.source} ${b.kind} ${b.number}`), ['PTWC alert 1']);
+  assert.equal(ptwc.drill, false, 'se ve como una alerta real');
+  assert.equal(ptwc.simulated, true);
+  assert.ok(ptwc.areas.filter((area) => area.country === 'MX').every((area) => area.heightM === null), 'el PTWC no da alturas para México');
+
+  const cat = at(10);
+  assert.deepEqual(cat.bulletins.map((b) => `${b.source} ${b.kind} ${b.number}`), ['CAT alert 1', 'PTWC alert 1']);
+  const chiapas = cat.areas.find((area) => area.name === 'Chiapas');
+  assert.ok(chiapas.heightM > 1 && chiapas.observedM === null);
+  assert.equal(cat.level, 'warning');
+  assert.equal(cat.affectsMexico, true);
+  assert.match(cat.evaluation, /magnitud 8\.2 localizado a 141 km/);
+  assert.match(cat.instruction, /Evacuar/);
+
+  const later = at(45);
+  assert.equal(later.bulletins[0].kind, 'update');
+  assert.ok(later.areas.find((area) => area.name === 'Chiapas').observedM > 0, 'ya se midió la ola en Chiapas');
+  assert.equal(later.areas.find((area) => area.name === 'Baja California').observedM, null, 'a Baja California aún no llega');
+
+  assert.equal(tsunamiAlertAt(plan, plan.endMs), null, 'al final se cancela');
+});
+
+test('la simulación del sismo sigue con su tsunami y lo quita al terminar; WhatsApp nunca lo recibe', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  let clock = Date.UTC(2026, 11, 10, 18, 0, 0);
+  const alerts = [];
+  const service = new TsunamiService(() => {});
+  const stations = Array.from({ length: 24 }, (_, i) => {
+    const [lat, lon] = moveOnGlobe(16.2, -94.5, 60 + (i % 6) * 70, i * 15);
+    return { code: `S${i}`, network: 'IG', channel: 'HHZ', lat, lon, elevationM: 0 };
+  });
+  const simulation = new QuakeSimulation({
+    broadcast: () => {},
+    stations: () => stations,
+    historyBefore: async () => [],
+    tsunami: (alert) => {
+      alerts.push(alert);
+      service.setSimulation(alert);
+    },
+    now: () => clock,
+    log: () => {},
+  });
+  const info = await simulation.start({ magnitude: 8.2, latitude: 14.761, longitude: -94.103, depth: 45.9, originMs: CHIAPAS.originMs }, { autoRun: false, seed: 0.3 });
+  assert.equal(info.tsunami, true);
+  const advance = (ms) => {
+    clock += ms;
+    simulation.tick();
+  };
+
+  advance(15_000 + 5 * MIN);
+  assert.equal(alerts.at(-1), null, 'a los 5 min aún no hay alerta');
+  advance(2 * MIN);
+  assert.equal(alerts.at(-1).bulletins[0].source, 'PTWC');
+  assert.equal(service.getState().alerts[0].id, alerts.at(-1).id, 'los monitores la reciben con las alertas oficiales');
+  advance(10 * MIN);
+  assert.ok(simulation.info, 'sigue después de los 5 min del sismo, mientras dure la alerta');
+
+  // El reportero de WhatsApp la ignora aunque afecte a México
+  const sent = [];
+  const reporter = new TsunamiReporter({ enabled: true, groups: [{ id: 'a@g.us', name: 'A' }], minMagnitude: 4.5, sent: [], tsunamis: [] }, () => {}, (message) => sent.push(message), 0);
+  reporter.handleState(service.getState());
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.deepEqual(sent, []);
+
+  simulation.stop();
+  assert.equal(alerts.at(-1), null);
+  assert.deepEqual(service.getState().alerts, [], 'al terminar se quita la alerta');
+});

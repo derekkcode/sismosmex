@@ -55,6 +55,7 @@ export class TsunamiService {
   private readonly lastAnswer = { CAT: 0, PTWC: 0 };
   private drill: TsunamiAlert | null = null;
   private drillTimer: NodeJS.Timeout | null = null;
+  private simulation: TsunamiAlert | null = null;
   private started = false;
   private published = '';
 
@@ -76,7 +77,7 @@ export class TsunamiService {
     const recent = cat.filter((b) => now - b.issuedMs < CAT_HISTORY_MS);
     const alerts = buildAlerts(catEvents(recent), this.ptwcMessages, now);
     return {
-      alerts: this.drill ? [this.drill, ...alerts] : alerts,
+      alerts: [this.simulation, this.drill, ...alerts].filter((alert): alert is TsunamiAlert => alert !== null),
       sources: [
         { id: 'CAT', ok: isAnswering('CAT'), url: `${CAT_URL}centroAlertasTsunamis.html`, bulletin: summary(newest(cat.filter((b) => !b.drill))) },
         { id: 'PTWC', ok: isAnswering('PTWC'), url: 'https://www.tsunami.gov/', bulletin: summary(newest(this.ptwcMessages)) },
@@ -90,6 +91,13 @@ export class TsunamiService {
     this.drillTimer = setTimeout(() => this.stopDrill(), DRILL_MS);
     this.publish();
     return this.drill;
+  }
+
+  /** Alerta del simulador de tsunamis (null para quitarla); solo se difunde si cambió */
+  public setSimulation(alert: TsunamiAlert | null): void {
+    if (JSON.stringify(alert) === JSON.stringify(this.simulation)) return;
+    this.simulation = alert;
+    this.publish();
   }
 
   public stopDrill(): void {
@@ -121,7 +129,7 @@ export class TsunamiService {
     const text = JSON.stringify(state);
     if (text === this.published) return;
     this.published = text;
-    for (const alert of state.alerts) console.log(`[Tsunami] Alerta vigente${alert.drill ? ' (simulacro)' : ''}: M ${alert.quake.magnitude}, ${alert.quake.place} (${alert.areas.length} zonas)`);
+    for (const alert of state.alerts) console.log(`[Tsunami] Alerta vigente${alert.drill ? ' (simulacro)' : alert.simulated ? ' (simulación)' : ''}: M ${alert.quake.magnitude}, ${alert.quake.place} (${alert.areas.length} zonas)`);
     this.onChange(state);
   }
 

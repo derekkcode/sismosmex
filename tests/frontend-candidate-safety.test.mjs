@@ -154,30 +154,47 @@ test('a motion pulses once, and again only when some station records a higher in
   assert.equal(shake(a, 1), 1);
 });
 
-test('states are colored by the highest intensity a confirmed earthquake causes in them', (t) => {
+test('a confirmed earthquake colors only the area where it is felt, not whole states', (t) => {
   t.mock.method(console, 'log', () => {});
   const engine = createEngine();
-  const square = (name, lon, lat) => ({
-    properties: { state_name: name },
-    geometry: { type: 'Polygon', coordinates: [[[lon, lat], [lon + 1, lat], [lon + 1, lat + 1], [lon, lat + 1], [lon, lat]]] },
-  });
-  const [near, middle, far] = [square('near', -95, 16), square('middle', -95, 18), square('far', -115, 30)];
-  Object.assign(engine, { maps: { mexico: { features: [near, middle, far] } }, stationRegions: new Map() });
+  const at = (lat, lon) => SeismicMonitorEngine.shakeIntensityAt(engine.computeShakeMap(), lat, lon);
   engine.triggerEvent({ id: 'real-5', latitude: 16.5, longitude: -94.5, depth: 30, magnitude: 7.5, maxIntensity: 8, status: 'PRELIMINARY', isAlert: false });
-  assert.equal(engine.computeRegionIntensities().size, 0);
+  assert.equal(engine.computeShakeMap(), null, 'mientras se calcula no se colorea');
 
   engine.confirmCurrentEvent({ id: 'real-5', status: 'CONFIRMED' });
-  let colors = engine.computeRegionIntensities();
-  assert.ok(colors.get(near) > colors.get(middle), `${colors.get(near)} > ${colors.get(middle)}`);
-  assert.ok(colors.get(near) <= 8);
-  assert.equal(colors.has(far), false);
+  const epicenter = at(16.5, -94.5);
+  assert.equal(epicenter, 8, 'en el epicentro, la intensidad máxima estimada');
+  assert.ok(at(18.5, -94.5) < epicenter && at(18.5, -94.5) >= 2, 'a 220 km se siente menos');
+  assert.ok(at(21.5, -94.5) < at(18.5, -94.5), 'y menos conforme se aleja');
+  assert.equal(at(30, -115), 0, 'lejos no se colorea');
 
-  engine.state.activeEvent.recordedStations.MID = { code: 'MID', lat: 18.5, lon: -94.5, int: 8 };
-  colors = engine.computeRegionIntensities();
-  assert.equal(colors.get(middle), 8);
+  // Se colorea con hexágonos regulares de una malla fija, cada uno con la intensidad de su centro
+  const hexMap = engine.buildShakeHexes(engine.computeShakeMap());
+  assert.ok(hexMap.hexes.length > 100);
+  assert.ok(Math.abs(hexMap.radiusDeg * 111.32 - 15) < 0.01, 'radio de 15 km');
+  const dy = 1.5 * hexMap.radiusDeg;
+  for (const hex of hexMap.hexes.slice(0, 50)) {
+    assert.ok(Math.abs(hex.lat / dy - Math.round(hex.lat / dy)) < 1e-6, 'filas fijas');
+    assert.equal(hex.level, at(hex.lat, hex.lon));
+    assert.ok(hex.level >= 2);
+  }
+  const nearest = hexMap.hexes.reduce((best, hex) => (Math.hypot(hex.lat - 16.5, hex.lon + 94.5) < Math.hypot(best.lat - 16.5, best.lon + 94.5) ? hex : best));
+  assert.equal(nearest.level, 8, 'el hexágono del epicentro lleva la intensidad máxima');
+
+  // Un sismo pequeño solo colorea los alrededores del epicentro, no todo el estado
+  engine.clearActiveEvent();
+  engine.triggerEvent({ id: 'real-6', latitude: 17.0, longitude: -100.0, depth: 15, magnitude: 4.2, maxIntensity: 4, status: 'CONFIRMED', isAlert: false });
+  assert.ok(at(17.0, -100.0) >= 3);
+  assert.equal(at(17.0, -101.5), 0, 'a 160 km, en el mismo estado, ya no se colorea');
+
+  // Lo que registra una estación se ve a su alrededor y se desvanece con la distancia
+  engine.state.activeEvent.recordedStations.FAR = { code: 'FAR', lat: 19.4, lon: -99.1, int: 5 };
+  assert.equal(at(19.4, -99.1), 5);
+  assert.ok(at(19.4, -98.7) < 5 && at(19.4, -98.7) >= 3, 'a 40 km de la estación, menos');
+  assert.equal(at(19.4, -97.9), 0, 'a 125 km de la estación ya no se colorea');
 
   engine.clearActiveEvent();
-  assert.equal(engine.computeRegionIntensities().size, 0);
+  assert.equal(engine.computeShakeMap(), null);
 });
 
 test('real preliminary events cannot self-confirm, drift, or be archived as confirmed', (t) => {
@@ -254,7 +271,7 @@ test('an explicit confirmation stays confirmed and cannot affect a different eve
   assert.equal(event.lon, -99);
 });
 
-test('meow plays once per earthquake from moderate ones upwards', () => {
+test('meow plays once per confirmed earthquake from moderate ones upwards', () => {
   const engine = createEngine();
   let meows = 0;
   engine.audioManager.playMeowOnce = () => meows++;
@@ -264,10 +281,14 @@ test('meow plays once per earthquake from moderate ones upwards', () => {
     engine.checkAndPlayModerateMeow(event);
     return meows;
   };
-  assert.equal(countFor({ id: 'light', mag: 4.9, maxIntensity: 3 }), 0);
-  assert.equal(countFor({ id: 'moderate-intensity', mag: 4.3, maxIntensity: 4 }), 1);
-  assert.equal(countFor({ id: 'moderate-magnitude', mag: 5, maxIntensity: 2 }), 1);
-  assert.equal(countFor({ id: 'great', mag: 8.2, maxIntensity: 10 }), 1);
+  const confirmed = { status: 'CONFIRMED' };
+  assert.equal(countFor({ ...confirmed, id: 'light', mag: 4.9, maxIntensity: 3 }), 0);
+  assert.equal(countFor({ ...confirmed, id: 'moderate-intensity', mag: 4.3, maxIntensity: 4 }), 1);
+  assert.equal(countFor({ ...confirmed, id: 'moderate-magnitude', mag: 5, maxIntensity: 2 }), 1);
+  assert.equal(countFor({ ...confirmed, id: 'great', mag: 8.2, maxIntensity: 10 }), 1);
+  // Mientras se calcula el epicentro no suena, aunque parezca moderado; suena al confirmarse
+  assert.equal(countFor({ id: 'pending', status: 'PRELIMINARY', mag: 6.1, maxIntensity: 6 }), 0);
+  assert.equal(countFor({ id: 'pending', status: 'CONFIRMED', mag: 6.1, maxIntensity: 6 }), 1);
 });
 
 test('the estimation sound plays only when the epicenter is recalculated', (t) => {

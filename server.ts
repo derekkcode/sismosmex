@@ -11,6 +11,8 @@ import express from 'express';
 import { WebSocketServer } from 'ws';
 import { SeedLinkService } from './src/server/seedlink/service';
 import { handleSeedLinkApiRequest } from './src/server/seedlink/api-router';
+import { formatMexicoTime, parseSimulationArgs, type SimulationRequest } from './src/server/seedlink/quake-simulation';
+import { planTsunami } from './src/server/tsunami/tsunami-scenario';
 
 const app = express();
 const server = http.createServer(app);
@@ -59,13 +61,28 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`⚡ CONSOLA DE COMANDOS DEL SERVIDOR SÍSMICO ACTIVA:`);
   console.log(`   * cancel [ID]     -> Cancela sismo activo y emite desconfirmacion.mp3`);
   console.log(`   * list / sismos   -> Muestra sismos en curso con sus IDs`);
-  console.log(`   * sim [mag]       -> Simula un sismo de prueba (ej: sim 6.2)`);
+  console.log(`   * sim ...         -> Simula un sismo real (ej: sim 6.8 16.85 -99.90 20 2017-09-19 13:14:40)`);
+  console.log(`   * tsunami ...     -> Simula un sismo en el mar con su tsunami (ej: tsunami 8.2 14.761 -94.103 45.9)`);
   console.log(`   * alerta [stop]   -> Dispara o detiene la Alerta Sísmica`);
   console.log(`   * whatsapp        -> Reportes de sismos en grupos de WhatsApp`);
   console.log(`   * help / ayuda    -> Muestra la lista de comandos`);
   console.log(`===================================================================`);
   seedLinkService.whatsapp.start(() => seedLinkService.getDetector().getEarthquakeHistory());
 });
+
+/** Inicia una simulación (comandos sim y tsunami) y explica en la consola cómo sigue */
+function startSimulation(request: SimulationRequest): void {
+  if (request.originMs !== null) {
+    console.log(`\n[Terminal CLI] Cargando el historial del ${formatMexicoTime(request.originMs)} (hora de México)...`);
+  }
+  void seedLinkService.simulation.start(request).then((info) => {
+    if (!info) return;
+    console.log(info.past
+      ? `[Terminal CLI] Los monitores arrancan 15 s antes del sismo, con el reloj y el historial de esa fecha. Para terminar: sim stop`
+      : `[Terminal CLI] El sismo ocurre en 2 s. Para terminar: sim stop`);
+    if (info.tsunami) console.log(`[Terminal CLI] Este sismo genera un tsunami: la simulación sigue con su alerta hasta que se cancela.`);
+  }).catch((err) => console.warn(`[Terminal CLI] No se pudo iniciar la simulación: ${err.message}`));
+}
 
 // Inicializar interfaz de línea de comandos (Terminal CLI)
 try {
@@ -108,6 +125,7 @@ try {
         case 'cancelar':
         case 'descartar': {
           const targetId = argStr.trim() || undefined;
+          seedLinkService.simulation.stop();
           console.log(`\n[Terminal CLI] 🛑 Ejecutando cancelación de sismo${targetId ? ` [${targetId}]` : ' activo'}...`);
           const result = seedLinkService.cancelActiveEarthquake(targetId);
           console.log(`[Terminal CLI] 🔔 Resultado: ${result.message}`);
@@ -136,18 +154,19 @@ try {
 
         case 'sim':
         case 'simular': {
-          const mag = parseFloat(args[0]) || 5.8;
-          const lat = parseFloat(args[1]) || 16.85;
-          const lon = parseFloat(args[2]) || -99.90;
-          console.log(`\n[Terminal CLI] 🚀 Iniciando simulación de sismo M ${mag} en (${lat}, ${lon})...`);
-          const ev = seedLinkService.getDetector().simulateSeismicEvent({
-            magnitude: mag,
-            latitude: lat,
-            longitude: lon,
-            status: 'PRELIMINARY',
-          });
-          console.log(`[Terminal CLI] ⚡ Sismo simulado generado: ID: ${ev.id} [${ev.displayId}], ${ev.location}, M ${ev.magnitude}`);
-          console.log(`[Terminal CLI] 💡 Puedes cancelarlo en cualquier momento con: cancel ${ev.displayId}`);
+          if (/^(stop|detener|parar|fin|terminar)$/i.test(args[0] || '')) {
+            if (!seedLinkService.simulation.stop()) console.log(`[Terminal CLI] No hay ninguna simulación en curso.`);
+            break;
+          }
+          const parsed = parseSimulationArgs(args);
+          if (!parsed.ok) {
+            console.log(`[Terminal CLI] ${parsed.error}`);
+            console.log(`   Uso: sim <magnitud> [latitud longitud] [profundidad km] [fecha hora]`);
+            console.log(`   Ej.: sim 6.8 16.85 -99.90 20                          (ahora mismo)`);
+            console.log(`        sim 7.1 18.40 -98.72 57 2017-09-19 13:14:40   (fecha pasada, hora de México)`);
+            break;
+          }
+          startSimulation(parsed.request);
           break;
         }
 
@@ -176,10 +195,27 @@ try {
         case 'tsunami': {
           if (args[0]?.toLowerCase() === 'stop') {
             seedLinkService.tsunami.stopDrill();
+            if (seedLinkService.simulation.info?.tsunami) seedLinkService.simulation.stop();
             console.log(`\n[Terminal CLI] Simulacro de tsunami terminado.`);
-          } else {
+          } else if (args.length === 0) {
             seedLinkService.tsunami.startDrill();
             console.log(`\n[Terminal CLI] Simulacro de tsunami en todos los monitores. Termina con: tsunami stop`);
+          } else {
+            // Simulación de un sismo en el mar con su tsunami: los mismos datos que sim
+            const parsed = parseSimulationArgs(args);
+            if (!parsed.ok) {
+              console.log(`[Terminal CLI] ${parsed.error}`);
+              console.log(`   Uso: tsunami <magnitud> <latitud longitud> [profundidad km] [fecha hora]`);
+              console.log(`   Ej.: tsunami 8.2 14.761 -94.103 45.9 2017-09-07 23:49:18`);
+              break;
+            }
+            const { request } = parsed;
+            const check = planTsunami({ ...request, id: 'revision', originMs: request.originMs ?? Date.now(), place: '' });
+            if ('reason' in check) {
+              console.log(`[Terminal CLI] Ese sismo no generaría un tsunami: ${check.reason}. Para simularlo de todos modos: sim ${args.join(' ')}`);
+              break;
+            }
+            startSimulation(request);
           }
           break;
         }
@@ -214,10 +250,13 @@ try {
           console.log(`\n================== COMANDOS DE CONSOLA DISPONIBLES ==================`);
           console.log(`  cancel [ID]         - Cancela el sismo activo (o por ID) y reproduce desconfirmacion.mp3`);
           console.log(`  list / sismos       - Lista los sismos en curso con sus IDs y tiempo transcurrido`);
-          console.log(`  sim [mag] [lat lon] - Simula un sismo de prueba (ej: sim 6.5)`);
+          console.log(`  sim <mag> [lat lon] [prof] [fecha hora] - Simula un sismo real en todos los monitores`);
+          console.log(`                        ej: sim 7.1 18.40 -98.72 57 2017-09-19 13:14:40`);
+          console.log(`  sim stop            - Termina la simulación`);
           console.log(`  alerta [duracion]   - Emite la Alerta Sísmica`);
           console.log(`  alerta stop         - Detiene la Alerta Sísmica`);
-          console.log(`  tsunami [stop]      - Inicia o termina un simulacro de tsunami`);
+          console.log(`  tsunami [stop]      - Inicia o termina un simulacro de tsunami (boletines reales de 2026)`);
+          console.log(`  tsunami <mag> <lat lon> [prof] [fecha hora] - Simula un sismo en el mar con su tsunami`);
           console.log(`  whatsapp            - Estado y comandos de los reportes de WhatsApp`);
           console.log(`  narrar [frase]      - Emite locución robótica del narrador sísmico`);
           console.log(`  clear               - Limpia la pantalla de la consola`);

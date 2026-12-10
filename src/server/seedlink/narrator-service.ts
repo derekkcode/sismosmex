@@ -39,7 +39,7 @@ export class SeismicNarratorService {
   private cacheDir: string;
 
   private constructor() {
-    this.apiKeys = [process.env.FISH_AUDIO_API_KEY || 'sk-fish-Oj1lgqus9mBORHbp4J-6fNsF_gbzhV3FVAbSWNylvtM', process.env.FISH_AUDIO_API_KEY_BACKUP].filter((key): key is string => Boolean(key));
+    this.apiKeys = [process.env.FISH_AUDIO_API_KEY, process.env.FISH_AUDIO_API_KEY_BACKUP].filter((key): key is string => Boolean(key));
     const voicesFor = (language: NarratorLanguage, chosen?: string) => [...new Set([chosen, ...DEFAULT_VOICES[language]])].filter((id): id is string => Boolean(id));
     this.voices = {
       es: voicesFor('es', process.env.FISH_AUDIO_REFERENCE_ID),
