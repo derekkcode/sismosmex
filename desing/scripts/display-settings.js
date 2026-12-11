@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 // Preferencias de visualización: tamaños, escala de intensidad y zoom automático.
 // Se guardan en localStorage y emiten 'sismosmex:displaysettingschange' al cambiar.
 

@@ -31,6 +31,17 @@ export default defineConfig({
   },
   plugins: [
     {
+      // Posdata hasta arriba del JS que descarga el navegador (solo un comentario, ya minificado el código)
+      name: 'posdata-banner',
+      apply: 'build',
+      generateBundle(_options, bundle) {
+        const posdata = '/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */';
+        for (const file of Object.values(bundle)) {
+          if (file.type === 'chunk') file.code = `${posdata}\n${file.code}`;
+        }
+      },
+    },
+    {
       name: 'disable-vite-client-reloads',
       transformIndexHtml: {
         order: 'post',

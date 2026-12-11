@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 /**
  * Colores e intensidad de los sismos, compartidos por el monitor y por los reportes que envía el servidor.
  */

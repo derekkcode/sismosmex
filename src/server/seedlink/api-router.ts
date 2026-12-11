@@ -14,7 +14,7 @@ import { SeismicNarratorService } from './narrator-service';
 import { getSsnHistory } from './ssn-history';
 import { parseSimulationArgs, type SimulationRequest } from './quake-simulation';
 import { catalogRequest, parseCatalogNumber } from './quake-catalog';
-import { setPosdataHeader, withPosdata } from './posdata';
+import { sendJsonTextWithPosdata, sendJsonWithPosdata, setPosdataHeader } from './posdata';
 
 /** Envía la voz del narrador conforme se genera, para que empiece a sonar de inmediato */
 async function sendSpeech(req: IncomingMessage, res: ServerResponse, speech: Buffer | AsyncGenerator<Buffer>): Promise<void> {
@@ -71,13 +71,10 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
   const service = SeedLinkService.getInstance();
 
   const sendJson = (statusCode: number, data: any) => {
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
-    setPosdataHeader(res);
-    res.end(JSON.stringify(withPosdata(data)));
+    sendJsonWithPosdata(req, res, statusCode, data);
   };
 
   // P-25: Helper de autenticación para endpoints administrativos y críticos
@@ -499,11 +496,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
       const filePath = path.resolve('desing/map/coastal-zones.json');
       if (fs.existsSync(filePath)) {
         const data = fs.readFileSync(filePath, 'utf8');
-        res.statusCode = 200;
-        res.setHeader('Content-Type', 'application/json');
         res.setHeader('Access-Control-Allow-Origin', '*');
-        setPosdataHeader(res);
-        res.end(data);
+        sendJsonTextWithPosdata(req, res, 200, data);
         return true;
       }
     } catch (_) {}

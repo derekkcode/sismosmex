@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 /**
  * GESTOR DE AUDIO SÍSMICO (ESTILO JQUAKE / EEW)
  * Controla tonos de alerta, anuncios de intensidad y avisos audibles

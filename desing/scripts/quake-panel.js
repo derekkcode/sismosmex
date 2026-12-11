@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 /**
  * Tarjetas del panel lateral al estilo de los monitores japoneses:
  * sismo en curso, sacudida detectada e historial.

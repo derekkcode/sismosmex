@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 /**
  * Llegada de las ondas P y S de un sismo a una estación.
  * La P es la que midió la estación si detectó el sismo; si no, la que corresponde a su distancia al epicentro.

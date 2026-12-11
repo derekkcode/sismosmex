@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 /**
  * MOTOR DE ANIMACIÓN Y RENDERIZADO VISUAL DEL MONITOR SÍSMICO
  * Réplica estética JQuake / Kyoshin EEW (Enfocado en la República Mexicana)

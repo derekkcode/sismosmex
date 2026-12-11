@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 /**
  * GESTOR DE INTERFAZ SEEDLINK Y VISOR DE ESTACIONES EN TIEMPO REAL
  * Adquisición multi-servidor TCP (25 servidores, timeout 20s),

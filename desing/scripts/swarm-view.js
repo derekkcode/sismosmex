@@ -1,3 +1,4 @@
+/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
 /**
  * Gráficas del visor Swarm: señal sísmica filtrada (1 - 10 Hz) y STA/LTA de la estación abierta.
  * Ambas muestran la misma ventana de tiempo sin importar cuántas muestras por segundo envía la estación.

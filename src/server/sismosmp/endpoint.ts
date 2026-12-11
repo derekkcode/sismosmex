@@ -6,7 +6,7 @@
 
 import { IncomingMessage, ServerResponse } from 'http';
 import { SeedLinkService } from '../seedlink/service';
-import { setPosdataHeader, withPosdata } from '../seedlink/posdata';
+import { sendJsonWithPosdata } from '../seedlink/posdata';
 
 export function handleSismosMpEndpoint(req: IncomingMessage, res: ServerResponse): boolean {
   const url = req.url || '';
@@ -25,13 +25,10 @@ export function handleSismosMpEndpoint(req: IncomingMessage, res: ServerResponse
   const allowOriginHeader = allowedOrigins.includes(reqOrigin) ? reqOrigin : '*';
 
   const sendJson = (statusCode: number, data: any) => {
-    res.statusCode = statusCode;
-    res.setHeader('Content-Type', 'application/json');
     res.setHeader('Access-Control-Allow-Origin', allowOriginHeader);
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
-    setPosdataHeader(res);
-    res.end(JSON.stringify(withPosdata(data)));
+    sendJsonWithPosdata(req, res, statusCode, data);
   };
 
   // Pre-flight CORS (OPTIONS)
