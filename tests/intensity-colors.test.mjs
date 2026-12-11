@@ -1,0 +1,151 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+globalThis.document = { documentElement: {}, getElementById: () => null };
+globalThis.window = { matchMedia: () => ({ matches: false }) };
+globalThis.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
+
+const scriptsUrl = pathToFileURL(path.resolve('desing', 'scripts') + path.sep).href;
+const asModuleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
+const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-engine.js'), 'utf8'))
+  .replaceAll("'/desing/scripts/", `'${scriptsUrl}`);
+const { SeismicMonitorEngine, getIntensityTheme, pgaToMercalli, STATION_COLOR_STOPS } = await import(asModuleUrl(engineSource));
+const { INTENSITY_COLORS, panelTheme } = await import(`${scriptsUrl}quake-colors.js`);
+const { intensitySoundId } = await import(`${scriptsUrl}audio-manager.js`);
+
+const rgb = (hex) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
+/** PGA (gal) que da exactamente esa intensidad continua (Wald et al., 1999: tramo bajo hasta ~66 gal y tramo alto) */
+const pgaFor = (mmi) => (mmi <= 5 ? 10 ** ((mmi - 1) / 2.2) : 10 ** ((mmi + 1.66) / 3.66));
+
+function createEngine() {
+  const engine = Object.create(SeismicMonitorEngine.prototype);
+  engine.state = { activeEvents: [], activeEvent: null, lastSavedEvent: null, simTime: 0, alertBoxes: [], highestIntensity: 0, realtimeMaxInt: 0, realtimeMaxPga: 0 };
+  engine.stations = [];
+  engine.stationPulses = [];
+  engine.sectorAlertThreshold = { minInt: 3, minPga: 1.5 };
+  engine.resetStationMotions();
+  engine.sounds = [];
+  engine.audioManager = new Proxy({}, { get: (_t, name) => (name === 'playStationIntensityPulseSound' ? (_tier, i) => engine.sounds.push(intensitySoundId(i)) : () => {}) });
+  engine.onStateChange = () => {};
+  engine.getStateSnapshot = () => engine.state;
+  engine.resolveMexicanLocation = () => 'Lugar de prueba';
+  engine.updateAlertSectorization = () => {};
+  engine.smoothFlyTo = () => {};
+  engine.setLastSavedEvent = () => {};
+  return engine;
+}
+
+test('el mapa, el panel y los pulsos usan exactamente los colores de la leyenda', async () => {
+  const html = await readFile(path.resolve('index.html'), 'utf8');
+  const legend = [...html.matchAll(/data-i18n-n="(\d+)\+?">Intensidad[^<]*<\/span><span class="legend-color-chip" style="background: (#[0-9a-f]{6});"/g)]
+    .map(([, level, color]) => [Number(level), color]);
+  const rest = /data-i18n="legend.rest">Reposo<\/span><span class="legend-color-chip" style="background: (#[0-9a-f]{6});"/.exec(html)[1];
+  assert.equal(legend.length, 10, 'intensidades 1 a 10+ en la leyenda');
+  assert.equal(rest, INTENSITY_COLORS[0], 'reposo');
+  for (const [level, color] of legend) {
+    assert.equal(INTENSITY_COLORS[level], color, `intensidad ${level}`);
+    assert.equal(getIntensityTheme(level).bg, color, `insignias, hexágonos y pulsos: ${level}`);
+    assert.equal(panelTheme(level).bg, color, `panel: ${level}`);
+    assert.equal(STATION_COLOR_STOPS[level].hex, color, `estaciones: ${level}`);
+  }
+});
+
+test('cada estación toma el color de su nivel de intensidad, no uno intermedio entre dos niveles', () => {
+  const engine = createEngine();
+  const station = (pga) => ({ code: 'X', network: 'IG', lat: 18, lon: -99, pga, int: 0 });
+  for (const mmi of [1.0, 2.45, 2.6, 3.45, 3.6, 4.4, 5.3, 6.49]) {
+    const st = station(pgaFor(mmi));
+    const level = pgaToMercalli(st.pga);
+    assert.equal(level, Math.round(mmi));
+    assert.equal(engine.getStationColor(st), rgb(INTENSITY_COLORS[level]), `${mmi.toFixed(2)} se ve como ${level}`);
+  }
+  assert.equal(engine.getStationColor(station(0.01)), rgb(INTENSITY_COLORS[0]), 'en reposo');
+  // La transición animada termina en el color exacto de la leyenda
+  const st = station(pgaFor(3.45));
+  engine.stations = [st];
+  for (let i = 0; i < 120; i++) engine.updateStationColors(0.05);
+  assert.equal(st.displayColor, rgb(INTENSITY_COLORS[3]));
+});
+
+test('cada intensidad suena con su archivo y dentro de un mismo grupo no se repite', () => {
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(intensitySoundId),
+    [null, 'mm1', 'mm2', 'mm_3_4', 'mm_3_4', 'mm_5_6', 'mm_5_6', 'mm_7_8', 'mm_7_8', 'mm_9_10', 'mm_9_10']);
+  assert.equal(intensitySoundId(2.4), 'mm2', 'se redondea igual que la intensidad que se muestra');
+
+  const engine = createEngine();
+  let now = 0;
+  const shake = (code, lat, intensity) => {
+    engine.checkAndTriggerStationIntensityPulse({ code, fullCode: `IG.${code}`, network: 'IG', lat, lon: -99.6, staLtaRatio: 8, triggered: true }, intensity, 30);
+    engine.firePendingPulses(now += 1500);
+  };
+  shake('A', 16.8, 3);
+  shake('A', 16.8, 4);
+  shake('B', 16.9, 5);
+  shake('B', 16.9, 6);
+  shake('C', 17.0, 7);
+  assert.equal(engine.stationPulses.length, 5, 'un pulso por cada intensidad nueva');
+  assert.deepEqual(engine.sounds, ['mm_3_4', 'mm_5_6', 'mm_7_8'], 'pero de IV a V a VII, sin repetir III-IV ni V-VI');
+});
+
+test('en un sismo real, el pulso de una estación lejana no pasa de lo que muestra su insignia', () => {
+  const engine = createEngine();
+  let now = 0;
+  const realNow = Date.now();
+  engine.triggerEvent({ id: 'real-c', status: 'CONFIRMED', latitude: 16.8, longitude: -99.6, depth: 15, magnitude: 4.1, timeEpoch: realNow - 20_000, isAlert: false }, 20_000);
+  const far = { code: 'LEJ', fullCode: 'IG.LEJ', network: 'IG', lat: 19.4, lon: -99.1, staLtaRatio: 9, triggered: true };
+  const capped = engine.eventCappedIntensity(far, 6);
+  assert.ok(capped < 6 && capped >= 1, `a ~290 km un M 4.1 no da intensidad VI (queda en ${capped})`);
+  engine.stations = [far];
+  engine.updateStationFromSeedLink({ station: 'LEJ', pga: 60, intensity: 6, endTime: new Date(realNow).toISOString(), staLta: { ratio: 12, triggered: true } });
+  engine.firePendingPulses(now += 5000);
+  assert.ok(engine.stationPulses.every((pulse) => pulse.color !== getIntensityTheme(6).bg), 'no pulsa con el color de VI');
+});
+
+test('si una estación llega a IX o X antes de confirmarse el sismo, mm_9_10 suena en cuanto se confirma', (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  const near = { code: 'CERCA', fullCode: 'IG.CERCA', network: 'IG', lat: 16.85, lon: -99.6, staLtaRatio: 20, triggered: true };
+  const shake = (intensity) => {
+    engine.checkAndTriggerStationIntensityPulse(near, intensity, 300);
+    engine.firePendingPulses(now += 1500);
+  };
+  shake(8);
+  shake(10); // el máximo llega antes de que se confirme el sismo
+  shake(7);
+  assert.deepEqual(engine.sounds, ['mm_7_8'], 'sin sismo confirmado, IX y X no suenan todavía');
+
+  engine.triggerEvent({ id: 'real-grande', status: 'CONFIRMED', latitude: 16.8, longitude: -99.6, depth: 15, magnitude: 8.2, timeEpoch: Date.now() - 30_000, isAlert: false }, 30_000);
+  engine.firePendingPulses(now += 1500);
+  assert.deepEqual(engine.sounds, ['mm_7_8', 'mm_9_10'], 'al confirmarse suena mm_9_10');
+  assert.equal(engine.stationPulses.at(-1).color, getIntensityTheme(9).bg, 'con el pulso de IX (el tope por distancia de un M 8.2)');
+});
+
+test('en una simulación, mm_9_10 suena al declararse el sismo; sin sismo, una estación con ruido nunca lo hace sonar', (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  const st = { code: 'PICO', fullCode: 'IG.PICO', network: 'IG', lat: 20, lon: -100, staLtaRatio: 20, triggered: true };
+  engine.checkAndTriggerStationIntensityPulse(st, 10, 900);
+  engine.firePendingPulses(now += 1500);
+  now += 3 * 60_000; // nunca se confirmó un sismo: el pulso guardado caduca
+  engine.triggerEvent({ id: 'otro', status: 'CONFIRMED', latitude: 20, longitude: -100, depth: 10, magnitude: 8.3, timeEpoch: Date.now() - 10_000, isAlert: false }, 10_000);
+  engine.firePendingPulses(now += 1500);
+  assert.deepEqual(engine.sounds, [], 'un pico de hace minutos no suena con otro sismo');
+  engine.clearActiveEvent();
+
+  // Simulación: el escenario sacude la estación cercana hasta X antes del primer reporte
+  engine.state.simulationMode = false;
+  engine.resetStationMotions();
+  engine.checkAndTriggerStationIntensityPulse(st, 10, 900);
+  engine.firePendingPulses(now += 1500);
+  assert.deepEqual(engine.sounds, []);
+  engine.triggerEvent({ id: 'sim-x', simulationId: 'sim-x', isSimulation: true, source: 'Simulación', status: 'PRELIMINARY', reportNumber: 1, latitude: 20, longitude: -100, depth: 10, magnitude: 8.6, timeEpoch: Date.now() - 20_000, isAlert: false }, 20_000);
+  engine.firePendingPulses(now += 1500);
+  assert.deepEqual(engine.sounds, ['mm_9_10'], 'al declararse la simulación');
+});

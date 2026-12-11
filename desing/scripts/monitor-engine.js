@@ -8,6 +8,8 @@ import { SeismicAudioManager } from '/desing/scripts/audio-manager.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
 import { formatIntensity, getAutoZoomEnabled, getIntensityScale, UI_FONT } from '/desing/scripts/display-settings.js';
 import { estimatedIntensity } from '/desing/scripts/quake-panel.js';
+import { INTENSITY_COLORS, intensityLevel } from '/desing/scripts/quake-colors.js';
+import { intensitySoundId } from '/desing/scripts/audio-manager.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
 import { frontRadiusKm, MAX_SCENARIO_DISTANCE_KM, shakingFraction, stationArrival } from '/desing/scripts/quake-scenario.js';
@@ -72,7 +74,7 @@ const ESTIMATION = {
 const MOTION = { windowMs: 60000, linkKm: 300, waveMarginKm: 50, pnFactor: 1.35, candidateSpeedKm: 8 };
 
 // Pulso de la estación que registra un movimiento, o una intensidad mayor que las anteriores de ese movimiento
-const STATION_PULSE = { durationMs: 1200, alpha: 0.6, radiusKm: 65, minHeight: 0.06, maxHeight: 0.2 }; // límites según el alto del mapa
+const STATION_PULSE = { durationMs: 1200, alpha: 0.6, radiusKm: 65, minHeight: 0.06, maxHeight: 0.2, deferredMaxMs: 120000 }; // límites según el alto del mapa
 
 // Estados y países coloreados según la intensidad máxima que les produce un sismo confirmado
 const LAND_COLOR = '#27342b';
@@ -85,7 +87,7 @@ const SHAKE_MAP = {
   maxCells: 520, // celdas por lado como máximo; en sismos muy grandes las celdas crecen
   hexKm: 15, // radio de los hexágonos con los que se colorea
   maxHexes: 12000, // en sismos muy grandes los hexágonos crecen para no pasar de esta cantidad
-  opacity: 0.85,
+  opacity: 1, // colores exactos de la leyenda
   stroke: 'rgba(180, 205, 190, 0.40)',
   refreshMs: 500,
   countries: new Set(['Guatemala', 'Belize', 'El Salvador', 'Honduras', 'Nicaragua', 'Costa Rica', 'Panama']),
@@ -98,36 +100,23 @@ function mixRgb(hex, base, weight) {
   return [0, 1, 2].map((i) => Math.round(channel(hex, i) * weight + channel(base, i) * (1 - weight)));
 }
 
+/** Color de una intensidad en el mapa: el de la leyenda (sin intensidad, el de I) */
 export function getIntensityTheme(intVal) {
-  const i = Math.round(Number(intVal) || 1);
-  if (i >= 10) return { bg: '#a855f7', text: '#ffffff' }; // X+: Púrpura / Violeta
-  if (i >= 9) return { bg: '#880e4f', text: '#ffffff' };  // IX: Carmesí violento
-  if (i >= 8) return { bg: '#be0f0f', text: '#ffffff' };  // VIII: Rojo oscuro
-  if (i >= 7) return { bg: '#ff2626', text: '#ffffff' };  // VII: Rojo brillante
-  if (i >= 6) return { bg: '#ea580c', text: '#ffffff' };  // VI: Naranja rojizo fuerte
-  if (i >= 5) return { bg: '#ffd200', text: '#0f172a' };  // V: Amarillo cálido
-  if (i >= 4) return { bg: '#f97316', text: '#ffffff' };  // IV: Naranja brillante
-  if (i >= 3) return { bg: '#059669', text: '#ffffff' };  // III: Verde esmeralda suave
-  if (i >= 2) return { bg: '#00d4ba', text: '#0f172a' };  // II: Cian / Turquesa
-  if (i >= 1) return { bg: '#007aff', text: '#ffffff' };  // I: Azul eléctrico
-  return { bg: '#001ee0', text: '#ffffff' };
+  const level = Number(intVal) > 0 ? Math.max(1, intensityLevel(intVal)) : 1;
+  const darkText = level === 2 || level === 5;
+  return { bg: INTENSITY_COLORS[level], text: darkText ? '#0f172a' : '#ffffff' };
 }
 
 // Escala y gradiente de color de estaciones tipo Kyoshin EEW / JQuake (Item 26)
 // Exactamente alineada con la escala MMI (1.0 = I, ..., 10.0 = X+) y con intensityColors
-export const STATION_COLOR_STOPS = [
-  { val: 0.0, r: 0,   g: 30,  b: 224, hex: "#001ee0" }, // 0: Reposo (Azul sismológico profundo)
-  { val: 1.0, r: 0,   g: 122, b: 255, hex: "#007aff" }, // 1: MM I (Azul eléctrico / celeste)
-  { val: 2.0, r: 0,   g: 212, b: 186, hex: "#00d4ba" }, // 2: MM II (Cian / Turquesa)
-  { val: 3.0, r: 5,   g: 150, b: 105, hex: "#059669" }, // 3: MM III (Verde esmeralda equilibrado)
-  { val: 4.0, r: 249, g: 115, b: 22,  hex: "#f97316" }, // 4: MM IV (Naranja brillante)
-  { val: 5.0, r: 255, g: 210, b: 0,   hex: "#ffd200" }, // 5: MM V (Amarillo cálido)
-  { val: 6.0, r: 234, g: 88,  b: 12,  hex: "#ea580c" }, // 6: MM VI (Naranja rojizo fuerte)
-  { val: 7.0, r: 255, g: 38,  b: 38,  hex: "#ff2626" }, // 7: MM VII (Rojo brillante)
-  { val: 8.0, r: 190, g: 15,  b: 15,  hex: "#be0f0f" }, // 8: MM VIII (Rojo oscuro)
-  { val: 9.0, r: 136, g: 14,  b: 79,  hex: "#880e4f" }, // 9: MM IX (Carmesí violento)
-  { val: 10.0, r: 168, g: 85, b: 247, hex: "#a855f7" }, // 10: MM X+ (Violeta / Púrpura extremo)
-];
+/** Color de cada nivel de intensidad (0 = reposo), como [r, g, b]: los de la leyenda */
+export const STATION_COLOR_STOPS = INTENSITY_COLORS.map((hex, val) => ({
+  val,
+  r: parseInt(hex.slice(1, 3), 16),
+  g: parseInt(hex.slice(3, 5), 16),
+  b: parseInt(hex.slice(5, 7), 16),
+  hex,
+}));
 
 export class SeismicMonitorEngine {
   constructor(canvasElement, options = {}) {
@@ -1225,6 +1214,7 @@ export class SeismicMonitorEngine {
     if (eventData.isAlert !== undefined) activeEv.isAlert = eventData.isAlert;
     if (eventData.isMicro !== undefined) activeEv.isMicro = eventData.isMicro;
     this.announceDetection(activeEv);
+    this.releaseDeferredPulse();
 
     this.checkAndPlayModerateMeow(activeEv, intVal);
 
@@ -1435,6 +1425,7 @@ export class SeismicMonitorEngine {
 
     this.announceDetection(ev);
     this.checkAndPlayModerateMeow(ev);
+    this.releaseDeferredPulse();
 
     // Las cajas delimitadoras de alerta parpadeantes DESAPARECEN de inmediato
     this.state.alertBoxes = [];
@@ -3713,6 +3704,17 @@ export class SeismicMonitorEngine {
   resetStationMotions() {
     this.motions = []; // movimientos en curso: { stations, maxInt, lastNewsAt, lastPulseAt, pending }
     this.stationShaking = new Map(); // estación -> { lastSeen, peak } de su sacudida en curso
+    this.deferredStrongPulse = null; // pulso de IX o X que espera la confirmación del sismo
+  }
+
+  /** El pulso fuerte (IX o X) que esperaba la confirmación: suena en cuanto el sismo se confirma */
+  releaseDeferredPulse() {
+    const deferred = this.deferredStrongPulse;
+    const ev = this.state.activeEvent;
+    if (!deferred || !ev || !(ev.confirmed || ev.status === 'CONFIRMED' || this.state.simulationMode)) return;
+    this.deferredStrongPulse = null;
+    if (performance.now() - deferred.at > STATION_PULSE.deferredMaxMs) return;
+    this.checkAndTriggerStationIntensityPulse(deferred.station, this.eventCappedIntensity(deferred.station, deferred.intensity), deferred.pga);
   }
 
   /**
@@ -3759,6 +3761,8 @@ export class SeismicMonitorEngine {
           lastNewsAt: now,
           lastPulseAt: Math.max(-Infinity, ...parts.map((m) => m.lastPulseAt)),
           pending: parts.find((m) => m.pending)?.pending ?? null,
+          // El sonido de la intensidad mayor que ya pulsó
+          lastSound: intensitySoundId(Math.max(0, ...parts.map((m) => m.maxInt))),
           quakeId: wave.id,
         };
         this.motions = [...this.motions.filter((m) => !parts.includes(m)), motion];
@@ -3817,15 +3821,13 @@ export class SeismicMonitorEngine {
     // una estación de El Salvador (o cualquier estación aislada) NO debe activar sonidos de
     // catástrofe destructiva (Tier 5: mm_9_10 o Tier 4: mm_7_8) provocados por señales fuertes anómalas.
     const isConfirmedSeismicEvent = Boolean(this.state.activeEvent && (this.state.activeEvent.confirmed || this.state.activeEvent.status === 'CONFIRMED' || this.state.simulationMode));
-    if (!isConfirmedSeismicEvent) {
-      if (isSV && tier >= 4) {
-        // En actividad normal, descartar activación sonora de mm_9_10 y mm_7_8 para estaciones de El Salvador
-        return;
+    if (!isConfirmedSeismicEvent && (tier >= 5 || (isSV && tier >= 4))) {
+      // Sin sismo confirmado no suena, pero tampoco se descarta: las estaciones cercanas llegan a su máximo antes de
+      // que el sismo se confirme. Se guarda la intensidad mayor y pulsa en cuanto se confirma (releaseDeferredPulse)
+      if (!this.deferredStrongPulse || intensity > this.deferredStrongPulse.intensity) {
+        this.deferredStrongPulse = { station, intensity, pga, at: performance.now() };
       }
-      if (tier >= 5) {
-        // En actividad normal, ninguna estación aislada puede disparar mm_9_10 sin confirmación de sismo
-        return;
-      }
+      return;
     }
 
     // 3. Un solo pulso por movimiento y por cada intensidad nueva
@@ -3836,6 +3838,18 @@ export class SeismicMonitorEngine {
     this.firePendingPulses(now);
   }
 
+  /**
+   * Con un sismo real en curso, la intensidad de una estación no pasa de la que ese sismo puede causar a su
+   * distancia: el mismo tope de su insignia, para que pulso, sonido e insignia digan lo mismo
+   */
+  eventCappedIntensity(st, intensity) {
+    const ev = this.state.activeEvent;
+    if (!ev || (ev.scenarioDriven && this.scenario) || !Number.isFinite(Number(st.lat))) return intensity;
+    const distKm = Math.hypot((st.lat - ev.lat) * 111.0, (st.lon - ev.lon) * 111.0 * Math.cos((ev.lat * Math.PI) / 180));
+    const maxIntAtDist = Math.max(1, Math.round((ev.mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
+    return Math.min(maxIntAtDist, intensity);
+  }
+
   /** Lanza los pulsos en espera. Si la intensidad sube muy rápido, cada pulso espera a que termine el anterior */
   firePendingPulses(now) {
     for (const motion of this.motions) {
@@ -3844,7 +3858,12 @@ export class SeismicMonitorEngine {
       motion.pending = null;
       motion.lastPulseAt = now;
 
-      this.audioManager?.playStationIntensityPulseSound(tier, intensity);
+      // III y IV (igual que V y VI, VII y VIII, IX y X) comparten sonido: si sube dentro del grupo no se repite
+      const sound = intensitySoundId(intensity);
+      if (sound && sound !== motion.lastSound) {
+        motion.lastSound = sound;
+        this.audioManager?.playStationIntensityPulseSound(tier, intensity);
+      }
       this.checkAndPlayModerateMeow(this.state.activeEvent, intensity);
 
       this.stationPulses.push({
@@ -3889,7 +3908,7 @@ export class SeismicMonitorEngine {
     if (pga >= 0.05) {
       const cMmi = pgaToContinuousMmi(pga);
       if (isSV && !this.state.activeEvent && cMmi >= 6.5) {
-        return Math.min(3.5, cMmi);
+        return 3;
       }
       return cMmi;
     }
@@ -3941,7 +3960,8 @@ export class SeismicMonitorEngine {
 
     for (let i = 0; i < this.stations.length; i++) {
       const st = this.stations[i];
-      const targetVal = this.getContinuousIntensityValue(st);
+      // El color de su nivel de intensidad (como en la leyenda); solo el cambio de un color a otro es gradual
+      const targetVal = intensityLevel(this.getContinuousIntensityValue(st));
       const targetRgb = this.evaluateColorAtValue(targetVal);
 
       if (st.currR === undefined || st.currG === undefined || st.currB === undefined) {
@@ -3976,8 +3996,7 @@ export class SeismicMonitorEngine {
   getStationColor(st) {
     if (!st) return "#001ee0";
     if (st.displayColor) return st.displayColor;
-    const v = this.getContinuousIntensityValue(st);
-    const rgb = this.evaluateColorAtValue(v);
+    const rgb = this.evaluateColorAtValue(intensityLevel(this.getContinuousIntensityValue(st)));
     return `rgb(${rgb.r}, ${rgb.g}, ${rgb.b})`;
   }
 
@@ -4333,8 +4352,9 @@ export class SeismicMonitorEngine {
         st.int = Math.min(st.int, 3);
       }
 
-      if (st.int >= 1 && isMotion && !this.isSimulatedMotion()) {
-        this.checkAndTriggerStationIntensityPulse(st, st.int, st.pga);
+      const pulseInt = this.eventCappedIntensity(st, st.int);
+      if (pulseInt >= 1 && isMotion && !this.isSimulatedMotion()) {
+        this.checkAndTriggerStationIntensityPulse(st, pulseInt, st.pga);
       }
 
       // Si hay un evento activo confirmado, registrar solo estaciones verdaderamente cercanas y afectadas
@@ -4408,8 +4428,9 @@ export class SeismicMonitorEngine {
           st.int = Math.min(st.int, 3);
         }
 
-        if (st.int >= 1 && isMotion && !this.isSimulatedMotion()) {
-          this.checkAndTriggerStationIntensityPulse(st, st.int, st.pga);
+        const pulseInt = this.eventCappedIntensity(st, st.int);
+        if (pulseInt >= 1 && isMotion && !this.isSimulatedMotion()) {
+          this.checkAndTriggerStationIntensityPulse(st, pulseInt, st.pga);
         }
       }
     });

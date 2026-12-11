@@ -5,6 +5,20 @@
 
 import { SeismicNarratorClient } from './narrator-client.js';
 
+/**
+ * Sonido de cada intensidad, como se llaman los archivos: mm1 (I), mm2 (II), mm_3_4 (III y IV), mm_5_6 (V y VI),
+ * mm_7_8 (VII y VIII) y mm_9_10 (IX y X). Sin intensidad, ninguno
+ */
+export function intensitySoundId(intensity) {
+  const level = Math.max(0, Math.min(10, Math.round(Number(intensity) || 0)));
+  if (level >= 9) return 'mm_9_10';
+  if (level >= 7) return 'mm_7_8';
+  if (level >= 5) return 'mm_5_6';
+  if (level >= 3) return 'mm_3_4';
+  if (level === 2) return 'mm2';
+  return level === 1 ? 'mm1' : null;
+}
+
 export class SeismicAudioManager {
   constructor(isSeismicEventActive = () => false) {
     this.enabled = true;
@@ -247,42 +261,17 @@ export class SeismicAudioManager {
     if (!this.enabled) return;
     if (intVal <= this.lastVoiceIntensity) return;
     this.lastVoiceIntensity = intVal;
-
-    if (intVal >= 9) {
-      this.play('mm_9_10');
-    } else if (intVal >= 7) {
-      this.play('mm_7_8');
-    } else if (intVal >= 5) {
-      this.play('mm_5_6');
-    } else if (intVal >= 3) {
-      this.play('mm_3_4');
-    } else if (intVal === 2) {
-      this.play('mm2');
-    } else if (intVal === 1) {
-      this.play('mm1');
-    }
+    const sound = intensitySoundId(intVal);
+    if (sound) this.play(sound);
   }
 
   /**
    * Reproduce el sonido de pulso por intensidad de estación según el Tier alcanzado
    */
-  playStationIntensityPulseSound(tier, intensity) {
+  playStationIntensityPulseSound(_tier, intensity) {
     if (!this.enabled) return;
-    if (tier === 1) {
-      if (intensity === 2) {
-        this.play('mm2');
-      } else {
-        this.play('mm1');
-      }
-    } else if (tier === 2) {
-      this.play('mm_3_4');
-    } else if (tier === 3) {
-      this.play('mm_5_6');
-    } else if (tier === 4) {
-      this.play('mm_7_8');
-    } else if (tier >= 5) {
-      this.play('mm_9_10');
-    }
+    const sound = intensitySoundId(intensity);
+    if (sound) this.play(sound);
   }
 
   playPing() {

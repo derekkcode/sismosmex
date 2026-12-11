@@ -26,18 +26,21 @@ function colorFromStops(value, stops) {
 export const magnitudeColor = (mag) => colorFromStops(mag, MAGNITUDE_COLORS);
 export const depthColor = (km) => colorFromStops(km, DEPTH_COLORS);
 
-/** Colores de cada intensidad Mercalli en el panel */
+/**
+ * Color de cada intensidad Mercalli (0 = reposo, 10 = X o más): los mismos de la leyenda del mapa. Estaciones,
+ * hexágonos, insignias, pulsos y panel usan esta paleta, para que todo coincida con la leyenda.
+ */
+export const INTENSITY_COLORS = ['#001ee0', '#007aff', '#00d4ba', '#059669', '#f97316', '#ffd200', '#ea580c', '#ff2626', '#be0f0f', '#880e4f', '#a855f7'];
+// Texto oscuro sobre los colores claros
+const INTENSITY_TEXT = ['#ffffff', '#ffffff', '#06201c', '#ffffff', '#1a1006', '#1a1606', '#ffffff', '#ffffff', '#ffffff', '#ffffff', '#ffffff'];
+
+/** Nivel entero 0 - 10 de una intensidad */
+export const intensityLevel = (intensity) => Math.max(0, Math.min(10, Math.round(Number(intensity) || 0)));
+
+/** Colores de cada intensidad Mercalli en el panel (desde I) */
 export function panelTheme(intensity) {
-  if (intensity >= 10) return { bg: '#a855f7', text: '#ffffff' };
-  if (intensity >= 9) return { bg: '#880e4f', text: '#ffffff' };
-  if (intensity >= 8) return { bg: '#be0f0f', text: '#ffffff' };
-  if (intensity >= 7) return { bg: '#ff2626', text: '#ffffff' };
-  if (intensity >= 6) return { bg: '#ea580c', text: '#ffffff' };
-  if (intensity >= 5) return { bg: '#ffd200', text: '#1a1606' };
-  if (intensity >= 4) return { bg: '#f97316', text: '#1a1006' };
-  if (intensity >= 3) return { bg: '#059669', text: '#ffffff' };
-  if (intensity >= 2) return { bg: '#00d4ba', text: '#06201c' };
-  return { bg: '#1f759c', text: '#ffffff' };
+  const level = Math.max(1, intensityLevel(intensity));
+  return { bg: INTENSITY_COLORS[level], text: INTENSITY_TEXT[level] };
 }
 
 /** Intensidad máxima estimada de un sismo en curso: la calculada, sin rebasar la que permite su magnitud */
