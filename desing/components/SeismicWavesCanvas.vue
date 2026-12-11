@@ -5,7 +5,14 @@
 </template>
 
 <script setup lang="ts">
-/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
+/*
+ * ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ * █                                                        █
+ * █  les gustan mis endpoints?... o porque los ven tanto,  █    ▄██▄██▄
+ * █  bastaa me chiveo mil jeje uwu #descubierto #chasepa   █    ▀█████▀
+ * █                                                     ▼  █      ▀█▀
+ * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ */
 import { ref, onMounted, onBeforeUnmount, watch } from 'vue';
 
 const props = withDefaults(

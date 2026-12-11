@@ -204,8 +204,8 @@ clave de administrador: `{ "key": "...", "command": "7.1 18.40 -98.72 57 2017-09
 catálogo) o `"replay 1"` lo inicia y `{ "key": "...", "stop": true }` lo termina. `GET /api/simulation/catalog`
 da el catálogo y `GET /api/recordings`, las grabaciones.
 
-Si un endpoint se abre directo en el navegador, primero sale una posdata en grande y abajo el JSON. Las apps,
-`fetch` y `curl` reciben el JSON de siempre. Para verlo puro en el navegador, agrega `?raw=1`.
+Si un endpoint se abre directo en el navegador, solo sale la posdata en letras verdes de 8 bits; el iconito `{}` de la
+esquina (o agregar `?raw=1`) abre el JSON. Las apps, `fetch` y `curl` reciben el JSON de siempre.
 
 ## Pruebas
 

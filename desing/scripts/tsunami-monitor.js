@@ -1,4 +1,11 @@
-/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
+/*
+ * ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ * █                                                        █
+ * █  les gustan mis endpoints?... o porque los ven tanto,  █    ▄██▄██▄
+ * █  bastaa me chiveo mil jeje uwu #descubierto #chasepa   █    ▀█████▀
+ * █                                                     ▼  █      ▀█▀
+ * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ */
 /**
  * Muestra y anuncia las alertas de tsunami que difunde el servidor.
  */

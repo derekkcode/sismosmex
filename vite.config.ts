@@ -35,7 +35,16 @@ export default defineConfig({
       name: 'posdata-banner',
       apply: 'build',
       generateBundle(_options, bundle) {
-        const posdata = '/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */';
+        const posdata = [
+          '/*!',
+          ' * ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄',
+          ' * █                                                        █',
+          ' * █  les gustan mis endpoints?... o porque los ven tanto,  █    ▄██▄██▄',
+          ' * █  bastaa me chiveo mil jeje uwu #descubierto #chasepa   █    ▀█████▀',
+          ' * █                                                     ▼  █      ▀█▀',
+          ' * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀',
+          ' */',
+        ].join('\n');
         for (const file of Object.values(bundle)) {
           if (file.type === 'chunk') file.code = `${posdata}\n${file.code}`;
         }

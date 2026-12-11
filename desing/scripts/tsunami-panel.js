@@ -1,4 +1,11 @@
-/*! les gustan mis endpoints?... o porque los ven tanto, bastaa me chiveo mil jeje uwu #descubierto #chasepa */
+/*
+ * ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+ * █                                                        █
+ * █  les gustan mis endpoints?... o porque los ven tanto,  █    ▄██▄██▄
+ * █  bastaa me chiveo mil jeje uwu #descubierto #chasepa   █    ▀█████▀
+ * █                                                     ▼  █      ▀█▀
+ * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+ */
 /**
  * Panel de tsunamis: alertas oficiales vigentes (CAT-SEMAR y PTWC) y estado de ambos centros.
  */
