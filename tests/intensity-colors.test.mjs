@@ -70,9 +70,9 @@ test('cada estación toma el color de su nivel de intensidad, no uno intermedio 
   assert.equal(st.displayColor, rgb(INTENSITY_COLORS[3]));
 });
 
-test('cada intensidad suena con su archivo y dentro de un mismo grupo no se repite', () => {
+test('cada intensidad suena con su archivo: VIII o más con mm_9_10', () => {
   assert.deepEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(intensitySoundId),
-    [null, 'mm1', 'mm2', 'mm_3_4', 'mm_3_4', 'mm_5_6', 'mm_5_6', 'mm_7_8', 'mm_7_8', 'mm_9_10', 'mm_9_10']);
+    [null, 'mm1', 'mm2', 'mm_3_4', 'mm_3_4', 'mm_5_6', 'mm_5_6', 'mm_7_8', 'mm_9_10', 'mm_9_10', 'mm_9_10']);
   assert.equal(intensitySoundId(2.4), 'mm2', 'se redondea igual que la intensidad que se muestra');
 
   const engine = createEngine();
@@ -87,7 +87,13 @@ test('cada intensidad suena con su archivo y dentro de un mismo grupo no se repi
   shake('B', 16.9, 6);
   shake('C', 17.0, 7);
   assert.equal(engine.stationPulses.length, 5, 'un pulso por cada intensidad nueva');
-  assert.deepEqual(engine.sounds, ['mm_3_4', 'mm_5_6', 'mm_7_8'], 'pero de IV a V a VII, sin repetir III-IV ni V-VI');
+  assert.deepEqual(engine.sounds, ['mm_3_4', 'mm_3_4', 'mm_5_6', 'mm_5_6', 'mm_7_8'], 'y cada una suena');
+  // VIII es el sonido de catástrofe: sin sismo confirmado espera a que se confirme
+  shake('D', 17.1, 8);
+  assert.equal(engine.sounds.length, 5);
+  engine.triggerEvent({ id: 'real-8', status: 'CONFIRMED', latitude: 16.8, longitude: -99.6, depth: 10, magnitude: 8.2, timeEpoch: Date.now() - 20_000, isAlert: false }, 20_000);
+  engine.firePendingPulses(now += 1500);
+  assert.equal(engine.sounds.at(-1), 'mm_9_10', 'VIII suena con mm_9_10 al confirmarse');
 });
 
 test('en un sismo real, el pulso de una estación lejana no pasa de lo que muestra su insignia', () => {
@@ -104,7 +110,7 @@ test('en un sismo real, el pulso de una estación lejana no pasa de lo que muest
   assert.ok(engine.stationPulses.every((pulse) => pulse.color !== getIntensityTheme(6).bg), 'no pulsa con el color de VI');
 });
 
-test('si una estación llega a IX o X antes de confirmarse el sismo, mm_9_10 suena en cuanto se confirma', (t) => {
+test('si una estación llega a VIII o más antes de confirmarse el sismo, mm_9_10 suena en cuanto se confirma', (t) => {
   let now = 1000;
   t.mock.method(performance, 'now', () => now);
   t.mock.method(console, 'log', () => {});
@@ -114,10 +120,10 @@ test('si una estación llega a IX o X antes de confirmarse el sismo, mm_9_10 sue
     engine.checkAndTriggerStationIntensityPulse(near, intensity, 300);
     engine.firePendingPulses(now += 1500);
   };
-  shake(8);
-  shake(10); // el máximo llega antes de que se confirme el sismo
   shake(7);
-  assert.deepEqual(engine.sounds, ['mm_7_8'], 'sin sismo confirmado, IX y X no suenan todavía');
+  shake(10); // el máximo llega antes de que se confirme el sismo
+  shake(8);
+  assert.deepEqual(engine.sounds, ['mm_7_8'], 'sin sismo confirmado, VIII, IX y X no suenan todavía');
 
   engine.triggerEvent({ id: 'real-grande', status: 'CONFIRMED', latitude: 16.8, longitude: -99.6, depth: 15, magnitude: 8.2, timeEpoch: Date.now() - 30_000, isAlert: false }, 30_000);
   engine.firePendingPulses(now += 1500);

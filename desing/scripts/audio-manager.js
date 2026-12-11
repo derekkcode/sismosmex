@@ -6,13 +6,13 @@
 import { SeismicNarratorClient } from './narrator-client.js';
 
 /**
- * Sonido de cada intensidad, como se llaman los archivos: mm1 (I), mm2 (II), mm_3_4 (III y IV), mm_5_6 (V y VI),
- * mm_7_8 (VII y VIII) y mm_9_10 (IX y X). Sin intensidad, ninguno
+ * Sonido de cada intensidad: mm1 (I), mm2 (II), mm_3_4 (III y IV), mm_5_6 (V y VI), mm_7_8 (VII) y mm_9_10
+ * (VIII o más). Sin intensidad, ninguno
  */
 export function intensitySoundId(intensity) {
   const level = Math.max(0, Math.min(10, Math.round(Number(intensity) || 0)));
-  if (level >= 9) return 'mm_9_10';
-  if (level >= 7) return 'mm_7_8';
+  if (level >= 8) return 'mm_9_10';
+  if (level === 7) return 'mm_7_8';
   if (level >= 5) return 'mm_5_6';
   if (level >= 3) return 'mm_3_4';
   if (level === 2) return 'mm2';

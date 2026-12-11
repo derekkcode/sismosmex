@@ -3761,8 +3761,6 @@ export class SeismicMonitorEngine {
           lastNewsAt: now,
           lastPulseAt: Math.max(-Infinity, ...parts.map((m) => m.lastPulseAt)),
           pending: parts.find((m) => m.pending)?.pending ?? null,
-          // El sonido de la intensidad mayor que ya pulsó
-          lastSound: intensitySoundId(Math.max(0, ...parts.map((m) => m.maxInt))),
           quakeId: wave.id,
         };
         this.motions = [...this.motions.filter((m) => !parts.includes(m)), motion];
@@ -3816,14 +3814,13 @@ export class SeismicMonitorEngine {
 
     if (tier <= 0) return;
 
-    // Regla estricta contra falsas alarmas de sonido mm_9_10 / mm_7_8 en actividad normal:
-    // Si la actividad sísmica es normal (sin sismo activo confirmado en propagación),
-    // una estación de El Salvador (o cualquier estación aislada) NO debe activar sonidos de
-    // catástrofe destructiva (Tier 5: mm_9_10 o Tier 4: mm_7_8) provocados por señales fuertes anómalas.
+    // Regla estricta contra falsas alarmas: sin sismo confirmado, ninguna estación aislada activa el sonido de catástrofe
+    // (mm_9_10, intensidad VIII o más), ni una de El Salvador el de VII o más, por señales fuertes anómalas.
     const isConfirmedSeismicEvent = Boolean(this.state.activeEvent && (this.state.activeEvent.confirmed || this.state.activeEvent.status === 'CONFIRMED' || this.state.simulationMode));
-    if (!isConfirmedSeismicEvent && (tier >= 5 || (isSV && tier >= 4))) {
-      // Sin sismo confirmado no suena, pero tampoco se descarta: las estaciones cercanas llegan a su máximo antes de
-      // que el sismo se confirme. Se guarda la intensidad mayor y pulsa en cuanto se confirma (releaseDeferredPulse)
+    const catastrophic = intensitySoundId(intensity) === 'mm_9_10'; // VIII o más
+    if (!isConfirmedSeismicEvent && (catastrophic || (isSV && tier >= 4))) {
+      // El sonido de catástrofe (VIII o más) solo con el sismo confirmado. Tampoco se descarta: las estaciones cercanas
+      // llegan a su máximo antes de que el sismo se confirme. Se guarda la intensidad mayor y pulsa al confirmarse
       if (!this.deferredStrongPulse || intensity > this.deferredStrongPulse.intensity) {
         this.deferredStrongPulse = { station, intensity, pga, at: performance.now() };
       }
@@ -3858,12 +3855,8 @@ export class SeismicMonitorEngine {
       motion.pending = null;
       motion.lastPulseAt = now;
 
-      // III y IV (igual que V y VI, VII y VIII, IX y X) comparten sonido: si sube dentro del grupo no se repite
-      const sound = intensitySoundId(intensity);
-      if (sound && sound !== motion.lastSound) {
-        motion.lastSound = sound;
-        this.audioManager?.playStationIntensityPulseSound(tier, intensity);
-      }
+      // Cada intensidad nueva suena con su archivo (intensitySoundId)
+      this.audioManager?.playStationIntensityPulseSound(tier, intensity);
       this.checkAndPlayModerateMeow(this.state.activeEvent, intensity);
 
       this.stationPulses.push({
