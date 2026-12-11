@@ -20,6 +20,9 @@ import { StationWaveform, WaveformSegment, WaveformStore } from './waveform-stor
 import { WhatsAppReports } from '../whatsapp/whatsapp-reports';
 import { distanceToMexicoKm } from '../whatsapp/report-image';
 import { loadHistoryBefore, QuakeSimulation, SimStation } from './quake-simulation';
+import { QuakeCatalog } from './quake-catalog';
+import { EventRecorder } from './event-recorder';
+import { RecordingStore } from './recording-store';
 
 export interface StationMetadata {
   network: string;
@@ -99,10 +102,14 @@ export class SeedLinkService {
   public readonly tsunami = new TsunamiService((state) => {
     this.broadcastWebSocket({ type: 'tsunami_state', state });
     this.whatsapp.handleTsunami(state);
+    this.recorder?.captureTsunami(state);
   });
 
   // Reportes de sismos y alertas de tsunami en grupos de WhatsApp (inactivos hasta que el servidor los inicia)
   public readonly whatsapp = new WhatsAppReports();
+
+  // Sismos severos desde 2010 para elegirlos en el comando sim (sim lista, sim #12)
+  public readonly catalog = new QuakeCatalog();
 
   // Simulación realista de un sismo en todos los monitores (comando sim). No toca el detector, el historial ni WhatsApp
   public readonly simulation = new QuakeSimulation({
@@ -110,6 +117,22 @@ export class SeedLinkService {
     stations: () => this.simulationStations(),
     tsunami: (alert) => this.tsunami.setSimulation(alert),
     historyBefore: (beforeMs) => loadHistoryBefore(beforeMs, this.detector.getEarthquakeHistory()),
+    viewedStations: () => this.swarmViewers.values(),
+    sendSwarm: (station, message) => {
+      const text = JSON.stringify(message);
+      for (const [client, viewed] of this.swarmViewers) {
+        if (viewed === station && client.readyState === WebSocket.OPEN) client.send(text);
+      }
+    },
+  });
+
+  // Grabaciones de los sismos reales (MongoDB o data/recordings) para reproducirlos idénticos (comando replay)
+  public readonly recordings = new RecordingStore();
+  private readonly recorder = new EventRecorder({
+    stations: () => this.getAllStationStates(),
+    waveforms: (station) => this.waveforms.get(station),
+    save: (recording) => this.recordings.save(recording),
+    minMagnitude: Number(process.env.RECORDING_MIN_MAGNITUDE) || 3.0,
   });
 
   // Señal reciente de las estaciones y la estación que cada monitor tiene abierta en el visor Swarm
@@ -691,6 +714,8 @@ export class SeedLinkService {
       thresholdRatio: processed.staLta.thresholdRatio,
     };
     this.waveforms.add(station, channel, segment);
+    const state = this.liveStates.get(station);
+    this.recorder?.captureWaveform(station, channel, segment, state && { lat: state.lat, lon: state.lon });
 
     const viewers = [...this.swarmViewers].filter(([, viewed]) => viewed === station);
     if (viewers.length === 0 || this.waveforms.get(station).channel !== channel) return;
@@ -807,7 +832,9 @@ export class SeedLinkService {
           if (data.type === 'set_active_station' && data.station) {
             const station = String(data.station).split('.').pop()!.trim().toUpperCase();
             this.swarmViewers.set(ws, station);
-            ws.send(JSON.stringify({ type: 'station_waveform', station, ...this.waveforms.get(station) }));
+            // En una reproducción, la señal grabada de esa estación hasta ese momento
+            const replayed = this.simulation?.replayWaveform(station);
+            ws.send(JSON.stringify(replayed ?? { type: 'station_waveform', station, ...this.waveforms.get(station) }));
           } else if (data.type === 'clear_active_station') {
             this.swarmViewers.delete(ws);
           } else if (data.type === 'reconnect_server' && data.serverId) {
@@ -821,6 +848,8 @@ export class SeedLinkService {
   }
 
   public broadcastWebSocket(data: any): void {
+    // Lo que pasa durante un sismo real se graba para poder reproducirlo igual
+    this.recorder?.capture(data);
     if (!this.wss) return;
     const msg = JSON.stringify(data);
     this.wss.clients.forEach((client) => {

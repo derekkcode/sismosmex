@@ -68,7 +68,8 @@ const ESTIMATION = {
 };
 
 // Un movimiento agrupa a las estaciones que se sacuden a la vez en una misma zona
-const MOTION = { windowMs: 60000, linkKm: 300, waveMarginKm: 50 };
+// La onda P del mapa avanza a 6 km/s, pero a distancias regionales viaja a ~8 km/s (Pn): `pnFactor` la alcanza
+const MOTION = { windowMs: 60000, linkKm: 300, waveMarginKm: 50, pnFactor: 1.35, candidateSpeedKm: 8 };
 
 // Pulso de la estación que registra un movimiento, o una intensidad mayor que las anteriores de ese movimiento
 const STATION_PULSE = { durationMs: 1200, alpha: 0.6, radiusKm: 65, minHeight: 0.06, maxHeight: 0.2 }; // límites según el alto del mapa
@@ -1753,6 +1754,21 @@ export class SeismicMonitorEngine {
     }
   }
 
+  /**
+   * Antes y después de reproducir un sismo grabado: sin escenario y con las estaciones en reposo. Durante la
+   * reproducción el motor funciona igual que en vivo, con los datos grabados
+   */
+  resetForReplay() {
+    this.scenario = null;
+    this.state.simulationMode = false;
+    this.stationPulses = [];
+    this.resetStationMotions();
+    this.stations.forEach((st) => {
+      Object.assign(st, { pga: 0, int: 0, amp: 0, triggered: false, staLtaRatio: 1, maxEventInt: 0, swaveHitTime: 0, autoZoomActiveAt: 0 });
+    });
+    this.resetSimulatedStations();
+  }
+
   resetSimulatedStations() {
     this.stations.forEach((st) => {
       st.swaveHitTime = 0;
@@ -1949,7 +1965,7 @@ export class SeismicMonitorEngine {
       let maxInt = 1;
       const regionMap = new Map();
       const isSim = Boolean(this.state.simulationMode);
-      const nowMs = Date.now();
+      const nowMs = monitorNow(); // en una reproducción, los paquetes son de esa fecha
 
       // Radio perceptible físico máximo para la magnitud del sismo actual
       const maxPerceptibleRadiusKm = Math.min(500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
@@ -3719,8 +3735,16 @@ export class SeismicMonitorEngine {
     const distKm = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
     // Las estaciones que ya alcanzó la onda de un mismo sismo son un solo movimiento, por lejos que estén entre sí:
     // cada intensidad pulsa una sola vez en todo el sismo. En la simulación, todas las estaciones son de su sismo
-    const inWave = (ev, other) => distKm(ev, other) <= (ev.pRadiusKm || 0) + MOTION.waveMarginKm;
-    const wave = this.scenario ? { id: this.scenario.id } : this.state.activeEvents?.find((ev) => inWave(ev, station));
+    const inWave = (ev, other) => distKm(ev, other) <= (ev.pRadiusKm || 0) * MOTION.pnFactor + MOTION.waveMarginKm;
+    // Antes de declararse el sismo, el posible sismo que se está calculando ya reúne a las estaciones que alcanzó
+    const candidate = this.getCandidateEstimate(now);
+    const candidateWave = candidate && {
+      id: 'posible-sismo', lat: candidate.lat, lon: candidate.lon,
+      pRadiusKm: (Math.max(0, now - candidate.originAt) / 1000) * MOTION.candidateSpeedKm / MOTION.pnFactor,
+    };
+    const wave = this.scenario
+      ? { id: this.scenario.id }
+      : this.state.activeEvents?.find((ev) => inWave(ev, station)) ?? (candidateWave && inWave(candidateWave, station) ? candidateWave : null);
     let motion;
     if (wave) {
       motion = this.motions.find((m) => m.quakeId === wave.id);

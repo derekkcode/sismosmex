@@ -79,8 +79,9 @@ test('la simulación del sismo sigue con su tsunami y lo quita al terminar; What
     const [lat, lon] = moveOnGlobe(16.2, -94.5, 60 + (i % 6) * 70, i * 15);
     return { code: `S${i}`, network: 'IG', channel: 'HHZ', lat, lon, elevationM: 0 };
   });
+  const sent = [];
   const simulation = new QuakeSimulation({
-    broadcast: () => {},
+    broadcast: (message) => sent.push(message),
     stations: () => stations,
     historyBefore: async () => [],
     tsunami: (alert) => {
@@ -99,18 +100,25 @@ test('la simulación del sismo sigue con su tsunami y lo quita al terminar; What
 
   advance(15_000 + 5 * MIN);
   assert.equal(alerts.at(-1), null, 'a los 5 min aún no hay alerta');
-  advance(2 * MIN);
-  assert.equal(alerts.at(-1).bulletins[0].source, 'PTWC');
+  // Al terminar el sismo el reloj salta a 10 s antes de la alerta, en el servidor y en los monitores
+  advance(10_000);
+  const jump = sent.find((message) => message.type === 'simulation_clock');
+  assert.equal(jump?.virtualTime, CHIAPAS.originMs + 6 * MIN - 10_000);
+  assert.equal(simulation.virtualNow(), CHIAPAS.originMs + 6 * MIN - 10_000);
+  assert.equal(alerts.at(-1), null, 'todavía sin alerta');
+  advance(10_000);
+  assert.equal(alerts.at(-1).bulletins[0].source, 'PTWC', 'a los 10 s sale la alerta');
+  assert.equal(sent.filter((message) => message.type === 'simulation_clock').length, 1, 'salta una sola vez');
   assert.equal(service.getState().alerts[0].id, alerts.at(-1).id, 'los monitores la reciben con las alertas oficiales');
   advance(10 * MIN);
   assert.ok(simulation.info, 'sigue después de los 5 min del sismo, mientras dure la alerta');
 
   // El reportero de WhatsApp la ignora aunque afecte a México
-  const sent = [];
-  const reporter = new TsunamiReporter({ enabled: true, groups: [{ id: 'a@g.us', name: 'A' }], minMagnitude: 4.5, sent: [], tsunamis: [] }, () => {}, (message) => sent.push(message), 0);
+  const whatsapp = [];
+  const reporter = new TsunamiReporter({ enabled: true, groups: [{ id: 'a@g.us', name: 'A' }], minMagnitude: 4.5, sent: [], tsunamis: [] }, () => {}, (message) => whatsapp.push(message), 0);
   reporter.handleState(service.getState());
   await new Promise((resolve) => setTimeout(resolve, 5));
-  assert.deepEqual(sent, []);
+  assert.deepEqual(whatsapp, []);
 
   simulation.stop();
   assert.equal(alerts.at(-1), null);

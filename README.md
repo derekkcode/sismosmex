@@ -143,6 +143,11 @@ sim 6.8 (16.85, -99.90) (20) (19/09/2026 08:30)
 sim stop
 ```
 
+Los sismos severos desde 2010 (M 6.5 o más en México y Centroamérica, del USGS) vienen precargados y numerados del
+más antiguo al más reciente: `sim lista` los muestra (`sim lista 2017`, `sim lista chiapas` o `sim lista tsunami`
+filtran) y `sim #20` simula el número 20 a su fecha y hora, con su tsunami si lo genera. La lista se actualiza con el
+USGS cada 12 horas: los sismos nuevos se suman al final sin cambiar los números de los demás.
+
 - Con una fecha pasada los monitores cambian su reloj a esa fecha, 15 s antes del sismo, y cargan el historial de los
   7 días previos (catálogo de USGS más lo que registró el monitor). Sin fecha, el sismo ocurre en 2 s.
 - Las ondas P y S salen del hipocentro con el mismo modelo de tiempos de viaje del detector y sacuden las estaciones
@@ -160,8 +165,9 @@ sim stop
 Un sismo en el mar de M 7.0 o más y a menos de 100 km de profundidad genera además su tsunami, con la alerta como la
 publicarían los centros oficiales: el PTWC a los 6 min (países y hora de llegada), el CAT a los 9 min (estados de
 México con la altura y la hora de llegada en cada puerto), seguimientos cada 30 min con las alturas medidas cuando
-llegan las olas y la cancelación 90 min después de la última llegada peligrosa. Mientras dura la alerta la simulación
-sigue (con `sim stop` termina). `tsunami <magnitud> <latitud longitud> [profundidad] [fecha hora]` hace lo mismo, pero
+llegan las olas y la cancelación 90 min después de la última llegada peligrosa. Cuando termina el sismo (a los 5 min)
+el reloj salta a 10 s antes de la alerta, para no esperar en blanco. Mientras dura la alerta la simulación sigue (con
+`sim stop` termina). `tsunami <magnitud> <latitud longitud> [profundidad] [fecha hora]` hace lo mismo, pero
 avisa si ese sismo no generaría un tsunami (en tierra, profundo o menor a M 7):
 
 ```
@@ -173,9 +179,30 @@ viajan a ~720 km/h en mar profundo y tardan más en la plataforma continental, y
 llegan rodeando Cabo San Lucas. Con el sismo de Huatulco de 2020 (M 7.4) da 0.67 m en Oaxaca (se midieron ~0.7 m) y
 con el de Chiapas de 2017 (M 8.2), 1.2 m en Chiapas. La alerta simulada tampoco se envía a WhatsApp.
 
-Sin consola (por ejemplo, en el servidor de producción), la misma orden se da con
-`POST /api/seedlink/simulation` y la clave de administrador: `{ "key": "...", "command": "7.1 18.40 -98.72 57 2017-09-19 13:14:40" }`
-la inicia y `{ "key": "...", "stop": true }` la termina.
+### Grabación y reproducción de sismos reales
+
+Cada sismo que el monitor detecta y confirma (M 3 o más) se graba solo: todo lo que recibieron los monitores, con su
+hora (los datos de cada estación, el posible sismo, cada reporte, las cancelaciones y las alertas), desde 1 min antes
+del origen hasta 5 min después, más la señal de las 15 estaciones más cercanas para el visor Swarm y la alerta de
+tsunami si la hubo. Se guarda comprimido (unos cientos de KB) en la colección `recordings` de MongoDB, la misma base
+del historial; sin base configurada, en `data/recordings`. Quedan las 40 más recientes (`RECORDINGS_KEEP`) y todas las
+de M 5.5 o más.
+
+```
+replay          (lista de sismos grabados, el más reciente primero)
+replay 1        (reproduce el número 1)
+replay stop
+```
+
+La reproducción manda a los monitores los mismos mensajes, en el mismo orden y a la misma hora, con el reloj y el
+historial de esa fecha (15 s antes del origen). Los monitores los procesan igual que en vivo, así que se ve y suena
+como cuando ocurrió, y mientras dura ignoran los datos en vivo. Al terminar regresan a la hora, las estaciones y el
+historial reales. Un sismo real la termina. Tampoco va a WhatsApp ni se guarda en el historial.
+
+Sin consola (por ejemplo, en el servidor de producción), lo mismo se hace con `POST /api/seedlink/simulation` y la
+clave de administrador: `{ "key": "...", "command": "7.1 18.40 -98.72 57 2017-09-19 13:14:40" }`, `"#20"` (del
+catálogo) o `"replay 1"` lo inicia y `{ "key": "...", "stop": true }` lo termina. `GET /api/seedlink/simulation/catalog`
+da el catálogo y `GET /api/seedlink/recordings`, las grabaciones.
 
 ## Pruebas
 

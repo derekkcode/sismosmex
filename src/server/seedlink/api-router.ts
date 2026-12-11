@@ -12,7 +12,8 @@ import { SeedLinkService } from './service';
 import { handleSismosMpEndpoint } from '../sismosmp/endpoint';
 import { SeismicNarratorService } from './narrator-service';
 import { getSsnHistory } from './ssn-history';
-import { parseSimulationArgs } from './quake-simulation';
+import { parseSimulationArgs, type SimulationRequest } from './quake-simulation';
+import { catalogRequest, parseCatalogNumber } from './quake-catalog';
 
 /** Envía la voz del narrador conforme se genera, para que empiece a sonar de inmediato */
 async function sendSpeech(req: IncomingMessage, res: ServerResponse, speech: Buffer | AsyncGenerator<Buffer>): Promise<void> {
@@ -278,12 +279,29 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
+  // GET /api/seedlink/simulation/catalog: sismos severos desde 2010 numerados para simularlos ({ command: "#12" })
+  if (url === '/api/seedlink/simulation/catalog' && method === 'GET') {
+    service.catalog.list()
+      .then((quakes) => sendJson(200, { ok: true, quakes }))
+      .catch((err: Error) => sendJson(500, { ok: false, error: err.message }));
+    return true;
+  }
+
+  // GET /api/seedlink/recordings: sismos reales grabados para reproducirlos ({ command: "replay 1" }), el más reciente primero
+  if (url === '/api/seedlink/recordings' && method === 'GET') {
+    service.recordings.list()
+      .then((recordings) => sendJson(200, { ok: true, recordings }))
+      .catch((err: Error) => sendJson(500, { ok: false, error: err.message }));
+    return true;
+  }
+
   // POST /api/seedlink/simulation: simulación realista en todos los monitores, con el mismo texto del comando sim.
-  // { key, command: "7.1 18.40 -98.72 57 2017-09-19 13:14:40" } la inicia; { key, stop: true } la termina.
+  // { key, command: "7.1 18.40 -98.72 57 2017-09-19 13:14:40" } o { key, command: "#12" } (del catálogo) la inicia;
+  // { key, stop: true } la termina.
   if (url === '/api/seedlink/simulation' && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
-    req.on('end', () => {
+    req.on('end', async () => {
       try {
         const payload = JSON.parse(body || '{}');
         if (!isAuthorizedAdmin(null, payload.key || payload.apiKey)) {
@@ -294,14 +312,38 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
           sendJson(200, { ok: true, stopped: service.simulation.stop() });
           return;
         }
-        const parsed = parseSimulationArgs(String(payload.command ?? '').split(/\s+/));
-        if (!parsed.ok) {
-          sendJson(400, { ok: false, error: parsed.error });
+        const command = String(payload.command ?? '').trim();
+        // Reproducción de un sismo grabado: "replay 1" (número de la lista), o su id
+        const replay = /^(?:replay|reproducir|repetir)\s+(.+)$/i.exec(command);
+        if (replay) {
+          const summary = await service.recordings.find(replay[1]);
+          const recording = summary && await service.recordings.load(summary.id);
+          if (!recording) {
+            sendJson(400, { ok: false, error: `No hay una grabación "${replay[1]}".` });
+            return;
+          }
+          sendJson(200, { ok: true, simulation: await service.simulation.startReplay(recording) });
           return;
         }
-        service.simulation.start(parsed.request)
-          .then((simulation) => sendJson(200, { ok: true, simulation }))
-          .catch((err: Error) => sendJson(500, { ok: false, error: err.message }));
+        let request: SimulationRequest;
+        const number = parseCatalogNumber(command);
+        if (number !== null) {
+          const quake = await service.catalog.get(number);
+          if (!quake) {
+            sendJson(400, { ok: false, error: `No hay un sismo #${number} en el catálogo.` });
+            return;
+          }
+          request = catalogRequest(quake);
+        } else {
+          const parsed = parseSimulationArgs(command.split(/\s+/));
+          if (!parsed.ok) {
+            sendJson(400, { ok: false, error: parsed.error });
+            return;
+          }
+          request = parsed.request;
+        }
+        const simulation = await service.simulation.start(request);
+        sendJson(200, { ok: true, simulation });
       } catch (err: any) {
         sendJson(400, { ok: false, error: err.message });
       }

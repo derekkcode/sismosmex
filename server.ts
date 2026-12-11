@@ -13,6 +13,7 @@ import { SeedLinkService } from './src/server/seedlink/service';
 import { handleSeedLinkApiRequest } from './src/server/seedlink/api-router';
 import { formatMexicoTime, parseSimulationArgs, type SimulationRequest } from './src/server/seedlink/quake-simulation';
 import { planTsunami } from './src/server/tsunami/tsunami-scenario';
+import { catalogRequest, filterCatalog, parseCatalogNumber } from './src/server/seedlink/quake-catalog';
 
 const app = express();
 const server = http.createServer(app);
@@ -63,6 +64,8 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`   * list / sismos   -> Muestra sismos en curso con sus IDs`);
   console.log(`   * sim ...         -> Simula un sismo real (ej: sim 6.8 16.85 -99.90 20 2017-09-19 13:14:40)`);
   console.log(`   * tsunami ...     -> Simula un sismo en el mar con su tsunami (ej: tsunami 8.2 14.761 -94.103 45.9)`);
+  console.log(`   * sim lista       -> Sismos severos desde 2010 para simularlos (sim #12)`);
+  console.log(`   * replay          -> Sismos reales grabados para reproducirlos tal como pasaron (replay 1)`);
   console.log(`   * alerta [stop]   -> Dispara o detiene la Alerta Sísmica`);
   console.log(`   * whatsapp        -> Reportes de sismos en grupos de WhatsApp`);
   console.log(`   * help / ayuda    -> Muestra la lista de comandos`);
@@ -82,6 +85,68 @@ function startSimulation(request: SimulationRequest): void {
       : `[Terminal CLI] El sismo ocurre en 2 s. Para terminar: sim stop`);
     if (info.tsunami) console.log(`[Terminal CLI] Este sismo genera un tsunami: la simulación sigue con su alerta hasta que se cancela.`);
   }).catch((err) => console.warn(`[Terminal CLI] No se pudo iniciar la simulación: ${err.message}`));
+}
+
+/** Lista numerada de los sismos severos desde 2010 (con filtro opcional: año, lugar o "tsunami") */
+async function printCatalog(filter: string): Promise<void> {
+  const quakes = filterCatalog(await seedLinkService.catalog.list(), filter);
+  if (quakes.length === 0) {
+    console.log(`[Terminal CLI] Ningún sismo del catálogo coincide con "${filter}".`);
+    return;
+  }
+  console.log(`\n[Terminal CLI] Sismos severos desde 2010 (M 6.5 o más, USGS)${filter ? ` que coinciden con "${filter}"` : ''}:`);
+  for (const quake of quakes) {
+    const tag = quake.tsunami ? '  · con tsunami' : '';
+    console.log(`  #${String(quake.n).padEnd(3)} ${formatMexicoTime(quake.originMs)}  M ${quake.magnitude.toFixed(1)}  ${String(Math.round(quake.depth)).padStart(3)} km  ${quake.place}${tag}`);
+  }
+  console.log(`   Para simular uno escribe: sim #<número> (ej: sim #${quakes[quakes.length - 1].n}). Filtra con: sim lista 2017, sim lista chiapas, sim lista tsunami`);
+}
+
+/** Simula un sismo del catálogo a su fecha y hora (con su tsunami si lo genera) */
+async function startFromCatalog(number: number, requireTsunami: boolean): Promise<void> {
+  const quake = await seedLinkService.catalog.get(number);
+  if (!quake) {
+    console.log(`[Terminal CLI] No hay un sismo #${number} en el catálogo. Escribe: sim lista`);
+    return;
+  }
+  if (requireTsunami && !quake.tsunami) {
+    console.log(`[Terminal CLI] El sismo #${number} no generaría un tsunami. Para simularlo de todos modos: sim #${number}`);
+    return;
+  }
+  console.log(`\n[Terminal CLI] Simulando #${number}: M ${quake.magnitude.toFixed(1)}, ${quake.place}, ${formatMexicoTime(quake.originMs)} hora de México${quake.tsunami ? ', con su tsunami' : ''}.`);
+  startSimulation(catalogRequest(quake));
+}
+
+/** Sismos reales grabados, el más reciente primero */
+async function printRecordings(): Promise<void> {
+  const list = await seedLinkService.recordings.list();
+  if (list.length === 0) {
+    console.log(`[Terminal CLI] Todavía no hay sismos grabados: se graban solos cuando el monitor detecta y confirma uno (M 3 o más).`);
+    return;
+  }
+  console.log(`\n[Terminal CLI] Sismos reales grabados (el más reciente primero):`);
+  list.forEach((item, index) => {
+    const size = item.sizeBytes ? `  ${Math.round(item.sizeBytes / 1024)} KB` : '';
+    console.log(`  ${String(index + 1).padStart(2)}. ${formatMexicoTime(item.originMs)}  M ${item.magnitude.toFixed(1)}  ${String(Math.round(item.depth)).padStart(3)} km  ${item.location}  (${item.displayId ?? item.id})${size}`);
+  });
+  console.log(`   Para reproducir uno escribe: replay <número> (ej: replay 1). Para terminar: replay stop`);
+}
+
+/** Reproduce un sismo grabado tal como pasó */
+async function startRecordingReplay(key: string): Promise<void> {
+  const summary = await seedLinkService.recordings.find(key);
+  if (!summary) {
+    console.log(`[Terminal CLI] No hay una grabación "${key}". Escribe: replay lista`);
+    return;
+  }
+  const recording = await seedLinkService.recordings.load(summary.id);
+  if (!recording) {
+    console.log(`[Terminal CLI] No se pudo leer la grabación ${summary.id}.`);
+    return;
+  }
+  console.log(`\n[Terminal CLI] Cargando el historial del ${formatMexicoTime(summary.originMs)} (hora de México)...`);
+  const info = await seedLinkService.simulation.startReplay(recording);
+  if (info) console.log(`[Terminal CLI] Los monitores arrancan 15 s antes del sismo y reciben lo mismo que cuando ocurrió. Para terminar: replay stop`);
 }
 
 // Inicializar interfaz de línea de comandos (Terminal CLI)
@@ -158,15 +223,40 @@ try {
             if (!seedLinkService.simulation.stop()) console.log(`[Terminal CLI] No hay ninguna simulación en curso.`);
             break;
           }
+          if (/^(lista|list|catalogo|catálogo|sismos)$/i.test(args[0] || '')) {
+            void printCatalog(args.slice(1).join(' '));
+            break;
+          }
+          const number = parseCatalogNumber(args[0]);
+          if (number !== null) {
+            void startFromCatalog(number, false);
+            break;
+          }
           const parsed = parseSimulationArgs(args);
           if (!parsed.ok) {
             console.log(`[Terminal CLI] ${parsed.error}`);
             console.log(`   Uso: sim <magnitud> [latitud longitud] [profundidad km] [fecha hora]`);
             console.log(`   Ej.: sim 6.8 16.85 -99.90 20                          (ahora mismo)`);
             console.log(`        sim 7.1 18.40 -98.72 57 2017-09-19 13:14:40   (fecha pasada, hora de México)`);
+            console.log(`        sim lista            (sismos severos desde 2010)   sim #12   (simula el número 12)`);
             break;
           }
           startSimulation(parsed.request);
+          break;
+        }
+
+        case 'replay':
+        case 'reproducir':
+        case 'repetir': {
+          if (/^(stop|detener|parar|fin|terminar)$/i.test(args[0] || '')) {
+            if (!seedLinkService.simulation.stop()) console.log(`[Terminal CLI] No hay ninguna reproducción en curso.`);
+            break;
+          }
+          if (!args[0] || /^(lista|list)$/i.test(args[0])) {
+            void printRecordings();
+            break;
+          }
+          void startRecordingReplay(args.join(' '));
           break;
         }
 
@@ -200,6 +290,10 @@ try {
           } else if (args.length === 0) {
             seedLinkService.tsunami.startDrill();
             console.log(`\n[Terminal CLI] Simulacro de tsunami en todos los monitores. Termina con: tsunami stop`);
+          } else if (/^(lista|list|catalogo|catálogo|sismos)$/i.test(args[0])) {
+            void printCatalog(['tsunami', ...args.slice(1)].join(' '));
+          } else if (parseCatalogNumber(args[0]) !== null) {
+            void startFromCatalog(parseCatalogNumber(args[0])!, true);
           } else {
             // Simulación de un sismo en el mar con su tsunami: los mismos datos que sim
             const parsed = parseSimulationArgs(args);
@@ -252,11 +346,16 @@ try {
           console.log(`  list / sismos       - Lista los sismos en curso con sus IDs y tiempo transcurrido`);
           console.log(`  sim <mag> [lat lon] [prof] [fecha hora] - Simula un sismo real en todos los monitores`);
           console.log(`                        ej: sim 7.1 18.40 -98.72 57 2017-09-19 13:14:40`);
+          console.log(`  sim lista [filtro]  - Sismos severos desde 2010 (filtra por año, lugar o tsunami)`);
+          console.log(`  sim #12             - Simula el sismo 12 de la lista, a su fecha y hora`);
           console.log(`  sim stop            - Termina la simulación`);
           console.log(`  alerta [duracion]   - Emite la Alerta Sísmica`);
           console.log(`  alerta stop         - Detiene la Alerta Sísmica`);
           console.log(`  tsunami [stop]      - Inicia o termina un simulacro de tsunami (boletines reales de 2026)`);
           console.log(`  tsunami <mag> <lat lon> [prof] [fecha hora] - Simula un sismo en el mar con su tsunami`);
+          console.log(`  tsunami lista       - Sismos severos desde 2010 que generarían un tsunami (tsunami #12)`);
+          console.log(`  replay [lista]      - Sismos reales grabados (se graban solos al detectarse)`);
+          console.log(`  replay 1            - Reproduce el sismo grabado 1 tal como pasó; replay stop lo termina`);
           console.log(`  whatsapp            - Estado y comandos de los reportes de WhatsApp`);
           console.log(`  narrar [frase]      - Emite locución robótica del narrador sísmico`);
           console.log(`  clear               - Limpia la pantalla de la consola`);

@@ -1,0 +1,270 @@
+{
+ "source": "USGS FDSN (M >= 6.5 desde 2010, México y Centroamérica)",
+ "fetchedAt": "2026-12-11T01:24:08.007Z",
+ "quakes": [
+  {
+   "id": "ci14607652",
+   "originMs": 1270420842360,
+   "magnitude": 7.2,
+   "latitude": 32.286,
+   "longitude": -115.295,
+   "depth": 10
+  },
+  {
+   "id": "usp000hncm",
+   "originMs": 1287683593570,
+   "magnitude": 6.7,
+   "latitude": 24.696,
+   "longitude": -109.156,
+   "depth": 13
+  },
+  {
+   "id": "usp000hzf3",
+   "originMs": 1302181882400,
+   "magnitude": 6.6,
+   "latitude": 17.208,
+   "longitude": -94.338,
+   "depth": 166.2
+  },
+  {
+   "id": "usp000jc1y",
+   "originMs": 1323568045560,
+   "magnitude": 6.5,
+   "latitude": 17.986,
+   "longitude": -99.789,
+   "depth": 59
+  },
+  {
+   "id": "usp000jghj",
+   "originMs": 1332266567440,
+   "magnitude": 7.4,
+   "latitude": 16.493,
+   "longitude": -98.231,
+   "depth": 20
+  },
+  {
+   "id": "usp000jhpj",
+   "originMs": 1334184910250,
+   "magnitude": 6.5,
+   "latitude": 18.229,
+   "longitude": -102.689,
+   "depth": 20
+  },
+  {
+   "id": "usp000jhr6",
+   "originMs": 1334214948500,
+   "magnitude": 7,
+   "latitude": 28.696,
+   "longitude": -113.104,
+   "depth": 13
+  },
+  {
+   "id": "usp000jqvm",
+   "originMs": 1346042239430,
+   "magnitude": 7.3,
+   "latitude": 12.139,
+   "longitude": -88.59,
+   "depth": 28
+  },
+  {
+   "id": "usp000jv5f",
+   "originMs": 1352306146930,
+   "magnitude": 7.4,
+   "latitude": 13.988,
+   "longitude": -91.895,
+   "depth": 24
+  },
+  {
+   "id": "usp000jvdf",
+   "originMs": 1352672099240,
+   "magnitude": 6.5,
+   "latitude": 14.129,
+   "longitude": -92.164,
+   "depth": 20
+  },
+  {
+   "id": "usb000khbc",
+   "originMs": 1382205294700,
+   "magnitude": 6.6,
+   "latitude": 26.091,
+   "longitude": -110.321,
+   "depth": 9.4
+  },
+  {
+   "id": "usb000pq41",
+   "originMs": 1397831244920,
+   "magnitude": 7.2,
+   "latitude": 17.397,
+   "longitude": -100.972,
+   "depth": 24
+  },
+  {
+   "id": "usc000rr6a",
+   "originMs": 1404732234780,
+   "magnitude": 6.9,
+   "latitude": 14.724,
+   "longitude": -92.461,
+   "depth": 53
+  },
+  {
+   "id": "usb000slwn",
+   "originMs": 1413258694460,
+   "magnitude": 7.3,
+   "latitude": 12.526,
+   "longitude": -88.123,
+   "depth": 40
+  },
+  {
+   "id": "us20003j4u",
+   "originMs": 1442132048560,
+   "magnitude": 6.7,
+   "latitude": 24.913,
+   "longitude": -109.623,
+   "depth": 10
+  },
+  {
+   "id": "us100047zq",
+   "originMs": 1450381793050,
+   "magnitude": 6.6,
+   "latitude": 15.802,
+   "longitude": -93.633,
+   "depth": 85
+  },
+  {
+   "id": "us10004g4l",
+   "originMs": 1453399617650,
+   "magnitude": 6.6,
+   "latitude": 18.824,
+   "longitude": -106.934,
+   "depth": 10
+  },
+  {
+   "id": "us20009mbt",
+   "originMs": 1497425344390,
+   "magnitude": 6.9,
+   "latitude": 14.909,
+   "longitude": -92.009,
+   "depth": 93
+  },
+  {
+   "id": "us20009p1a",
+   "originMs": 1498134663490,
+   "magnitude": 6.8,
+   "latitude": 13.717,
+   "longitude": -90.972,
+   "depth": 38.1
+  },
+  {
+   "id": "us2000ahv0",
+   "originMs": 1504846159180,
+   "magnitude": 8.2,
+   "latitude": 15.022,
+   "longitude": -93.899,
+   "depth": 47.4
+  },
+  {
+   "id": "us2000ar20",
+   "originMs": 1505844878090,
+   "magnitude": 7.1,
+   "latitude": 18.55,
+   "longitude": -98.489,
+   "depth": 48
+  },
+  {
+   "id": "us2000d3km",
+   "originMs": 1518824379280,
+   "magnitude": 7.2,
+   "latitude": 16.386,
+   "longitude": -97.979,
+   "depth": 22
+  },
+  {
+   "id": "us2000jbub",
+   "originMs": 1549037652329,
+   "magnitude": 6.7,
+   "latitude": 14.68,
+   "longitude": -92.453,
+   "depth": 66
+  },
+  {
+   "id": "us70003t2n",
+   "originMs": 1559207012337,
+   "magnitude": 6.6,
+   "latitude": 13.199,
+   "longitude": -89.306,
+   "depth": 57.9
+  },
+  {
+   "id": "us6000ah9t",
+   "originMs": 1592926144350,
+   "magnitude": 7.4,
+   "latitude": 15.886,
+   "longitude": -96.008,
+   "depth": 20
+  },
+  {
+   "id": "us7000f93v",
+   "originMs": 1631065667437,
+   "magnitude": 7,
+   "latitude": 16.947,
+   "longitude": -99.753,
+   "depth": 20
+  },
+  {
+   "id": "us7000fdds",
+   "originMs": 1632304627023,
+   "magnitude": 6.5,
+   "latitude": 12.14,
+   "longitude": -87.865,
+   "depth": 21
+  },
+  {
+   "id": "us7000i9bw",
+   "originMs": 1663610708217,
+   "magnitude": 7.6,
+   "latitude": 18.455,
+   "longitude": -102.956,
+   "depth": 26.9
+  },
+  {
+   "id": "us7000ia36",
+   "originMs": 1663827369459,
+   "magnitude": 6.8,
+   "latitude": 18.263,
+   "longitude": -102.955,
+   "depth": 20
+  },
+  {
+   "id": "us7000kgpb",
+   "originMs": 1689726127656,
+   "magnitude": 6.5,
+   "latitude": 12.8,
+   "longitude": -88.08,
+   "depth": 70.8
+  },
+  {
+   "id": "us7000rm3k",
+   "originMs": 1767362295741,
+   "magnitude": 6.5,
+   "latitude": 16.798,
+   "longitude": -99.394,
+   "depth": 18
+  },
+  {
+   "id": "us7000t1bu",
+   "originMs": 1784299719881,
+   "magnitude": 7.3,
+   "latitude": 14.571,
+   "longitude": -92.962,
+   "depth": 22
+  },
+  {
+   "id": "us6000uei4",
+   "originMs": 1796045759722,
+   "magnitude": 6.8,
+   "latitude": 16.465,
+   "longitude": -93.634,
+   "depth": 127
+  }
+ ]
+}

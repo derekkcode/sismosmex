@@ -11,7 +11,6 @@
 import fs from 'fs';
 import path from 'path';
 import { hashUnit } from '../../../desing/scripts/quake-scenario.js';
-import { isPacificSide } from '../../../desing/scripts/tsunami-coasts.js';
 import { greatCircleKm } from '../seedlink/gq-geo';
 import { distanceToMexicoKm } from '../whatsapp/report-image';
 import { CAT_URL, levelForHeight, type TsunamiAlert, type TsunamiArea, type TsunamiBulletin, type TsunamiCoast, type TsunamiLevel, type TsunamiQuake } from './bulletins';
@@ -164,17 +163,22 @@ function pathKm(source: TsunamiSource, lat: number, lon: number, gulf = false): 
   return (greatCircleKm(source.latitude, source.longitude, CABO[0], CABO[1]) + greatCircleKm(CABO[0], CABO[1], lat, lon)) * PATH_FACTOR;
 }
 
-let coastPoints: [number, number][] | null = null;
-/** Distancia (km) de un punto a la costa de México, con los puntos de la línea de costa del mapa */
-function coastDistanceKm(lat: number, lon: number): number {
-  coastPoints ??= (JSON.parse(fs.readFileSync(path.resolve('desing/map/coastal-zones.json'), 'utf8')) as { coordinates: [number, number][] }[])
-    .flatMap((zone) => zone.coordinates);
-  return Math.min(...coastPoints.map(([pointLon, pointLat]) => greatCircleKm(lat, lon, pointLat, pointLon)));
+let coastPoints: { lat: number; lon: number; pacific: boolean }[] | null = null;
+/** Punto más cercano de la costa (de México y Centroamérica, del mapa) y si da al Pacífico o al Atlántico */
+function nearestCoast(lat: number, lon: number): { distanceKm: number; pacific: boolean } {
+  coastPoints ??= (JSON.parse(fs.readFileSync(path.resolve('desing/map/coastal-zones.json'), 'utf8')) as { sea: string; coordinates: [number, number][] }[])
+    .flatMap((zone) => zone.coordinates.map(([pointLon, pointLat]) => ({ lat: pointLat, lon: pointLon, pacific: /Pac|California|Fonseca/i.test(zone.sea) })));
+  let best = { distanceKm: Infinity, pacific: true };
+  for (const point of coastPoints) {
+    const distanceKm = greatCircleKm(lat, lon, point.lat, point.lon);
+    if (distanceKm < best.distanceKm) best = { distanceKm, pacific: point.pacific };
+  }
+  return best;
 }
 
 /** Cuánto tsunami genera el sismo: 1 en el mar y somero; menos si es profundo o está en tierra (nada lejos de la costa) */
 function sourceFactor(source: TsunamiSource): number {
-  const nearestCoastKm = coastDistanceKm(source.latitude, source.longitude);
+  const nearestCoastKm = nearestCoast(source.latitude, source.longitude).distanceKm;
   const depth = source.depth <= 30 ? 1 : source.depth <= 70 ? 1 - ((source.depth - 30) / 40) * 0.5 : 0.5 - ((source.depth - 70) / 30) * 0.3;
   const onLand = distanceToMexicoKm(source.latitude, source.longitude) === 0;
   return Math.max(0, depth) * (onLand ? Math.max(0, 1 - nearestCoastKm / 60) * 0.5 : 1);
@@ -191,7 +195,8 @@ export function planTsunami(source: TsunamiSource): { plan: TsunamiPlan } | { re
   if (source.magnitude < TSUNAMI_MIN_MAGNITUDE) return { reason: `la magnitud es menor a ${TSUNAMI_MIN_MAGNITUDE.toFixed(1)}` };
   if (source.depth > TSUNAMI_MAX_DEPTH_KM) return { reason: `es muy profundo (más de ${TSUNAMI_MAX_DEPTH_KM} km)` };
 
-  const coast: TsunamiCoast = isPacificSide(source.longitude, source.latitude) ? 'pacific' : 'atlantic';
+  // El mar de la costa más cercana (Pacífico, Golfo de California, Golfo de México o Caribe)
+  const coast: TsunamiCoast = nearestCoast(source.latitude, source.longitude).pacific ? 'pacific' : 'atlantic';
   const ports = PORTS[coast];
   const factor = sourceFactor(source);
   if (factor <= 0) return { reason: 'el epicentro está en tierra, lejos del mar' };

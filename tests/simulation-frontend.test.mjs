@@ -404,3 +404,101 @@ test('al reconectarse a media simulación sigue la misma: no se repiten los puls
   assert.equal(monitorNow(), ORIGIN + 30_000);
   manager.endSimulation();
 });
+
+test('al reproducir un sismo grabado, el monitor procesa lo grabado como en vivo y no los datos en vivo', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  const near = station('NEAR', 30);
+  near.pga = 0.4;
+  manager.engine.stations = [near];
+  manager.engine.sectorAlertThreshold = { minInt: 3, minPga: 1.5 };
+  manager.stations = new Map([['NEAR', { ...near }]]);
+  manager.announcedTriggerStations = new Map();
+  manager.updateSingleStationRow = () => {};
+  manager.renderSummaryCounters = () => {};
+  manager.activeStation = null;
+  let reloads = 0;
+  manager.reloadStationsAndServers = () => { reloads++; };
+  const replayId = 'replay-20170919181440-ab12';
+  const simulation = { ...SCENARIO, id: replayId, originMs: ORIGIN, startMs: ORIGIN - 15_000, realStartMs: NOW, past: true, stations: [], replay: { recordingId: 'eq-1', displayId: 'MON001' } };
+  const data = (pga, extra = {}) => ({ type: 'seismic_data', station: 'NEAR', channel: 'HHZ', pga, intensity: 3, endTime: new Date(ORIGIN + 5000).toISOString(), staLta: { ratio: 4, triggered: false }, ...extra });
+
+  manager.handleWsMessage({ type: 'simulation_start', simulation, history: [], serverTime: NOW });
+  assert.equal(manager.engine.scenario, null, 'sin escenario: el motor funciona como en vivo');
+  assert.equal(near.pga, 0, 'las estaciones empiezan en reposo');
+  assert.equal(monitorNow(), ORIGIN - 15_000);
+
+  manager.handleWsMessage(data(5.5)); // en vivo
+  assert.equal(near.pga, 0, 'los datos en vivo se ignoran durante la reproducción');
+  manager.handleWsMessage(data(2.5, { simulationId: replayId }));
+  assert.equal(near.pga, 2.5, 'lo grabado se aplica');
+  manager.handleWsMessage(data(9, { simulationId: 'replay-otra' }));
+  assert.equal(near.pga, 2.5);
+
+  clock = NOW + 31_000;
+  manager.handleWsMessage({
+    type: 'earthquake_detected', simulationId: replayId,
+    event: { id: 'eq-1-rab12', status: 'CONFIRMED', reportNumber: 3, latitude: 18.4, longitude: -98.72, depth: 57, magnitude: 7.1, timeEpoch: ORIGIN, isAlert: true },
+  });
+  const quake = manager.engine.state.activeEvent;
+  assert.equal(quake.id, 'eq-1-rab12');
+  assert.equal(quake.scenarioDriven, false, 'llega como el sismo real que fue');
+  assert.equal(manager.engine.state.simulationMode, false);
+  t.mock.timers.tick(2000);
+  assert.deepEqual(manager.engine.sounds, ['deteccion', 'boletin'], 'suena igual que cuando ocurrió');
+
+  // Un sismo real termina la reproducción: se limpia lo reproducido y vuelven las estaciones en vivo
+  manager.handleWsMessage({ type: 'earthquake_detected', event: { id: 'real-9', status: 'PRELIMINARY', latitude: 17, longitude: -100, depth: 20, magnitude: 5, timeEpoch: Date.now() - 20_000, isAlert: false } });
+  assert.equal(manager.simulation, null);
+  assert.equal(reloads, 1);
+  assert.equal(monitorNow(), clock, 'regresa a la hora real');
+  assert.deepEqual(manager.engine.state.activeEvents.map((event) => event.id), ['real-9']);
+});
+
+test('cuando el servidor adelanta el reloj de la simulación, el monitor salta con él', (t) => {
+  t.mock.method(Date, 'now', () => NOW);
+  t.mock.method(console, 'log', () => {});
+  const manager = createManager();
+  const changes = [];
+  manager.onSimulationChange = (simulation) => changes.push(simulation?.id ?? null);
+  const simulation = { ...SCENARIO, originMs: ORIGIN, startMs: ORIGIN - 15_000, realStartMs: NOW, past: true, stations: [] };
+  manager.handleWsMessage({ type: 'simulation_start', simulation, history: [], serverTime: NOW });
+  manager.handleWsMessage({ type: 'simulation_clock', id: 'otra', virtualTime: ORIGIN + 999_000 });
+  assert.equal(monitorNow(), ORIGIN - 15_000, 'el de otra simulación no cuenta');
+  manager.handleWsMessage({ type: 'simulation_clock', id: SCENARIO.id, virtualTime: ORIGIN + 350_000 });
+  assert.equal(monitorNow(), ORIGIN + 350_000);
+  assert.deepEqual(changes, [SCENARIO.id, SCENARIO.id], 'el reloj y el panel de tsunamis se actualizan');
+  manager.endSimulation();
+});
+
+test('en un sismo real, las estaciones lejanas que alcanza la P antes que el frente del mapa no repiten pulsos', (t) => {
+  let now = 100_000;
+  t.mock.method(performance, 'now', () => now);
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  const at = (code, distKm) => {
+    const [lat, lon] = moveOnGlobe(16.8, -99.6, distKm, 30);
+    return { code, fullCode: `IG.${code}`, network: 'IG', lat, lon, staLtaRatio: 8, triggered: true };
+  };
+  const shake = (st, intensity) => {
+    const before = engine.pulseSounds.length;
+    engine.checkAndTriggerStationIntensityPulse(st, intensity, 5);
+    engine.firePendingPulses(now += 1500);
+    return engine.pulseSounds.slice(before);
+  };
+
+  // Mientras se calcula el posible sismo (hace 50 s), estaciones a 300 km entre sí ya son el mismo movimiento
+  engine.setCandidateEstimate({ lat: 16.8, lon: -99.6, elapsedMs: 50_000 });
+  assert.deepEqual(shake(at('A', 20), 4), [4]);
+  assert.deepEqual(shake(at('B', 380), 2), [], 'a 380 km: ya la alcanzó la onda del posible sismo');
+
+  // Ya declarado: el frente del mapa va a 6 km/s (300 km a los 50 s), pero la P regional llega antes
+  engine.triggerEvent({ id: 'real-p', status: 'CONFIRMED', latitude: 16.8, longitude: -99.6, depth: 15, magnitude: 6.4, timeEpoch: Date.now() - 50_000, isAlert: false }, 50_000);
+  engine.state.activeEvent.pRadiusKm = 300;
+  assert.deepEqual(shake(at('C', 420), 3), [], 'a 420 km con el frente en 300 km: es el mismo sismo');
+  assert.deepEqual(shake(at('D', 30), 5), [5], 'una intensidad mayor sí pulsa');
+  assert.deepEqual(shake(at('LEJOS', 1500), 2), [2], 'muy lejos de la onda es otro movimiento');
+});
