@@ -1,5 +1,5 @@
 /**
- * RUTAS DE API REST PARA SEEDLINK
+ * RUTAS DE API REST (/api/..., antes /api/seedlink/...)
  * Provee endpoints para consultar estado de servidores (timeout 20s),
  * telemetría de estaciones (aceleración, amplitud, estado, delay, PGA),
  * oscilogramas Swarm y reconexión manual.
@@ -14,12 +14,14 @@ import { SeismicNarratorService } from './narrator-service';
 import { getSsnHistory } from './ssn-history';
 import { parseSimulationArgs, type SimulationRequest } from './quake-simulation';
 import { catalogRequest, parseCatalogNumber } from './quake-catalog';
+import { setPosdataHeader, withPosdata } from './posdata';
 
 /** Envía la voz del narrador conforme se genera, para que empiece a sonar de inmediato */
 async function sendSpeech(req: IncomingMessage, res: ServerResponse, speech: Buffer | AsyncGenerator<Buffer>): Promise<void> {
   res.setHeader('Content-Type', 'audio/mpeg');
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('Access-Control-Allow-Origin', '*');
+  setPosdataHeader(res);
 
   // Safari pide el audio por partes y necesita conocer su tamaño
   const part = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
@@ -52,24 +54,17 @@ async function sendSpeech(req: IncomingMessage, res: ServerResponse, speech: Buf
 
 export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerResponse): boolean {
   const rawUrl = req.url || '';
-  const url = rawUrl.split('?')[0];
+  // Las rutas ya no llevan "seedlink" (/api/stations); las viejas (/api/seedlink/stations) siguen funcionando
+  const url = rawUrl.split('?')[0].replace(/^\/api\/seedlink(?=\/|$)/, '/api');
   const method = req.method || 'GET';
 
   // Si la petición es para el endpoint independiente de SismosMP, delegar al módulo dedicado
-  if (url.startsWith('/api/sismosmp') || url.startsWith('/api/seedlink/sismosmp')) {
+  if (url.startsWith('/api/sismosmp')) {
     return handleSismosMpEndpoint(req, res);
   }
 
-  if (
-    !url.startsWith('/api/seedlink') &&
-    !url.startsWith('/api/server') &&
-    !url.startsWith('/api/system') &&
-    !url.startsWith('/api/alerta-sismica') &&
-    !url.startsWith('/api/reload-clients') &&
-    !url.startsWith('/api/tsunami') &&
-    !url.startsWith('/api/coastal-zones') &&
-    !url.startsWith('/api/narrator')
-  ) {
+  // Cualquier otra ruta /api/ que no exista abajo regresa false y sigue su camino
+  if (!url.startsWith('/api/')) {
     return false;
   }
 
@@ -81,7 +76,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS, DELETE');
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-API-Key, Authorization');
-    res.end(JSON.stringify(data));
+    setPosdataHeader(res);
+    res.end(JSON.stringify(withPosdata(data)));
   };
 
   // P-25: Helper de autenticación para endpoints administrativos y críticos
@@ -110,8 +106,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/seedlink/servers (Lista de los 25 servidores con timeout 20s y estado Done / Error)
-  if (url === '/api/seedlink/servers' && method === 'GET') {
+  // GET /api/servers (Lista de los 25 servidores con timeout 20s y estado Done / Error)
+  if (url === '/api/servers' && method === 'GET') {
     sendJson(200, {
       count: service.getServersStatus().length,
       timeoutSec: 20,
@@ -120,22 +116,22 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/seedlink/stations (Todas las estaciones con aceleración, amplitud, estado, delay y PGA)
-  if (url === '/api/seedlink/stations' && method === 'GET') {
+  // GET /api/stations (Todas las estaciones con aceleración, amplitud, estado, delay y PGA)
+  if (url === '/api/stations' && method === 'GET') {
     sendJson(200, service.getAllStationStates());
     return true;
   }
 
-  // GET /api/seedlink/noise[?station=CODE] (Perfiles de ruido calibrados por canal: clase, umbrales, penalización y cuarentena)
-  if (url === '/api/seedlink/noise' && method === 'GET') {
+  // GET /api/noise[?station=CODE] (Perfiles de ruido calibrados por canal: clase, umbrales, penalización y cuarentena)
+  if (url === '/api/noise' && method === 'GET') {
     const parsedUrl = new URL(rawUrl, 'http://localhost');
     const profiles = service.getNoiseProfiles(parsedUrl.searchParams.get('station') || '');
     sendJson(200, { ok: true, count: profiles.length, profiles });
     return true;
   }
 
-  // POST /api/seedlink/noise/reset {station} (Borra el perfil de ruido de una estación para recalibrarla)
-  if (url === '/api/seedlink/noise/reset' && method === 'POST') {
+  // POST /api/noise/reset {station} (Borra el perfil de ruido de una estación para recalibrarla)
+  if (url === '/api/noise/reset' && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -158,8 +154,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/seedlink/status
-  if (url === '/api/seedlink/status' && method === 'GET') {
+  // GET /api/status
+  if (url === '/api/status' && method === 'GET') {
     const servers = service.getServersStatus();
     const doneCount = servers.filter(s => s.status === 'Done').length;
     sendJson(200, {
@@ -171,18 +167,18 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/seedlink/waveform?station=CODE
-  if (url.startsWith('/api/seedlink/waveform') && method === 'GET') {
+  // GET /api/waveform?station=CODE
+  if (url.startsWith('/api/waveform') && method === 'GET') {
     const parsedUrl = new URL(rawUrl, 'http://localhost');
     const station = parsedUrl.searchParams.get('station') || '';
     sendJson(200, { station, ...service.getStationWaveform(station) });
     return true;
   }
 
-  // GET /api/seedlink/events (Historial del monitor desde MongoDB; si no carga, historial del SSN)
-  // GET /api/seedlink/events/ssn (Historial del SSN, siempre)
+  // GET /api/events (Historial del monitor desde MongoDB; si no carga, historial del SSN)
+  // GET /api/events/ssn (Historial del SSN, siempre)
   // Cabecera X-History-Source indica la fuente real: "mongodb" o "ssn".
-  if (url === '/api/seedlink/events' && method === 'GET') {
+  if (url === '/api/events' && method === 'GET') {
     if (service.isMonitorHistoryReady()) {
       res.setHeader('X-History-Source', 'mongodb');
       sendJson(200, service.getEarthquakeHistory());
@@ -195,7 +191,7 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  if (url === '/api/seedlink/events/ssn' && method === 'GET') {
+  if (url === '/api/events/ssn' && method === 'GET') {
     getSsnHistory().then((events) => {
       res.setHeader('X-History-Source', 'ssn');
       sendJson(200, events);
@@ -203,9 +199,9 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // DELETE /api/seedlink/events o POST /api/seedlink/clear-events (Elimina todo el historial sísmico)
-  if ((url === '/api/seedlink/events' && method === 'DELETE') ||
-      (url === '/api/seedlink/clear-events' && method === 'POST')) {
+  // DELETE /api/events o POST /api/clear-events (Elimina todo el historial sísmico)
+  if ((url === '/api/events' && method === 'DELETE') ||
+      (url === '/api/clear-events' && method === 'POST')) {
     if (!isAuthorizedAdmin()) {
       sendJson(403, { ok: false, error: 'No autorizado. Se requiere token o API key de administración.' });
       return true;
@@ -215,16 +211,16 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/seedlink/active-events (Lista de sismos en curso)
-  if (url === '/api/seedlink/active-events' && method === 'GET') {
+  // GET /api/active-events (Lista de sismos en curso)
+  if (url === '/api/active-events' && method === 'GET') {
     const active = service.getActiveEarthquakes();
     sendJson(200, { ok: true, count: active.length, events: active });
     return true;
   }
 
-  // POST /api/seedlink/cancel-event o POST /api/seedlink/cancel o GET /api/seedlink/cancel?id=... (Cancela sismos activos)
+  // POST /api/cancel-event o POST /api/cancel o GET /api/cancel?id=... (Cancela sismos activos)
   if (
-    (url === '/api/seedlink/cancel-event' || url === '/api/seedlink/cancel' || url === '/api/cancel-event') &&
+    (url === '/api/cancel-event' || url === '/api/cancel') &&
     (method === 'POST' || method === 'GET')
   ) {
     if (method === 'GET') {
@@ -259,8 +255,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // POST /api/seedlink/simulate-event probar y asi
-  if (url === '/api/seedlink/simulate-event' && method === 'POST') {
+  // POST /api/simulate-event probar y asi
+  if (url === '/api/simulate-event' && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -279,26 +275,26 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/seedlink/simulation/catalog: sismos severos desde 2010 numerados para simularlos ({ command: "#12" })
-  if (url === '/api/seedlink/simulation/catalog' && method === 'GET') {
+  // GET /api/simulation/catalog: sismos severos desde 2010 numerados para simularlos ({ command: "#12" })
+  if (url === '/api/simulation/catalog' && method === 'GET') {
     service.catalog.list()
       .then((quakes) => sendJson(200, { ok: true, quakes }))
       .catch((err: Error) => sendJson(500, { ok: false, error: err.message }));
     return true;
   }
 
-  // GET /api/seedlink/recordings: sismos reales grabados para reproducirlos ({ command: "replay 1" }), el más reciente primero
-  if (url === '/api/seedlink/recordings' && method === 'GET') {
+  // GET /api/recordings: sismos reales grabados para reproducirlos ({ command: "replay 1" }), el más reciente primero
+  if (url === '/api/recordings' && method === 'GET') {
     service.recordings.list()
       .then((recordings) => sendJson(200, { ok: true, recordings }))
       .catch((err: Error) => sendJson(500, { ok: false, error: err.message }));
     return true;
   }
 
-  // POST /api/seedlink/simulation: simulación realista en todos los monitores, con el mismo texto del comando sim.
+  // POST /api/simulation: simulación realista en todos los monitores, con el mismo texto del comando sim.
   // { key, command: "7.1 18.40 -98.72 57 2017-09-19 13:14:40" } o { key, command: "#12" } (del catálogo) la inicia;
   // { key, stop: true } la termina.
-  if (url === '/api/seedlink/simulation' && method === 'POST') {
+  if (url === '/api/simulation' && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', async () => {
@@ -351,8 +347,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // POST /api/seedlink/alerta-sismica (Activación remota de Alerta Sísmica vía CLI / API)
-  if ((url === '/api/seedlink/alerta-sismica' || url === '/api/alerta-sismica') && method === 'POST') {
+  // POST /api/alerta-sismica (Activación remota de Alerta Sísmica vía CLI / API)
+  if (url === '/api/alerta-sismica' && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -395,15 +391,15 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/seedlink/simulacro-nacional (Estado del 2° Simulacro Nacional del 19 de Septiembre 12:00 PM)
-  if (url === '/api/seedlink/simulacro-nacional' && method === 'GET') {
+  // GET /api/simulacro-nacional (Estado del 2° Simulacro Nacional del 19 de Septiembre 12:00 PM)
+  if (url === '/api/simulacro-nacional' && method === 'GET') {
     const status = service.getNationalDrillStatus();
     sendJson(200, { ok: true, data: status });
     return true;
   }
 
-  // POST /api/seedlink/simulacro-nacional (Disparar Simulacro Nacional manualmente o de prueba)
-  if (url === '/api/seedlink/simulacro-nacional' && method === 'POST') {
+  // POST /api/simulacro-nacional (Disparar Simulacro Nacional manualmente o de prueba)
+  if (url === '/api/simulacro-nacional' && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -427,8 +423,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // POST /api/seedlink/reconnect
-  if (url === '/api/seedlink/reconnect' && method === 'POST') {
+  // POST /api/reconnect
+  if (url === '/api/reconnect' && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -448,7 +444,7 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
   }
 
   // GET /api/server/version y /api/system/version (Versión de arranque del servidor para auto-refresh)
-  if ((url === '/api/server/version' || url === '/api/system/version' || url === '/api/seedlink/version' || url === '/api/version') && method === 'GET') {
+  if ((url === '/api/server/version' || url === '/api/system/version' || url === '/api/version') && method === 'GET') {
     sendJson(200, {
       ok: true,
       serverBootId: service.serverBootId,
@@ -459,7 +455,7 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
   }
 
   // POST /api/server/reload-clients y /api/reload-clients (Refrescar todos los clientes conectados)
-  if ((url === '/api/server/reload-clients' || url === '/api/reload-clients' || url === '/api/seedlink/reload-clients') && method === 'POST') {
+  if ((url === '/api/server/reload-clients' || url === '/api/reload-clients') && method === 'POST') {
     let body = '';
     req.on('data', (chunk) => { body += chunk; });
     req.on('end', () => {
@@ -497,8 +493,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET /api/coastal-zones y /api/seedlink/coastal-zones
-  if ((url === '/api/coastal-zones' || url === '/api/seedlink/coastal-zones') && method === 'GET') {
+  // GET /api/coastal-zones
+  if (url === '/api/coastal-zones' && method === 'GET') {
     try {
       const filePath = path.resolve('desing/map/coastal-zones.json');
       if (fs.existsSync(filePath)) {
@@ -506,6 +502,7 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
         res.statusCode = 200;
         res.setHeader('Content-Type', 'application/json');
         res.setHeader('Access-Control-Allow-Origin', '*');
+        setPosdataHeader(res);
         res.end(data);
         return true;
       }
@@ -514,8 +511,8 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
     return true;
   }
 
-  // GET o POST /api/narrator/speak o /api/seedlink/narrator/speak (Sintetizar voz con Fish Audio API o caché)
-  if ((url === '/api/narrator/speak' || url === '/api/seedlink/narrator/speak') && (method === 'GET' || method === 'POST')) {
+  // GET o POST /api/narrator/speak (Sintetizar voz con Fish Audio API o caché)
+  if (url === '/api/narrator/speak' && (method === 'GET' || method === 'POST')) {
     const speak = async (text: unknown, lang: unknown) => {
       if (typeof text !== 'string' || !text.trim()) {
         sendJson(400, { ok: false, error: 'Texto requerido' });
@@ -559,7 +556,7 @@ export function handleSeedLinkApiRequest(req: IncomingMessage, res: ServerRespon
   }
 
   // GET /api/narrator/status (Estado del Narrador y disponibilidad de Fish Audio)
-  if ((url === '/api/narrator/status' || url === '/api/seedlink/narrator/status') && method === 'GET') {
+  if (url === '/api/narrator/status' && method === 'GET') {
     sendJson(200, {
       ok: true,
       service: 'Fish Audio S2.1 Pro Free + Web Speech Fallback',

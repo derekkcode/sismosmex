@@ -199,10 +199,10 @@ historial de esa fecha (15 s antes del origen). Los monitores los procesan igual
 como cuando ocurrió, y mientras dura ignoran los datos en vivo. Al terminar regresan a la hora, las estaciones y el
 historial reales. Un sismo real la termina. Tampoco va a WhatsApp ni se guarda en el historial.
 
-Sin consola (por ejemplo, en el servidor de producción), lo mismo se hace con `POST /api/seedlink/simulation` y la
+Sin consola (por ejemplo, en el servidor de producción), lo mismo se hace con `POST /api/simulation` y la
 clave de administrador: `{ "key": "...", "command": "7.1 18.40 -98.72 57 2017-09-19 13:14:40" }`, `"#20"` (del
-catálogo) o `"replay 1"` lo inicia y `{ "key": "...", "stop": true }` lo termina. `GET /api/seedlink/simulation/catalog`
-da el catálogo y `GET /api/seedlink/recordings`, las grabaciones.
+catálogo) o `"replay 1"` lo inicia y `{ "key": "...", "stop": true }` lo termina. `GET /api/simulation/catalog`
+da el catálogo y `GET /api/recordings`, las grabaciones.
 
 ## Pruebas
 

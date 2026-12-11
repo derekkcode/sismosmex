@@ -177,7 +177,7 @@ export class SeedLinkUIManager {
     const btnReconnectAll = document.getElementById('btnSeedlinkReconnectAll');
     if (btnReconnectAll) {
       btnReconnectAll.addEventListener('click', () => {
-        fetch('/api/seedlink/reconnect', {
+        fetch('/api/reconnect', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({}),
@@ -362,7 +362,7 @@ export class SeedLinkUIManager {
 
   reloadStationsAndServers() {
     // 1. Recargar datos de estaciones sísmicas (en una reproducción, las estaciones son las grabadas)
-    if (!this.simulation?.replay) fetch('/api/seedlink/stations')
+    if (!this.simulation?.replay) fetch('/api/stations')
       .then((r) => r.json())
       .then((stations) => {
         if (Array.isArray(stations)) {
@@ -377,7 +377,7 @@ export class SeedLinkUIManager {
       .catch(() => {});
 
     // 2. Recargar datos de servidores SeedLink
-    fetch('/api/seedlink/servers')
+    fetch('/api/servers')
       .then((r) => r.json())
       .then((data) => {
         if (data && Array.isArray(data.servers)) {
@@ -396,7 +396,7 @@ export class SeedLinkUIManager {
   loadEarthquakeHistory() {
     // Durante la simulación de un día pasado se queda el historial de ese día; el real vuelve al terminar
     if (this.simulation?.past) return Promise.resolve();
-    const endpoint = getHistorySource() === 'ssn' ? '/api/seedlink/events/ssn' : '/api/seedlink/events';
+    const endpoint = getHistorySource() === 'ssn' ? '/api/events/ssn' : '/api/events';
     const requestSequence = ++this.historyRequestSequence;
     return fetch(endpoint)
       .then((r) => {
@@ -1805,7 +1805,7 @@ export class SeedLinkUIManager {
   simulateSeismicDetection() {
     this.closeSeedlinkModal();
     console.log('[SeedLinkUI] Solicitando simulación de sismo al servidor...');
-    fetch('/api/seedlink/simulate-event', {
+    fetch('/api/simulate-event', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({}),

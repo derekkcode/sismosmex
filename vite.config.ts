@@ -79,7 +79,7 @@ export default defineConfig({
           console.log('[VitePlugin] SeedLink WebSocket Server activo en ws://0.0.0.0:3000/ws');
         }
 
-        // Middleware para APIs REST /api/seedlink/*
+        // Middleware para APIs REST /api/*
         server.middlewares.use((req, res, next) => {
           const handled = handleSeedLinkApiRequest(req, res);
           if (!handled) {

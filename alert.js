@@ -96,7 +96,7 @@ async function sendAlertToPort(port) {
       {
         hostname: 'localhost',
         port: port,
-        path: '/api/seedlink/alerta-sismica',
+        path: '/api/alerta-sismica',
         method: 'POST',
         headers: {
           'Host': `localhost:${port}`,
