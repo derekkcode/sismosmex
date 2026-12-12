@@ -416,14 +416,17 @@ export class SimulationPlanner {
       const phase = sArrived
         ? Math.min(1, P_AMPLITUDE_RATIO + (1 - P_AMPLITUDE_RATIO) * ((dataEndMs - pick.sMs) / 1000) / riseSec(scenario.magnitude))
         : P_AMPLITUDE_RATIO;
-      const observedPga = expectedPgaGal(seenMagnitude, arrival.hypoKm) * site * phase;
+      const observedPga = expectedPgaGal(seenMagnitude, arrival.hypoKm, scenario.depth) * site * phase;
       maxPga = Math.max(maxPga, observedPga);
 
       // El sistema no conoce el suelo de la estación ni el hipocentro exacto: ahí está su error
       const estimatedKm = greatCircleKm(solution.lat, solution.lon, station.lat, station.lon);
       const estimatedHypoKm = Math.hypot(estimatedKm, solution.depthKm);
       const usable = sArrived ? seenMagnitude : Math.min(seenMagnitude, P_SATURATION_MAGNITUDE);
-      if (seenSec >= 0.5) (sArrived ? sMagnitudes : pMagnitudes).push(magnitudeFromPga(expectedPgaGal(usable, arrival.hypoKm) * site, estimatedHypoKm));
+      if (seenSec >= 0.5) {
+        const pga = expectedPgaGal(usable, arrival.hypoKm, scenario.depth) * site;
+        (sArrived ? sMagnitudes : pMagnitudes).push(magnitudeFromPga(pga, estimatedHypoKm, solution.depthKm));
+      }
 
       stations.push({
         station: station.code,

@@ -13,14 +13,17 @@
  */
 
 import { SeismicAudioManager } from '/desing/scripts/audio-manager.js';
+import { regionFromPlace } from '/desing/scripts/narrator-client.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
-import { formatIntensity, getAutoZoomEnabled, getIntensityScale, UI_FONT } from '/desing/scripts/display-settings.js';
-import { estimatedIntensity } from '/desing/scripts/quake-panel.js';
+import { formatIntensity, getAutoZoomEnabled, UI_FONT } from '/desing/scripts/display-settings.js';
+import { estimatedIntensity, STRONG_INTENSITY } from '/desing/scripts/quake-panel.js';
 import { INTENSITY_COLORS, intensityLevel } from '/desing/scripts/quake-colors.js';
 import { intensitySoundId } from '/desing/scripts/audio-manager.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
-import { frontRadiusKm, MAX_SCENARIO_DISTANCE_KM, shakingFraction, stationArrival } from '/desing/scripts/quake-scenario.js';
+import {
+  expectedPgaGal, frontRadiusKm, MAX_SCENARIO_DISTANCE_KM, P_AMPLITUDE_RATIO, shakingFraction, stationArrival,
+} from '/desing/scripts/quake-scenario.js';
 import { monitorNow } from '/desing/scripts/sim-clock.js';
 
 export const MERCALLI_ROMAN = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
@@ -59,12 +62,47 @@ export function hexToRgba(hex, alpha = 1.0) {
 // Desde aquí un sismo es moderado y suena meow.mp3
 const MODERATE = { intensity: 4, magnitude: 5 };
 
-// Parpadeo de la X del epicentro de un sismo en curso y de las costas con alerta de tsunami: 600 ms visible y
-// 400 ms oculto, al mismo compás
+// Parpadeo de la X del epicentro de un sismo en curso: 600 ms visible y 400 ms oculta
 const isBlinkVisible = (now = performance.now()) => now % 1000 < 600;
+// Las costas con alerta de tsunami se quedan encendidas el doble (1.2 s) y se apagan lo mismo que la X (0.4 s)
+export const TSUNAMI_BLINK = { visibleMs: 1200, hiddenMs: 400 };
+export const isTsunamiBlinkVisible = (now = performance.now()) =>
+  now % (TSUNAMI_BLINK.visibleMs + TSUNAMI_BLINK.hiddenMs) < TSUNAMI_BLINK.visibleMs;
 
-// Locución de los reportes que corrigen un sismo ya anunciado
-const NARRATION = { magnitudeStep: 0.3, epicenterKm: 30, minGapMs: 20000, intensityRegions: 3 };
+// Regiones que se nombran en el aviso de intensidad del reporte final
+const NARRATION = { intensityRegions: 3 };
+
+/** true si el punto cae dentro de un polígono GeoJSON (se ignoran los huecos) */
+function geoContains(geometry, lon, lat) {
+  if (!geometry || !Number.isFinite(lon) || !Number.isFinite(lat)) return false;
+  const polygons = geometry.type === 'Polygon' ? [geometry.coordinates] : geometry.type === 'MultiPolygon' ? geometry.coordinates : [];
+  return polygons.some((rings) => {
+    const ring = rings?.[0] || [];
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const [xi, yi] = ring[i];
+      const [xj, yj] = ring[j];
+      if ((yi > lat) !== (yj > lat) && lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  });
+}
+
+// Nombres de los estados como se dicen ("Michoacán", no "Michoacán de Ocampo")
+const SPOKEN_STATE_NAMES = {
+  'Distrito Federal': 'Ciudad de México', México: 'Estado de México', 'Michoacán de Ocampo': 'Michoacán',
+  'Veracruz de Ignacio de la Llave': 'Veracruz', 'Coahuila de Zaragoza': 'Coahuila',
+};
+const shortStateName = (name) => SPOKEN_STATE_NAMES[name] || name || '';
+
+/** Nombre de un país en el idioma del monitor */
+function countryName(code, fallback) {
+  try {
+    return (code && new Intl.DisplayNames([getLocale()], { type: 'region' }).of(code)) || fallback;
+  } catch (_) {
+    return fallback;
+  }
+}
 
 // Un epicentro se considera recalculado si se mueve al menos esta distancia (cerca de 1 km)
 const EPICENTER_STEP_DEG = 0.01;
@@ -977,7 +1015,11 @@ export class SeismicMonitorEngine {
     return `${distKm} km al ${dir} de ${closestCity.name}, ${closestCity.state}`;
   }
 
-  /** Reproduce meow.mp3 una sola vez por sismo cuando es moderado o mayor (intensidad IV o magnitud 5.0 en adelante) */
+  /**
+   * meow.mp3 suena una sola vez por sismo cuando es moderado (intensidad IV o magnitud 5.0 en adelante). Cuando es
+   * fuerte (la tarjeta dice "Sismo fuerte": intensidad estimada VI o más) suena meow2.mp3, también una sola vez: si
+   * el sismo pasa de moderado a fuerte mientras meow.mp3 aún suena, meow.mp3 se acorta y entra meow2.mp3
+   */
   checkAndPlayModerateMeow(targetEvent = null, observedIntensity = 0) {
     if (!this.audioManager) return;
     const ev = targetEvent || this.state.activeEvent;
@@ -988,8 +1030,16 @@ export class SeismicMonitorEngine {
     if (!this.playedModerateMeowEvents) {
       this.playedModerateMeowEvents = new Set();
     }
+    if (!this.playedStrongMeowEvents) this.playedStrongMeowEvents = new Set();
 
     const evId = ev.id || `${ev.lat}_${ev.lon}`;
+    if (this.playedStrongMeowEvents.has(evId)) return;
+    if (estimatedIntensity({ ...ev, mag: Number(ev.mag ?? ev.magnitude ?? 0) }) >= STRONG_INTENSITY) {
+      this.playedStrongMeowEvents.add(evId);
+      this.playedModerateMeowEvents.add(evId);
+      this.audioManager.playStrongMeow?.();
+      return;
+    }
     if (this.playedModerateMeowEvents.has(evId)) return;
 
     const intensity = Math.max(
@@ -1265,26 +1315,56 @@ export class SeismicMonitorEngine {
     this.playedEventAudio.add(ev.id);
     this.audioManager.playEarthquakeDeclared();
     if (ev.isAlert !== false && !ev.isMicro) {
-      // Locución metódica del boletín sísmico inicial (Plantilla 3)
-      ev.narratedBulletin = { mag: ev.mag, lat: ev.lat, lon: ev.lon, at: Date.now(), final: Boolean(ev.isLocked) };
-      setTimeout(() => this.audioManager.narrateBulletin(ev), 1100);
+      // Como la alerta de la televisión japonesa: dónde fue y la intensidad máxima estimada (o, si ya llegó con su
+      // reporte final, la información sísmica completa)
+      const final = Boolean(ev.isLocked);
+      ev.narratedBulletin = { intensity: estimatedIntensity(ev), at: Date.now(), final };
+      setTimeout(() => this.narrateQuake(ev, final ? 'final' : 'eew'), 1100);
     }
   }
 
   /**
-   * Locución de un reporte nuevo, ya con la detección anunciada. Para no hablar sin parar mientras el sismo se
-   * corrige, solo se narra si la magnitud cambió 0.3 o más o el epicentro se movió más de 30 km (y pasaron 20 s
-   * desde la locución anterior), o si es el reporte final.
+   * Locución de un reporte nuevo, ya con la detección anunciada: la intensidad máxima estimada cada vez que sube
+   * (no cuando baja) y, con el reporte final, la información sísmica completa. Después del final ya no se habla.
    */
   narrateReportUpdate(ev, estimate) {
     const last = ev.narratedBulletin;
     if (!last || last.final) return;
-    const isFinal = Boolean(estimate.isLocked);
-    const movedKm = Math.hypot(ev.lat - last.lat, (ev.lon - last.lon) * Math.cos((ev.lat * Math.PI) / 180)) * 111;
-    const significant = Math.abs(ev.mag - last.mag) >= NARRATION.magnitudeStep || movedKm > NARRATION.epicenterKm;
-    if (!isFinal && (!significant || Date.now() - last.at < NARRATION.minGapMs)) return;
-    ev.narratedBulletin = { mag: ev.mag, lat: ev.lat, lon: ev.lon, at: Date.now(), final: isFinal };
-    setTimeout(() => this.audioManager.narrateBulletin(ev), 800);
+    if (estimate.isLocked) {
+      ev.narratedBulletin = { ...last, at: Date.now(), final: true };
+      setTimeout(() => this.narrateQuake(ev, 'final'), 800);
+      return;
+    }
+    const intensity = estimatedIntensity(ev);
+    if (intensity <= last.intensity) return;
+    ev.narratedBulletin = { ...last, intensity, at: Date.now() };
+    setTimeout(() => this.narrateQuake(ev, 'eew-update'), 800);
+  }
+
+  /** Lo que necesita el narrador de un sismo: dónde fue, su intensidad máxima y si hay avisos de tsunami */
+  narrateQuake(ev, kind) {
+    this.audioManager.narrateBulletin({
+      ...ev,
+      region: this.epicenterRegion(ev),
+      intensity: estimatedIntensity(ev),
+      tsunamiActive: (this.tsunamiAlerts || []).length > 0,
+    }, kind);
+  }
+
+  /**
+   * Dónde fue el sismo, para el narrador: el estado de México o el país en el que cayó el epicentro. Si cayó en el
+   * mar, el estado o país de referencia de su ubicación ("frente a la costa de Guerrero")
+   */
+  epicenterRegion(ev) {
+    const lat = Number(ev.lat ?? ev.latitude);
+    const lon = Number(ev.lon ?? ev.longitude);
+    const inside = (feature) => geoContains(feature.geometry, lon, lat);
+    const state = (this.maps?.mexico?.features || []).find(inside);
+    if (state) return { name: shortStateName(state.properties?.state_name), offshore: false };
+    const country = (this.maps?.america?.features || []).find(inside);
+    const code = country?.properties?.['ISO3166-1-Alpha-2'];
+    if (country && code !== 'MX') return { name: countryName(code, country.properties?.name), offshore: false };
+    return { name: regionFromPlace(ev.location), offshore: Boolean(this.maps?.america) && !country };
   }
 
   /** Cambia el epicentro de un sismo en curso. Un cambio real es lo único que hace sonar estimacion.mp3 */
@@ -2015,8 +2095,7 @@ export class SeismicMonitorEngine {
             envelope = Math.exp(-(dtSec - 0.8 - plateauSec) / tauSec);
           }
 
-          const att = 1 / (1 + Math.pow(hypDistKm / 45, 1.4));
-          const basePga = Math.pow(10, ev.mag * 0.62 - 1.75) * att;
+          const basePga = expectedPgaGal(ev.mag, hypDistKm, ev.depth || 15);
           const osc = (0.85 + 0.3 * Math.sin(this.state.simTime * 8 + (st.lon * 5))) * envelope;
           const pga = Math.max(0.001, basePga * osc);
           const localInt = pgaToMercalli(pga);
@@ -2080,8 +2159,7 @@ export class SeismicMonitorEngine {
           if (effInt > maxInt) maxInt = effInt;
         } else if (distKm <= ev.pRadiusKm && isWithinPerceptibleZone) {
           // 2. LA ONDA P HA ALCANZADO LA ESTACIÓN
-          const attP = 1 / (1 + (hypDistKm / 60));
-          const pga = Math.max(0.04, Math.pow(10, ev.mag * 0.4 - 2.1) * attP);
+          const pga = Math.max(0.04, expectedPgaGal(ev.mag, hypDistKm, ev.depth || 15) * P_AMPLITUDE_RATIO);
           const localInt = pgaToMercalli(pga);
 
           if (isSim) {
@@ -2224,8 +2302,8 @@ export class SeismicMonitorEngine {
     }
     ctx.drawImage(this.mapCacheCanvas, 0, 0);
 
-    // 1.1. Costas con alerta de tsunami: aparecen y desaparecen como la X del epicentro de un sismo en curso
-    if (this.tsunamiCoasts.length > 0 && this.tsunamiLayer?.width > 0 && isBlinkVisible()) {
+    // 1.1. Costas con alerta de tsunami: aparecen y desaparecen, encendidas el doble que la X del epicentro
+    if (this.tsunamiCoasts.length > 0 && this.tsunamiLayer?.width > 0 && isTsunamiBlinkVisible()) {
       ctx.drawImage(this.tsunamiLayer, 0, 0, w, h);
     }
 
@@ -2437,10 +2515,12 @@ export class SeismicMonitorEngine {
   // MAPA DE INTENSIDADES DEL SISMO (SOLO DONDE SE SIENTE)
   // =========================================================================
 
-  /** Intensidad Mercalli esperada a cierta distancia del epicentro, sin redondear */
+  /**
+   * Intensidad Mercalli esperada a cierta distancia del epicentro, sin redondear: la de la aceleración que registra
+   * ahí una estación (la misma relación de la simulación, sin el efecto del suelo de cada estación)
+   */
   static expectedIntensityValue(mag, depthKm, distKm) {
-    const hypKm = Math.max(5, Math.hypot(distKm, depthKm));
-    return Math.max(0, Math.min(10, mag * 1.35 - 2.2 * Math.log10(hypKm) - 0.0015 * hypKm - 0.2));
+    return pgaToContinuousMmi(expectedPgaGal(mag, Math.hypot(distKm, depthKm), depthKm));
   }
 
   /** Intensidad Mercalli esperada a cierta distancia del epicentro */
@@ -2774,7 +2854,7 @@ export class SeismicMonitorEngine {
     return getIntensityTheme(evInt).bg;
   }
 
-  /** Relleno tenue de la onda S e isoseistas: va debajo de las estaciones */
+  /** Relleno tenue de la onda S: va debajo de las estaciones */
   renderWaveShading(ctx, w, h, ev) {
     if (!ev || ev.lat === undefined || ev.lon === undefined) return;
     const { x: cx, y: cy } = this.geoToCanvas(ev.lon, ev.lat, w, h);
@@ -2782,9 +2862,6 @@ export class SeismicMonitorEngine {
     if (sRadPix <= 0) return;
 
     ctx.save();
-    // Zonas de Isoseistas Dinámicas (ShakeMap en Tiempo Real)
-    this.renderIsoseismalZones(ctx, cx, cy, ev, sRadPix, w, h);
-
     // Relleno muy tenue, solo cerca del borde, para no ensuciar el color de los estados
     const sColor = this.getSWaveColor(ev);
     const sGrad = ctx.createRadialGradient(cx, cy, Math.max(0, sRadPix * 0.15), cx, cy, sRadPix);
@@ -2865,61 +2942,6 @@ export class SeismicMonitorEngine {
 
     // 3. MARCADOR DE EPICENTRO: 'X' idéntica a la imagen de referencia (sin texto debajo)
     this.drawEpicenterX(ctx, cx, cy, true);
-  }
-
-  /**
-   * Renderizado de Zonas de Isoseistas Dinámicas / ShakeMap
-   * Proyecta anillos concéntricos punteados según la atenuación física GMPE (Wald et al. / Worden et al.)
-   * revelados conforme la onda S se propaga por el territorio.
-   */
-  renderIsoseismalZones(ctx, cx, cy, ev, sRadPix, w, h) {
-    if (!ev || !ev.mag || ev.mag < 3.4 || sRadPix <= 8) return;
-
-    const mag = Number(ev.mag);
-    const depth = Number(ev.depth || 15);
-    const sourcePga = Math.pow(10, mag * 0.62 - 1.75);
-
-    // Niveles de intensidad con umbrales mínimos de aceleración en gal
-    const tiers = [
-      { int: 7, roman: '7+', minPga: 140.0, color: '#a855f7', borderAlpha: 0.60 },
-      { int: 6, roman: '6',   minPga: 40.0,  color: '#ef4444', borderAlpha: 0.55 },
-      { int: 5, roman: '5',    minPga: 12.0,  color: '#f97316', borderAlpha: 0.50 },
-      { int: 4, roman: '4',   minPga: 3.5,   color: '#eab308', borderAlpha: 0.45 },
-      { int: 3, roman: '3',  minPga: 1.0,   color: '#22c55e', borderAlpha: 0.40 },
-    ];
-
-    for (let i = tiers.length - 1; i >= 0; i--) {
-      const tier = tiers[i];
-      if (sourcePga < tier.minPga * 0.75) continue;
-
-      const ratio = (sourcePga / tier.minPga) - 1.0;
-      if (ratio <= 0) continue;
-      const rhKm = 45.0 * Math.pow(ratio, 1.0 / 1.4);
-      if (rhKm <= depth) continue;
-      const surfDistKm = Math.sqrt(rhKm * rhKm - depth * depth);
-      if (surfDistKm <= 2.0) continue;
-
-      const ptEdge = this.geoToCanvas(ev.lon + (surfDistKm / 111.0), ev.lat, w, h);
-      const isoRadiusPix = Math.abs(ptEdge.x - cx);
-      if (isoRadiusPix <= 6 || isoRadiusPix > sRadPix) continue;
-
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, isoRadiusPix, 0, Math.PI * 2);
-      ctx.strokeStyle = hexToRgba(tier.color, tier.borderAlpha);
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([3, 4]);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      if (isoRadiusPix > 32) {
-        ctx.fillStyle = tier.color;
-        ctx.font = `bold 8px ${UI_FONT}`;
-        ctx.textAlign = 'center';
-        ctx.fillText(formatIntensity(tier.int) + (tier.int === 7 && getIntensityScale() === 'mercalli' ? '+' : ''), cx + isoRadiusPix - 4, cy - 2);
-      }
-      ctx.restore();
-    }
   }
 
   /**
@@ -3199,9 +3221,7 @@ export class SeismicMonitorEngine {
       const distKm = Math.hypot(dLat, dLon);
       if (distKm > maxTrueFeltKm) return;
 
-      const hypKm = Math.hypot(distKm, evDepth);
-      const att = 1 / (1 + Math.pow(hypKm / 45, 1.4));
-      const pga = Math.pow(10, evMag * 0.62 - 1.75) * att;
+      const pga = expectedPgaGal(evMag, Math.hypot(distKm, evDepth), evDepth);
       const localInt = pgaToMercalli(pga);
       if (localInt >= 2) {
         rec[code] = {

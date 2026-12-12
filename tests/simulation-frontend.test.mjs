@@ -48,7 +48,7 @@ function createEngine() {
     get: (_target, name) => (name === 'narrateTrigger' ? (st) => engine.narrated.push(st.code)
       : name === 'playEarthquakeDeclared' ? () => engine.sounds.push('deteccion')
         : name === 'playStationIntensityPulseSound' ? (tier, intensity) => engine.pulseSounds.push(intensity)
-          : name === 'narrateBulletin' ? () => engine.sounds.push('boletin') : () => {}),
+          : name === 'narrateBulletin' ? (_ev, kind) => engine.sounds.push(kind && kind !== 'eew' ? `boletin:${kind}` : 'boletin') : () => {}),
   });
   engine.onStateChange = () => {};
   engine.getStateSnapshot = () => engine.state;
@@ -208,7 +208,7 @@ test('la aceleración de cada estado en Sacudida Detectada no baja ni parpadea d
   assert.ok(Math.abs(previous - peak) < 0.1, 'el panel muestra el máximo que alcanzó la estación');
 });
 
-test('el narrador solo repite el boletín si el sismo cambió de verdad, sin encimarse, y siempre con el reporte final', (t) => {
+test('el narrador avisa cada vez que sube la intensidad estimada, como la alerta temprana, y siempre con el reporte final', (t) => {
   let clock = NOW;
   t.mock.method(Date, 'now', () => clock);
   t.mock.method(console, 'log', () => {});
@@ -218,17 +218,18 @@ test('el narrador solo repite el boletín si el sismo cambió de verdad, sin enc
   engine.triggerEvent(base, 0);
   t.mock.timers.tick(2000);
   assert.deepEqual(engine.sounds, ['deteccion', 'boletin']);
-  const report = (changes, afterMs) => {
+  const report = (changes, afterMs = 3000) => {
     clock += afterMs;
+    engine.sounds.length = 0;
     engine.updateEventEstimation({ ...base, ...changes });
     t.mock.timers.tick(1000);
-    return engine.sounds.filter((sound) => sound === 'boletin').length;
+    return engine.sounds.filter((sound) => sound.startsWith('boletin')).join();
   };
-  assert.equal(report({ reportNumber: 3, magnitude: 6.1 }, 5000), 1, '0.1 de cambio no se narra');
-  assert.equal(report({ reportNumber: 4, magnitude: 6.5 }, 5000), 1, 'un cambio grande pero muy pronto tampoco');
-  assert.equal(report({ reportNumber: 5, magnitude: 6.6 }, 20_000), 2, 'un cambio grande, ya pasado el tiempo, sí');
-  assert.equal(report({ reportNumber: 6, magnitude: 6.6, isLocked: true }, 3000), 3, 'el reporte final siempre');
-  assert.equal(report({ reportNumber: 7, magnitude: 7.2 }, 30_000), 3, 'después del final ya no');
+  assert.equal(report({ reportNumber: 3, magnitude: 6.1 }), '', 'la misma intensidad estimada no se repite');
+  assert.equal(report({ reportNumber: 4, magnitude: 6.5 }), 'boletin:eew-update', 'sube a VII: se avisa enseguida');
+  assert.equal(report({ reportNumber: 5, magnitude: 6.3 }), '', 'cuando baja, no');
+  assert.equal(report({ reportNumber: 6, magnitude: 6.6, isLocked: true }), 'boletin:final', 'el reporte final siempre');
+  assert.equal(report({ reportNumber: 7, magnitude: 7.2 }, 30_000), '', 'después del final ya no');
 });
 
 test('en el historial el sismo queda con su fecha y la magnitud del reporte final, no la mayor de los preliminares', (t) => {

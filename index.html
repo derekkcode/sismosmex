@@ -1641,7 +1641,7 @@
       toggle: () => engine.audioManager?.narrator?.toggle(),
       trigger: (nombre = 'Costa de Guerrero') => engine.audioManager?.narrateTrigger({ site: nombre, state: nombre }),
       alerta: (zonas = 'Guerrero, Michoacán y Valle de México', segundos = 40) => engine.audioManager?.narrateEarlyAlert({ estados: zonas, seconds: segundos }),
-      boletin: (loc = '20 km al sureste de Acapulco, Guerrero', mag = 5.7, prof = 15) => engine.audioManager?.narrateBulletin({ location: loc, magnitude: mag, depth: prof }),
+      boletin: (loc = '20 km al sureste de Acapulco, Guerrero', mag = 5.7, prof = 15) => engine.audioManager?.narrateBulletin({ location: loc, magnitude: mag, depth: prof, isLocked: true }, 'final'),
       intensidad: (int = 'fuerte', reg = ['Guerrero', 'Oaxaca']) => engine.audioManager?.narrateIntensity(int, reg),
       sinNovedad: () => engine.audioManager?.narrator?.announceNoNews(),
     };

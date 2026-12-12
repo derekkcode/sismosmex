@@ -77,34 +77,105 @@ function createMonitor(t) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const log = [];
   const record = (name) => (...args) => log.push([name, ...args]);
+  const playing = []; // sonidos que aún no terminan, del más viejo al más nuevo
   const engine = {
     setTsunamiAlerts: () => {},
     showTsunamiCoasts: () => {},
-    audioManager: { playTsunami: record('alarma'), playPing: record('tono'), stopTsunami: () => {}, narrateTsunami: record('voz') },
+    audioManager: {
+      playPing: record('tono'),
+      stopTsunami: () => {},
+      narrateTsunami: record('voz'),
+      // Sonido seguido del narrador: la prueba decide cuándo termina cada sonido
+      playThen: (id, done) => {
+        log.push([`sonido:${id}`]);
+        playing.push(done);
+      },
+    },
   };
   const monitor = new TsunamiMonitor(engine, { onShow: record('abre'), onEnd: record('cierra') });
   const take = () => log.splice(0).map(([name]) => name);
-  return { monitor, take, log, tick: (ms) => t.mock.timers.tick(ms) };
+  return {
+    monitor, take, log, tick: (ms) => t.mock.timers.tick(ms),
+    endSound: () => playing.pop()?.(), // termina el último sonido que empezó
+    endOldestSound: () => playing.shift()?.(),
+  };
 }
 
+test('leves variaciones del mar en México: tsunami.mp3, en japonés luego jp-tsunami.mp3, y al final el narrador', (t) => {
+  const { monitor, take, log, endSound, endOldestSound } = createMonitor(t);
+  const slight = (id) => ({
+    ...alert, id, level: 'minor', affectsMexico: false,
+    areas: alert.areas.filter((area) => area.country === 'MX').map((area) => ({ ...area, level: 'minor' })),
+  });
+
+  // En español: al terminar tsunami.mp3, el narrador
+  monitor.update({ alerts: [slight('leve-1')], sources });
+  assert.deepEqual(take(), ['abre', 'sonido:tsunami']);
+  endSound();
+  assert.match(log[0][1], /^Se ha emitido un aviso de tsunami por leves variaciones del nivel del mar para las siguientes regiones: Chiapas, Oaxaca, Guerrero y Michoacán\. Manténganse alerta\.$/);
+  assert.deepEqual(take(), ['voz']);
+
+  setLanguage('ja');
+  try {
+    // En japonés: tsunami.mp3, al terminar jp-tsunami.mp3 y al terminar este, el narrador
+    monitor.update({ alerts: [slight('leve-1'), slight('leve-2')], sources });
+    assert.deepEqual(take(), ['abre', 'sonido:tsunami']);
+    endSound();
+    assert.deepEqual(take(), ['sonido:jp_tsunami'], 'jp-tsunami empieza cuando termina tsunami.mp3');
+    endSound();
+    assert.match(log[0][1], /若干の海面変動/);
+    assert.deepEqual(take(), ['voz']);
+
+    // Un aviso más nuevo cancela lo pendiente del anterior
+    monitor.update({ alerts: [slight('leve-1'), slight('leve-2'), slight('leve-3')], sources });
+    monitor.update({ alerts: [slight('leve-1'), slight('leve-2'), slight('leve-3'), alert], sources });
+    assert.deepEqual(take(), ['abre', 'sonido:tsunami', 'abre', 'sonido:tsunami']);
+    endOldestSound();
+    assert.deepEqual(take(), [], 'el aviso viejo ya no sigue');
+  } finally {
+    setLanguage('es');
+  }
+});
+
+test('en japonés toda alerta para México suena tsunami.mp3, luego jp-tsunami.mp3 y al final el narrador', (t) => {
+  const { monitor, take, log, endSound } = createMonitor(t);
+  setLanguage('ja');
+  try {
+    monitor.update({ alerts: [alert], sources });
+    assert.deepEqual(take(), ['abre', 'sonido:tsunami']);
+    endSound();
+    assert.deepEqual(take(), ['sonido:jp_tsunami'], 'al terminar tsunami.mp3 no habla el narrador, entra jp-tsunami');
+    endSound();
+    assert.equal(log[0][1], '津波警報が発表されました。津波警報が次の地域に発表されています。ただちに避難してください。'
+      + 'Chiapas、予想される津波の高さ、3メートル。Oaxaca、予想される津波の高さ、1メートル。');
+    assert.deepEqual(take(), ['voz']);
+  } finally {
+    setLanguage('es');
+  }
+});
+
 test('una alerta para México suena y se narra una vez, y vuelve a sonar solo si sube de nivel', (t) => {
-  const { monitor, take, log, tick } = createMonitor(t);
+  const { monitor, take, log, endSound } = createMonitor(t);
   monitor.update({ alerts: [], sources });
   assert.deepEqual(take(), []);
 
   monitor.update({ alerts: [alert], sources });
-  assert.deepEqual(take(), ['abre', 'alarma']);
-  tick(16000);
-  assert.match(log[0][1], /Chiapas y Oaxaca/);
+  assert.deepEqual(take(), ['abre', 'sonido:tsunami']);
+  endSound();
+  // Como en la televisión japonesa: la alerta, para qué regiones y la altura prevista en cada una
+  assert.equal(log[0][1], 'Se ha emitido una alerta de tsunami. Se ha emitido una alerta de tsunami para las siguientes '
+    + 'regiones. Evacúen de inmediato. Chiapas, altura prevista: de uno a tres metros. Oaxaca, altura prevista: de treinta '
+    + 'centímetros a un metro.');
   assert.deepEqual(take(), ['voz']);
 
   monitor.update({ alerts: [{ ...alert, level: 'advisory' }], sources });
   assert.deepEqual(take(), []);
   monitor.update({ alerts: [{ ...alert, level: 'major' }], sources });
-  assert.deepEqual(take(), ['abre', 'alarma']);
+  assert.deepEqual(take(), ['abre', 'sonido:tsunami']);
 
+  // La alerta termina antes que el sonido: se narra el fin y ya no la alerta
   monitor.update({ alerts: [], sources });
-  tick(16000);
+  endSound();
   assert.deepEqual(take(), ['voz', 'cierra']);
 });
 

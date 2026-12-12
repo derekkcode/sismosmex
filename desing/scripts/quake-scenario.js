@@ -39,16 +39,45 @@ export function siteFactor(code) {
   return 10 ** ((hashUnit(`site:${code}`) * 2 - 1) * 0.25);
 }
 
-/** Aceleración máxima esperada (gal) a una distancia hipocentral; es la misma relación que usa el monitor */
-export function expectedPgaGal(magnitude, hypoKm) {
-  const attenuation = 1 / (1 + (Math.max(1, hypoKm) / 45) ** 1.4);
-  return 10 ** (0.62 * magnitude - 1.75) * attenuation;
+/**
+ * Tamaño efectivo de la fuente (km): el de un sismo chico (Yenier y Atkinson, 2015) o, en uno grande, media ruptura
+ * (Wells y Coppersmith, 1994). Cerca del epicentro la sacudida llega de toda la falla, no de un punto
+ */
+export function sourceSizeKm(magnitude) {
+  return Math.max(10 ** (-0.405 + 0.235 * magnitude), 0.5 * 10 ** (-2.44 + 0.59 * magnitude));
 }
 
-/** Magnitud que explica una aceleración máxima a cierta distancia (inversa de `expectedPgaGal`) */
-export function magnitudeFromPga(pgaGal, hypoKm) {
-  const attenuation = 1 / (1 + (Math.max(1, hypoKm) / 45) ** 1.4);
-  return (Math.log10(Math.max(1e-6, pgaGal) / attenuation) + 1.75) / 0.62;
+/**
+ * Aceleración máxima esperada (gal) a una distancia hipocentral: la mediana en roca o suelo firme.
+ *
+ * Ajustada a 1161 aceleraciones que midieron las estaciones en 146 sismos de M 5.6 a 8.2 de México y Centroamérica
+ * (ShakeMap del USGS, 2008-2026). La sacudida se apaga con la distancia por la dispersión geométrica y porque la roca
+ * absorbe energía en el camino; un sismo grande sacude más lento y esa absorción le quita menos. Los sismos
+ * profundos sacuden un poco más a la misma distancia. Ejemplo, el M 8.2 de 2017: unos 300 gal en la costa de
+ * Chiapas, 45 en Oaxaca y 2 en Mérida (Mercalli II, como se sintió en la península de Yucatán).
+ */
+export function expectedPgaGal(magnitude, hypoKm, depthKm = 0) {
+  const m = Number(magnitude);
+  const r = Math.max(0, Number(hypoKm) || 0);
+  const log10Pga = 3.274 + 0.37 * (m - 6) + 0.37 * Math.max(0, m - 6.5)
+    - Math.log10(Math.hypot(r, sourceSizeKm(m)))
+    - 0.00303 * 10 ** (-0.0756 * (m - 6)) * r
+    + 0.00436 * Math.min(120, Math.max(0, Number(depthKm) || 0));
+  return 10 ** log10Pga;
+}
+
+/** Magnitud que explica una aceleración máxima a cierta distancia (inversa de `expectedPgaGal`, de 0 a 10) */
+export function magnitudeFromPga(pgaGal, hypoKm, depthKm = 0) {
+  const target = Math.max(0, Number(pgaGal) || 0);
+  let lo = 0;
+  let hi = 10;
+  // La aceleración siempre crece con la magnitud: basta con partir el intervalo
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (expectedPgaGal(mid, hypoKm, depthKm) < target) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
 }
 
 /** Duración de la ruptura (s): unos 5 s en un M 6, 16 s en un M 7 y 50 s en un M 8 */
@@ -80,7 +109,7 @@ export function stationArrival(scenario, station) {
     hypoKm,
     pSec: calculateTravelTime1D(distKm, scenario.depth, 'P') + elevationSec,
     sSec: calculateTravelTime1D(distKm, scenario.depth, 'S') + elevationSec * VP_VS_RATIO,
-    peakGal: expectedPgaGal(scenario.magnitude, hypoKm) * siteFactor(station.code),
+    peakGal: expectedPgaGal(scenario.magnitude, hypoKm, scenario.depth) * siteFactor(station.code),
   };
 }
 

@@ -115,12 +115,60 @@ test('los números se leen bien', () => {
   assert.deepEqual([1, 11, 20, 21, 23].map((n) => client.numberToWord(n, true)), ['una', 'once', 'veinte', 'veintiuna', 'veintitrés']);
 });
 
-test('el boletín dice la hora del sismo y no la del momento en que se lee', () => {
+test('el narrador habla como la televisión japonesa: dónde fue, la intensidad estimada y la información final', () => {
   const client = new SeismicNarratorClient();
-  let phrase = '';
-  client.speak = (text) => { phrase = text; };
-  client.announceBulletin({ startTimeEpoch: new Date(2026, 11, 8, 21, 47).getTime(), mag: 5.2, depth: 20, location: 'Guerrero', reportNumber: 1 });
-  assert.match(phrase, /A las veintiuna horas con cuarenta y siete minutos/);
+  const said = [];
+  client.speak = (text) => said.push(text);
+  const quake = {
+    id: 'eq-1', startTimeEpoch: new Date(2026, 11, 8, 21, 47).getTime(), mag: 7.2, depth: 20,
+    location: '105 km al Suroeste de Pijijiapan, Chis', intensity: 3, region: { name: 'Chiapas', offshore: true },
+  };
+  client.announceBulletin(quake, 'eew');
+  client.announceBulletin({ ...quake, intensity: 4 }, 'eew-update');
+  client.announceBulletin({ ...quake, intensity: 7, isLocked: true, tsunamiActive: true });
+  client.announceBulletin({ ...quake, intensity: 1, region: { name: 'Oaxaca', offshore: false } }, 'eew');
+  assert.deepEqual(said, [
+    'Sismo frente a la costa de Chiapas. Intensidad máxima estimada: tres.',
+    'Intensidad máxima estimada: cuatro.',
+    'Información sísmica. Alrededor de las veintiuna horas con cuarenta y siete minutos, se registró un sismo con una '
+      + 'intensidad máxima observada de siete. Actualmente se encuentran emitidos avisos de tsunami. El epicentro se localiza '
+      + 'a 105 kilómetros al Suroeste de Pijijiapan, Chiapas, la profundidad es de 20 kilómetros, y la magnitud, que indica '
+      + 'el tamaño del sismo, se estima en 7.2.',
+    'Sismo en Oaxaca. Intensidad máxima estimada: uno.',
+  ]);
+});
+
+test('el narrador usa la escala que eligió el usuario y lee el lugar del epicentro', async () => {
+  const { regionFromPlace, epicenterPhrase } = await import('../desing/scripts/narrator-client.js');
+  assert.equal(regionFromPlace('105 km al Suroeste de Pijijiapan, Chis'), 'Chiapas');
+  assert.equal(regionFromPlace('264 km al Sureste de Loreto, Baja California Sur (Océano Pacífico)'), 'Baja California Sur');
+  assert.equal(regionFromPlace('Fuera de región nacional (300 km al Sur de la frontera mexicana)'), '');
+  assert.equal(epicenterPhrase('Cerca de Izúcar de Matamoros, Puebla'), 'cerca de Izúcar de Matamoros, Puebla');
+  assert.equal(epicenterPhrase('264 km al Sureste de Loreto, Baja California Sur (Océano Pacífico)'),
+    'a 264 kilómetros al Sureste de Loreto, Baja California Sur, en el Océano Pacífico');
+
+  const client = new SeismicNarratorClient();
+  const said = [];
+  client.speak = (text) => said.push(text);
+  const savedGet = globalThis.localStorage.getItem;
+  globalThis.localStorage.getItem = (key) => (key === 'sismosmex_intensity_scale' ? 'shindo' : null);
+  try {
+    // En Shindo, Mercalli VII es 5 débil y VIII es 5 fuerte
+    client.announceBulletin({ id: 'eq-2', intensity: 7, region: { name: 'Guerrero', offshore: true } }, 'eew');
+    client.announceBulletin({ id: 'eq-2', intensity: 8 }, 'eew-update');
+  } finally {
+    globalThis.localStorage.getItem = savedGet;
+  }
+  assert.deepEqual(said, ['Sismo frente a la costa de Guerrero. Intensidad máxima estimada: cinco débil.', 'Intensidad máxima estimada: cinco fuerte.']);
+});
+
+test('una intensidad estimada nueva reemplaza a la que aún no se leía', () => {
+  const client = new SeismicNarratorClient();
+  client.processQueue = () => {};
+  client.enqueue({ text: 'Sismo frente a la costa de Guerrero.', options: { category: 'boletin' }, createdAt: Date.now() });
+  client.enqueue({ text: 'Intensidad máxima estimada: tres.', options: { category: 'intensidad_estimada', replaceSameCategory: true }, createdAt: Date.now() });
+  client.enqueue({ text: 'Intensidad máxima estimada: cuatro.', options: { category: 'intensidad_estimada', replaceSameCategory: true }, createdAt: Date.now() });
+  assert.deepEqual(client.queue.map((item) => item.text), ['Sismo frente a la costa de Guerrero.', 'Intensidad máxima estimada: cuatro.']);
 });
 
 const { splitSpeech } = await import('../desing/scripts/narrator-client.js');

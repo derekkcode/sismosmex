@@ -8,13 +8,16 @@ import {
   SimulationPlanner,
 } from '../src/server/seedlink/quake-simulation.ts';
 import {
+  expectedPgaGal,
   frontRadiusKm,
+  magnitudeFromPga,
   P_AMPLITUDE_RATIO,
   shakingFraction,
   stationArrival,
 } from '../desing/scripts/quake-scenario.js';
 import { calculateTravelTime1D } from '../src/server/seedlink/travel-time.ts';
 import { greatCircleKm, moveOnGlobe } from '../src/server/seedlink/gq-geo.ts';
+import { SeismicDspEngine } from '../src/server/seedlink/seismic-dsp.ts';
 import { SeedLinkService } from '../src/server/seedlink/service.ts';
 
 const NOW = Date.UTC(2026, 11, 9, 18, 0, 0);
@@ -95,6 +98,48 @@ test('las ondas llegan con el modelo de tiempos de viaje y la sacudida sigue a l
     assert.ok(Math.abs(frontRadiusKm(t, 20, 'P') - km) < 1, `P a ${km} km`);
   }
   assert.equal(frontRadiusKm(1, 60, 'P'), 0, 'un sismo profundo tarda en salir a la superficie');
+});
+
+test('la aceleración simulada se apaga con la distancia como la que midieron las estaciones en el M 8.2 de 2017', () => {
+  const quake = { latitude: 15.022, longitude: -93.899, depth: 47.4, magnitude: 8.2 };
+  const pgaAt = (lat, lon) => {
+    const km = greatCircleKm(quake.latitude, quake.longitude, lat, lon);
+    return expectedPgaGal(quake.magnitude, Math.hypot(km, quake.depth), quake.depth);
+  };
+  // Aceleración máxima medida (gal), ShakeMap del USGS del sismo us2000ahv0
+  const measured = [
+    ['Tapachula', 14.92, -92.27, 110.6], ['Tuxtla Gutiérrez', 16.78, -93.12, 70.3], ['Matías Romero', 17.09, -94.88, 79.6],
+    ['Tuzandépetl', 18.03, -94.42, 43.0], ['Oaxaca', 17.07, -96.72, 58.1], ['Pinotepa Nacional', 16.39, -98.13, 19.6],
+    ['Huajuapan', 17.83, -97.80, 10.7], ['Tlapa', 17.56, -98.57, 9.6], ['Laguna Verde', 19.73, -96.42, 3.4],
+    ['Acapulco', 16.87, -99.89, 7.1], ['Mezcala', 17.92, -99.62, 6.8], ['Hidalgo', 20.30, -99.04, 2.1],
+    ['Petatlán', 17.54, -101.26, 2.3], ['Zihuatanejo', 17.61, -101.46, 3.2],
+  ];
+  for (const [name, lat, lon, gal] of measured) {
+    const ratio = Math.log10(gal / pgaAt(lat, lon));
+    assert.ok(Math.abs(ratio) < 0.5, `${name}: medido ${gal} gal, simulado ${pgaAt(lat, lon).toFixed(1)} gal`);
+  }
+
+  // En la península de Yucatán se sintió Mercalli II; en la Ciudad Universitaria, débil
+  assert.equal(SeismicDspEngine.pgaToMercalli(pgaAt(20.948, -89.640)), 2, 'Mérida');
+  assert.ok(SeismicDspEngine.pgaToMercalli(pgaAt(19.329, -99.178)) <= 3, 'Ciudad Universitaria');
+  // Frente a la costa sacude fuerte, pero sin aceleraciones imposibles
+  const epicenter = pgaAt(quake.latitude, quake.longitude);
+  assert.ok(epicenter < 1000 && SeismicDspEngine.pgaToMercalli(epicenter) >= 8, `epicentro ${epicenter.toFixed(0)} gal`);
+});
+
+test('un sismo más grande siempre sacude más y la magnitud se recupera de la aceleración', () => {
+  for (const depth of [2, 10, 47, 150]) {
+    for (const km of [0, 20, 100, 400, 1200]) {
+      const hypo = Math.hypot(km, depth);
+      let previous = 0;
+      for (let m = 2; m <= 9.5; m += 0.05) {
+        const pga = expectedPgaGal(m, hypo, depth);
+        assert.ok(pga > previous, `M ${m.toFixed(2)} a ${km} km y ${depth} km de profundidad`);
+        previous = pga;
+        if (pga > 1e-4) assert.ok(Math.abs(magnitudeFromPga(pga, hypo, depth) - m) < 1e-6);
+      }
+    }
+  }
 });
 
 test('la red detecta el sismo como uno real: primero un posible sismo, luego reportes que se corrigen', () => {

@@ -15,7 +15,7 @@ const scriptsUrl = pathToFileURL(path.resolve('desing', 'scripts') + path.sep).h
 const asModuleUrl = (source) => `data:text/javascript;base64,${Buffer.from(source).toString('base64')}`;
 const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-engine.js'), 'utf8'))
   .replaceAll("'/desing/scripts/", `'${scriptsUrl}`);
-const { SeismicMonitorEngine } = await import(asModuleUrl(engineSource));
+const { SeismicMonitorEngine, isTsunamiBlinkVisible, TSUNAMI_BLINK } = await import(asModuleUrl(engineSource));
 const uiSource = (await readFile(path.resolve('desing', 'scripts', 'seedlink-ui.js'), 'utf8'))
   .replaceAll("from './", `from '${scriptsUrl}`);
 const { SeedLinkUIManager } = await import(asModuleUrl(uiSource));
@@ -197,6 +197,17 @@ test('a confirmed earthquake colors only the area where it is felt, not whole st
   assert.equal(engine.computeShakeMap(), null);
 });
 
+test('the shake map uses the same attenuation as the stations: the 2017 M 8.2 was II in Mérida', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  engine.triggerEvent({ id: 'real-7', latitude: 15.022, longitude: -93.899, depth: 47.4, magnitude: 8.2, maxIntensity: 7, status: 'CONFIRMED', isAlert: false });
+  const map = engine.computeShakeMap();
+  const at = (lat, lon) => SeismicMonitorEngine.shakeIntensityAt(map, lat, lon);
+  assert.equal(at(20.948, -89.640), 2, 'Mérida, como su estación');
+  assert.equal(at(19.329, -99.178), 2, 'Ciudad Universitaria, como su estación');
+  engine.clearActiveEvent();
+});
+
 test('real preliminary events cannot self-confirm, drift, or be archived as confirmed', (t) => {
   t.mock.method(console, 'warn', () => {});
   t.mock.timers.enable({ apis: ['setTimeout'] });
@@ -271,24 +282,64 @@ test('an explicit confirmation stays confirmed and cannot affect a different eve
   assert.equal(event.lon, -99);
 });
 
-test('meow plays once per confirmed earthquake from moderate ones upwards', () => {
+test('meow plays once per confirmed moderate earthquake and meow2 once per strong one', () => {
   const engine = createEngine();
-  let meows = 0;
-  engine.audioManager.playMeowOnce = () => meows++;
-  const countFor = (event) => {
-    meows = 0;
+  const sounds = [];
+  engine.audioManager.playMeowOnce = () => sounds.push('meow');
+  engine.audioManager.playStrongMeow = () => sounds.push('meow2');
+  const soundsFor = (event) => {
+    sounds.length = 0;
     engine.checkAndPlayModerateMeow(event);
     engine.checkAndPlayModerateMeow(event);
-    return meows;
+    return sounds.join();
   };
   const confirmed = { status: 'CONFIRMED' };
-  assert.equal(countFor({ ...confirmed, id: 'light', mag: 4.9, maxIntensity: 3 }), 0);
-  assert.equal(countFor({ ...confirmed, id: 'moderate-intensity', mag: 4.3, maxIntensity: 4 }), 1);
-  assert.equal(countFor({ ...confirmed, id: 'moderate-magnitude', mag: 5, maxIntensity: 2 }), 1);
-  assert.equal(countFor({ ...confirmed, id: 'great', mag: 8.2, maxIntensity: 10 }), 1);
-  // Mientras se calcula el epicentro no suena, aunque parezca moderado; suena al confirmarse
-  assert.equal(countFor({ id: 'pending', status: 'PRELIMINARY', mag: 6.1, maxIntensity: 6 }), 0);
-  assert.equal(countFor({ id: 'pending', status: 'CONFIRMED', mag: 6.1, maxIntensity: 6 }), 1);
+  assert.equal(soundsFor({ ...confirmed, id: 'light', mag: 4.9, maxIntensity: 3 }), '');
+  assert.equal(soundsFor({ ...confirmed, id: 'moderate-intensity', mag: 4.3, maxIntensity: 4 }), 'meow');
+  assert.equal(soundsFor({ ...confirmed, id: 'moderate-magnitude', mag: 5, maxIntensity: 2 }), 'meow');
+  // Fuerte desde el principio (la tarjeta dice "Sismo fuerte"): directo meow2
+  assert.equal(soundsFor({ ...confirmed, id: 'great', mag: 8.2, maxIntensity: 10 }), 'meow2');
+  assert.equal(soundsFor({ ...confirmed, id: 'server-payload', magnitude: 7.4, maxIntensity: 7 }), 'meow2');
+  // Mientras se calcula el epicentro no suena, aunque parezca fuerte; suena al confirmarse
+  assert.equal(soundsFor({ id: 'pending', status: 'PRELIMINARY', mag: 6.1, maxIntensity: 6 }), '');
+  assert.equal(soundsFor({ id: 'pending', status: 'CONFIRMED', mag: 6.1, maxIntensity: 6 }), 'meow2');
+
+  // Moderado que pasa a fuerte: primero meow y, al cambiar, meow2 (que corta a meow si aún suena); ya no se repiten
+  const growing = { ...confirmed, id: 'growing', mag: 6.0, maxIntensity: 5 };
+  assert.equal(soundsFor(growing), 'meow');
+  assert.equal(soundsFor({ ...growing, maxIntensity: 6 }), 'meow2');
+  assert.equal(soundsFor({ ...growing, mag: 6.6, maxIntensity: 7 }), '');
+});
+
+test('tsunami coasts stay lit twice as long as the epicenter X, then blink off', () => {
+  assert.deepEqual(TSUNAMI_BLINK, { visibleMs: 1200, hiddenMs: 400 });
+  for (const ms of [0, 600, 1199, 1600, 2799]) assert.equal(isTsunamiBlinkVisible(ms), true, `${ms} ms encendidas`);
+  for (const ms of [1200, 1599, 2800, 3199]) assert.equal(isTsunamiBlinkVisible(ms), false, `${ms} ms apagadas`);
+});
+
+test('the SSN information plays info_origen once, when it replaces the preliminary report', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const manager = Object.create(SeedLinkUIManager.prototype);
+  manager.earthquakes = [];
+  manager.engine = createEngine();
+  manager.renderEarthquakeHistory = () => {};
+  let ssnSounds = 0;
+  manager.engine.audioManager.playSsnUpdate = () => ssnSounds++;
+  const origin = Date.now() - 400_000; // ya terminó de propagarse: solo se actualiza el historial
+  const preliminary = { id: 'eq-1', latitude: 16.2, longitude: -98.4, depth: 20, magnitude: 4.6, timeEpoch: origin, status: 'CONFIRMED', reportNumber: 2 };
+  manager.handleEarthquakeDetected(preliminary);
+  manager.handleEarthquakeDetected({ ...preliminary, reportNumber: 3, confirmationBasis: 'NETWORK', isLocked: true });
+  assert.equal(ssnSounds, 0, 'los reportes del propio monitor no la hacen sonar');
+
+  const ssn = { ...preliminary, magnitude: 4.8, magnitudeType: 'M (SSN)', confirmationBasis: 'SSN', isLocked: true };
+  manager.handleEarthquakeDetected(ssn);
+  assert.equal(ssnSounds, 1, 'el SSN ajustó el reporte preliminar');
+  manager.handleEarthquakeDetected(ssn);
+  assert.equal(ssnSounds, 1, 'el mismo reporte final no vuelve a sonar');
+
+  // Un sismo que llega ya con los datos del SSN no actualiza nada
+  manager.handleEarthquakeDetected({ ...ssn, id: 'eq-2', latitude: 20.5, longitude: -105.2, timeEpoch: origin - 3_600_000 });
+  assert.equal(ssnSounds, 1);
 });
 
 test('the estimation sound plays only when the epicenter is recalculated', (t) => {

@@ -17,7 +17,8 @@ import { depthColor, estimatedIntensity, magnitudeColor, panelTheme } from './qu
 export { depthColor, estimatedIntensity, magnitudeColor, panelTheme };
 
 // Desde esta intensidad Mercalli el encabezado del sismo pasa de amarillo a rojo con franjas
-const STRONG_INTENSITY = 6;
+// Desde aquí la tarjeta dice "Sismo fuerte" y suena meow2.mp3
+export const STRONG_INTENSITY = 6;
 const MAX_REGIONS = 8;
 
 export const escapeHtml = (text) =>

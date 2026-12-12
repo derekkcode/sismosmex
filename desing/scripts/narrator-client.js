@@ -21,6 +21,8 @@
  */
 
 import { t, getLanguage, getLocale } from './i18n.js';
+import { formatIntensity, getIntensityScale } from './display-settings.js';
+import { estimatedIntensity } from './quake-colors.js';
 
 // Idiomas con voz Fish Audio en el servidor; el resto usa la voz del navegador
 const FISH_AUDIO_LANGUAGES = ['es', 'en', 'ja'];
@@ -178,6 +180,24 @@ export function spokenPlace(place) {
   let text = String(place || '').replace(/,\s*([A-Za-z]+)\.?\s*$/, (match, abbr) => (STATE_NAMES[abbr] ? `, ${STATE_NAMES[abbr]}` : match));
   if (getLanguage() === 'es') text = text.replace(/(\d+)\s*km\b/gi, '$1 kilómetros');
   return text;
+}
+
+/** Estado o país de un lugar como "105 km al Suroeste de Pijijiapan, Chis": "Chiapas" */
+export function regionFromPlace(place) {
+  const text = String(place || '').replace(/\([^)]*\)/g, '').trim();
+  if (!text || /^fuera de/i.test(text)) return '';
+  const last = text.split(',').pop().trim().replace(/\.$/, '');
+  return STATE_NAMES[last] || last;
+}
+
+/** Cómo se lee el epicentro en la información sísmica: "a 105 kilómetros al Suroeste de Pijijiapan, Chiapas" */
+export function epicenterPhrase(place) {
+  const text = spokenPlace(place)
+    .replace(/\s*\(Océano ([^)]+)\)/i, ', en el Océano $1')
+    .replace(/[()]/g, '')
+    .trim();
+  if (!text) return '';
+  return /^\d/.test(text) ? `a ${text}` : text.charAt(0).toLowerCase() + text.slice(1);
 }
 
 export class SeismicNarratorClient {
@@ -480,6 +500,10 @@ export class SeismicNarratorClient {
       this.stop();
       this.queue = [item];
     } else {
+      // Un aviso que reemplaza a los de su tipo (la intensidad estimada que vuelve a subir) descarta los pendientes
+      if (item.options?.replaceSameCategory) {
+        this.queue = this.queue.filter((queued) => queued.options?.category !== item.options.category);
+      }
       // Máximo 2 pendientes y se descartan avisos caducados para no hablar sobre hechos viejos
       while (this.queue.length >= 2) {
         this.queue.shift();
@@ -887,9 +911,16 @@ export class SeismicNarratorClient {
   }
 
   /**
-   * 3. Boletines de Sismo (Actualizaciones Automáticas / Estilo SSN / Internacionales)
+   * 3. Avisos de un sismo, al estilo de la televisión japonesa (NHK) y con los datos de México:
+   * - 'eew': al detectarse, dónde fue y la intensidad máxima estimada ("Sismo frente a la costa de Guerrero.
+   *   Intensidad máxima estimada: cuatro.")
+   * - 'eew-update': cada vez que sube la intensidad máxima estimada ("Intensidad máxima estimada: cinco.")
+   * - 'final': la información sísmica del reporte final: hora, intensidad máxima observada, avisos de tsunami vigentes,
+   *   epicentro, profundidad y magnitud
+   * El monitor manda en `event.region` si el epicentro está en tierra o en el mar, y en `event.intensity` la intensidad
+   * máxima de la tarjeta. Los sismos internacionales tienen su propio boletín
    */
-  announceBulletin(event) {
+  announceBulletin(event, kind = event?.isLocked ? 'final' : 'eew') {
     if (!this.enabled || !event) return;
 
     const isInter = Boolean(
@@ -903,22 +934,61 @@ export class SeismicNarratorClient {
       return;
     }
 
-    const mag = Number(event.magnitude || event.mag || 0).toFixed(1);
-    const loc = spokenPlace(event.location) || t('narr.bulletin.defaultLoc');
-    const depth = Math.round(event.depth || 15);
-    const reportNum = event.reportNumber || 1;
-    const isUpdate = reportNum > 1;
+    const mag = Number(event.magnitude ?? event.mag ?? 0);
+    const id = event.id || event.location || '';
+    const level = Number(event.intensity ?? estimatedIntensity({ ...event, mag }));
+    const intensity = this.spokenIntensity(level);
+    const region = this.spokenRegion(event);
 
-    let phrase = '';
-    if (isUpdate) {
-      phrase = t('narr.bulletin.update', { loc, mag, depth });
-    } else {
-      const time = new Date(event.startTimeEpoch || event.timeEpoch || Date.now());
-      const timeStr = t('narr.bulletin.time', { h: this.numberToWord(time.getHours(), true), m: this.numberToWord(time.getMinutes()) });
-      phrase = t('narr.bulletin.new', { time: timeStr, loc, depth, mag });
+    if (kind === 'eew-update') {
+      // Si ya sube otra vez, solo se lee la estimación más reciente
+      this.speak(t('narr.eew.update', { intensity }), {
+        category: 'intensidad_estimada', replaceSameCategory: true, shareKey: `eew:${id}:${level}`, shareWindowMs: 60000,
+      });
+      return;
+    }
+    if (kind !== 'final') {
+      this.speak(t('narr.eew.first', { region, intensity }), { category: 'boletin', shareKey: `eew:${id}`, shareWindowMs: 60000 });
+      return;
     }
 
-    this.speak(phrase, { category: 'boletin', urgent: false, shareKey: `boletin:${loc}:${mag}:${reportNum}`, shareWindowMs: 60000 });
+    const time = new Date(event.startTimeEpoch || event.timeEpoch || Date.now());
+    const phrase = t('narr.info.final', {
+      time: t('narr.info.time', this.spokenClock(time)),
+      intensity,
+      tsunami: event.tsunamiActive ? t('narr.info.tsunami') : '',
+      loc: epicenterPhrase(event.location) || region,
+      region,
+      depth: Math.round(event.depth ?? 15),
+      mag: mag.toFixed(1),
+    });
+    this.speak(phrase, { category: 'boletin', shareKey: `info:${id}:${mag.toFixed(1)}`, shareWindowMs: 60000 });
+  }
+
+  /** "frente a la costa de Guerrero" (epicentro en el mar) o "en Oaxaca" (en tierra) */
+  spokenRegion(event) {
+    const region = event.region || { name: regionFromPlace(event.location), offshore: false };
+    const name = region.name || t('narr.bulletin.defaultLoc');
+    return t(region.offshore ? 'narr.place.offshore' : 'narr.place.inland', { name });
+  }
+
+  /** Intensidad en la escala que eligió el usuario: Mercalli ("cuatro") o Shindo ("cinco débil") */
+  spokenIntensity(level) {
+    const value = Math.max(1, Math.min(10, Math.round(Number(level) || 1)));
+    const word = (n) => (getLanguage() === 'es' ? (n === 1 ? 'uno' : this.numberToWord(n)) : String(n));
+    if (getIntensityScale() !== 'shindo') return word(value);
+    const label = formatIntensity(value, 'shindo');
+    const split = /^(\d)([+-])$/.exec(label);
+    if (!split) return word(Number(label) || 0);
+    return t(split[2] === '-' ? 'narr.shindo.lower' : 'narr.shindo.upper', { n: word(Number(split[1])) });
+  }
+
+  /** Hora del sismo: en español con palabras ("quince horas con veintisiete minutos") */
+  spokenClock(date) {
+    const lang = getLanguage();
+    if (lang === 'es') return { h: this.numberToWord(date.getHours(), true), m: this.numberToWord(date.getMinutes()) };
+    const minutes = String(date.getMinutes());
+    return { h: String(date.getHours()), m: lang === 'en' ? minutes.padStart(2, '0') : minutes };
   }
 
   /**

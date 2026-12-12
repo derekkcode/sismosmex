@@ -1409,6 +1409,9 @@ export class SeedLinkUIManager {
 
     if (existingIndex >= 0) {
       const prev = this.earthquakes[existingIndex];
+      // El SSN publicó su información y el reporte preliminar del monitor pasa a ser el final ajustado
+      const fromSsn = (e) => e?.confirmationBasis === 'SSN' && e.isLocked === true;
+      if (fromSsn(event) && !fromSsn(prev)) this.engine.audioManager?.playSsnUpdate?.();
       this.earthquakes[existingIndex] = {
         ...prev,
         ...event,
