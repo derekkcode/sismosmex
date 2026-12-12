@@ -15,6 +15,7 @@ const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-
 const { SeismicMonitorEngine, getIntensityTheme, pgaToMercalli, STATION_COLOR_STOPS } = await import(asModuleUrl(engineSource));
 const { INTENSITY_COLORS, panelTheme } = await import(`${scriptsUrl}quake-colors.js`);
 const { intensitySoundId } = await import(`${scriptsUrl}audio-manager.js`);
+const { legendRows } = await import(`${scriptsUrl}map-legend.js`);
 
 const rgb = (hex) => `rgb(${parseInt(hex.slice(1, 3), 16)}, ${parseInt(hex.slice(3, 5), 16)}, ${parseInt(hex.slice(5, 7), 16)})`;
 /** PGA (gal) que da exactamente esa intensidad continua (Wald et al., 1999: tramo bajo hasta ~66 gal y tramo alto) */
@@ -38,18 +39,29 @@ function createEngine() {
   return engine;
 }
 
-test('el mapa, el panel y los pulsos usan exactamente los colores de la leyenda', async () => {
-  const html = await readFile(path.resolve('index.html'), 'utf8');
-  const legend = [...html.matchAll(/data-i18n-n="(\d+)\+?">Intensidad[^<]*<\/span><span class="legend-color-chip" style="background: (#[0-9a-f]{6});"/g)]
-    .map(([, level, color]) => [Number(level), color]);
-  const rest = /data-i18n="legend.rest">Reposo<\/span><span class="legend-color-chip" style="background: (#[0-9a-f]{6});"/.exec(html)[1];
-  assert.equal(legend.length, 10, 'intensidades 1 a 10+ en la leyenda');
-  assert.equal(rest, INTENSITY_COLORS[0], 'reposo');
-  for (const [level, color] of legend) {
+test('el mapa, el panel y los pulsos usan exactamente los colores de la leyenda', () => {
+  const rows = legendRows('mercalli');
+  assert.deepEqual(rows.map((row) => row.levels), [[10], [9], [8], [7], [6], [5], [4], [3], [2], [1]], 'intensidades 10+ a 1 en la leyenda');
+  assert.equal(rows[0].label, 'X+', 'el nivel 10 incluye XI y XII');
+  for (const { levels: [level], colors: [color] } of rows) {
     assert.equal(INTENSITY_COLORS[level], color, `intensidad ${level}`);
     assert.equal(getIntensityTheme(level).bg, color, `insignias, hexágonos y pulsos: ${level}`);
     assert.equal(panelTheme(level).bg, color, `panel: ${level}`);
     assert.equal(STATION_COLOR_STOPS[level].hex, color, `estaciones: ${level}`);
+  }
+});
+
+test('la leyenda en Shindo usa los mismos colores con su equivalencia, y cada renglón tiene su texto', async () => {
+  const rows = legendRows('shindo');
+  assert.deepEqual(rows.map((row) => row.label), ['6+', '6-', '5+', '5-', '4', '3', '2', '1', '0']);
+  // I y II son Shindo 0: un solo renglón con los dos colores
+  assert.deepEqual(rows.at(-1).levels, [2, 1]);
+  assert.deepEqual(rows.at(-1).colors, [INTENSITY_COLORS[2], INTENSITY_COLORS[1]]);
+  assert.deepEqual(rows.slice(0, -1).map((row) => row.colors[0]), [10, 9, 8, 7, 6, 5, 4, 3].map((level) => INTENSITY_COLORS[level]));
+
+  const dictionaries = await readFile(path.resolve('desing', 'scripts', 'i18n.js'), 'utf8');
+  for (const { descriptionKey } of [...legendRows('mercalli'), ...rows]) {
+    assert.equal(dictionaries.split(`'${descriptionKey}':`).length - 1, 3, `${descriptionKey} en español, inglés y japonés`);
   }
 });
 

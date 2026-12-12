@@ -66,6 +66,23 @@ export function quakeCardHtml(ev, number = null) {
     </section>`;
 }
 
+/**
+ * Sacudida que muestra una estación. En una simulación es la simulada (simPga / simInt): su señal en vivo sigue
+ * llegando, pero es solo el ruido de fondo
+ */
+export function displayedMotion(st, simulated = false) {
+  if (!simulated) return st;
+  return { ...st, pga: Number(st.simPga) || 0, int: Number(st.simInt) || 0 };
+}
+
+/** Aceleración en gal con las cifras que se alcanzan a leer: 0.75, 3.46, 12.3, 246 */
+export function formatGal(pga) {
+  const value = Math.max(0.01, Number(pga) || 0);
+  // Los límites van antes del redondeo: 99.96 se escribe 100 y no 100.0
+  if (value >= 99.95) return String(Math.round(value));
+  return value.toFixed(value >= 9.995 ? 1 : 2);
+}
+
 /** Agrupa las estaciones con sacudida por estado o departamento, con la mayor intensidad de cada uno */
 export function shakingRegions(stations) {
   const regions = new Map();
@@ -89,7 +106,7 @@ export function shakingCardHtml(regions, maxIntensity) {
       <div class="shaking-row">
         <span class="shaking-chip" style="background: ${rowTheme.bg}; color: ${rowTheme.text};">${formatIntensity(region.int)}</span>
         <span class="shaking-name" title="${escapeHtml(region.name)}">${escapeHtml(region.name)}</span>
-        <span class="shaking-pga">${Math.max(0.1, region.pga).toFixed(1)} gal</span>
+        <span class="shaking-pga">${formatGal(region.pga)} gal</span>
       </div>`;
   });
 

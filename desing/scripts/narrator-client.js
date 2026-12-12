@@ -26,12 +26,106 @@ import { t, getLanguage, getLocale } from './i18n.js';
 const FISH_AUDIO_LANGUAGES = ['es', 'en', 'ja'];
 // Un aviso no urgente que lleva más de este tiempo en cola ya no es relevante
 const NARRATOR_MAX_AGE_MS = 20000;
+// Un aviso que el navegador no dejó sonar se repite tras el primer toque solo si sigue siendo reciente
+const BLOCKED_RETRY_MAX_AGE_MS = 30000;
 // Si la voz del servidor no empieza a sonar en este tiempo se usa la del navegador
 const SERVER_VOICE_TIMEOUT_MS = 6000;
+// Si la voz del navegador no empieza en este tiempo, el navegador la bloqueó o no tiene voces
+const BROWSER_VOICE_START_TIMEOUT_MS = 4000;
+// Chrome corta la voz del navegador hacia los 15 s y Safari pierde el final de los textos largos: se lee por frases
+const BROWSER_VOICE_CHUNK_CHARS = 140;
 // Varias pestañas abiertas comparten el mismo narrador: solo una reproduce a la vez
+const WEB_LOCK_NAME = 'sismosmex_narrator';
 const SHARED_LOCK_KEY = 'sismosmex_narrator_lock';
 const SHARED_CLAIM_PREFIX = 'sismosmex_narrator_claim_';
 const SHARED_LEASE_MS = 4000;
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let storageUsable = null;
+/** false si el navegador bloquea el almacenamiento (cookies bloqueadas, modo estricto o privado) */
+function canUseStorage() {
+  if (storageUsable === null) {
+    try {
+      const key = 'sismosmex_storage_probe';
+      localStorage.setItem(key, '1');
+      storageUsable = localStorage.getItem(key) === '1';
+      localStorage.removeItem(key);
+    } catch (_) {
+      storageUsable = false;
+    }
+  }
+  return storageUsable;
+}
+
+let silentAudioUrl = '';
+/** Una décima de segundo de silencio: reproducirla durante un toque deja libre el reproductor en iPhone y Safari */
+function silentAudio() {
+  if (!silentAudioUrl) {
+    const samples = 800;
+    const bytes = new Uint8Array(44 + samples).fill(128);
+    const view = new DataView(bytes.buffer);
+    const ascii = (offset, text) => [...text].forEach((c, i) => { bytes[offset + i] = c.charCodeAt(0); });
+    ascii(0, 'RIFF');
+    view.setUint32(4, 36 + samples, true);
+    ascii(8, 'WAVEfmt ');
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true); // PCM
+    view.setUint16(22, 1, true); // mono
+    view.setUint32(24, 8000, true);
+    view.setUint32(28, 8000, true);
+    view.setUint16(32, 1, true);
+    view.setUint16(34, 8, true);
+    ascii(36, 'data');
+    view.setUint32(40, samples, true);
+    let binary = '';
+    bytes.forEach((b) => { binary += String.fromCharCode(b); });
+    silentAudioUrl = `data:audio/wav;base64,${btoa(binary)}`;
+  }
+  return silentAudioUrl;
+}
+
+/** Frases de un aviso. El punto de un decimal (7.4) no corta la frase */
+function sentencesOf(text) {
+  const sentences = [];
+  let start = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const ends = '。！？'.includes(c) || ('.!?'.includes(c) && (i + 1 === text.length || /\s/.test(text[i + 1])));
+    if (ends) {
+      sentences.push(text.slice(start, i + 1));
+      start = i + 1;
+    }
+  }
+  sentences.push(text.slice(start));
+  return sentences.map((s) => s.trim()).filter(Boolean);
+}
+
+/** Parte un aviso en trozos de hasta `maxChars` letras, por frases y, si una frase es muy larga, por comas o espacios */
+export function splitSpeech(text, maxChars = BROWSER_VOICE_CHUNK_CHARS) {
+  const chunks = [];
+  let current = '';
+  const push = (part) => {
+    if (!part) return;
+    if (current && (current + ' ' + part).length > maxChars) {
+      chunks.push(current);
+      current = '';
+    }
+    current = current ? `${current} ${part}` : part;
+  };
+  for (let sentence of sentencesOf(String(text || ''))) {
+    while (sentence.length > maxChars) {
+      let cut = sentence.lastIndexOf(', ', maxChars);
+      if (cut < maxChars / 3) cut = sentence.lastIndexOf(' ', maxChars);
+      if (cut < 1) cut = maxChars - 1;
+      push(sentence.slice(0, cut + 1).trim());
+      sentence = sentence.slice(cut + 1).trim();
+    }
+    push(sentence);
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
 
 function readSharedLock() {
   try {
@@ -62,7 +156,7 @@ function claimSharedKey(key, windowMs) {
 }
 
 // Tiempo máximo de un aviso: si el navegador nunca avisa que terminó, la cola no se queda detenida
-const maxSpeechMs = (text) => 20000 + text.length * 150;
+const maxSpeechMs = (text, rate = 1) => 20000 + (text.length * 150) / Math.max(0.5, rate);
 
 const SPANISH_UNITS = [
   'cero', 'un', 'dos', 'tres', 'cuatro', 'cinco', 'seis', 'siete', 'ocho', 'nueve', 'diez', 'once', 'doce', 'trece', 'catorce', 'quince',
@@ -98,11 +192,22 @@ export class SeismicNarratorClient {
     this.draining = false;
     this.playToken = 0;
     this.cancelCurrent = null;
+    this.abortLockWait = null;
     this.tabId = `${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
-    this.audioElement = new Audio();
-    this.currentVoice = null;
+    this.audioElement = typeof Audio === 'function' ? new Audio() : null;
+    // Chrome descarta un aviso del navegador que nadie guarda y nunca avisa que terminó
+    this.currentUtterance = null;
+    this.voicesWaited = false;
+    // Reproducción automática: muchos navegadores exigen un toque, clic o tecla antes de dejar sonar la voz
+    this.audioUnlocked = false;
+    this.speechUnlocked = false;
+    this.unlockingAudio = false;
+    this.removeUnlockListeners = null;
+    this.blocked = false;
+    this.blockedItem = null;
     this.onStateChange = options.onStateChange || (() => {});
     this.onSpeakingChange = options.onSpeakingChange || (() => {});
+    this.onBlockedChange = options.onBlockedChange || (() => {});
 
     // Historial para no repetir la misma frase consecutiva en bucle
     this.lastSpokenKey = '';
@@ -126,19 +231,26 @@ export class SeismicNarratorClient {
     } catch (_) {}
 
     this.initWebSpeech();
+    this.installUnlockListeners();
   }
 
   initWebSpeech() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
     // Algunos navegadores cargan las voces de forma asíncrona
-    window.speechSynthesis.getVoices();
+    try {
+      window.speechSynthesis.getVoices();
+    } catch (_) {}
   }
 
   /** Voces del navegador que coinciden con el idioma activo */
   getVoicesForLanguage() {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
     const prefix = getLanguage();
-    return window.speechSynthesis.getVoices().filter((v) => (v.lang || '').toLowerCase().startsWith(prefix));
+    try {
+      return (window.speechSynthesis.getVoices() || []).filter((v) => (v.lang || '').toLowerCase().startsWith(prefix));
+    } catch (_) {
+      return [];
+    }
   }
 
   /** Voz elegida por el usuario o, si no hay, la mejor del idioma activo */
@@ -148,8 +260,9 @@ export class SeismicNarratorClient {
       const chosen = voices.find((v) => v.name === this.voiceName);
       if (chosen) return chosen;
     }
+    // Android escribe es_MX en lugar de es-MX
     const locale = getLocale().toLowerCase();
-    return voices.find((v) => v.lang.toLowerCase() === locale) || voices[0] || null;
+    return voices.find((v) => (v.lang || '').toLowerCase().replace('_', '-') === locale) || voices[0] || null;
   }
 
   setVoiceName(name) {
@@ -203,6 +316,8 @@ export class SeismicNarratorClient {
 
   stop() {
     this.queue = [];
+    this.blockedItem = null;
+    this.setBlocked(false);
     this.playToken++;
     const wasSpeaking = this.isSpeaking;
     this.isSpeaking = false;
@@ -211,6 +326,12 @@ export class SeismicNarratorClient {
       try {
         window.speechSynthesis.cancel();
       } catch (_) {}
+    }
+    // Deja de esperar turno entre pestañas para que un aviso urgente no quede detrás de uno viejo
+    if (this.abortLockWait) {
+      const abort = this.abortLockWait;
+      this.abortLockWait = null;
+      abort();
     }
     // Libera la promesa del aviso en curso para que el bucle siga con la cola
     if (this.cancelCurrent) {
@@ -225,10 +346,107 @@ export class SeismicNarratorClient {
 
   silenceAudio() {
     const audio = this.audioElement;
+    if (!audio) return;
     audio.onplaying = null;
     audio.onended = null;
     audio.onerror = null;
-    audio.pause();
+    try {
+      audio.pause();
+    } catch (_) {}
+  }
+
+  // =========================================================================
+  // DESBLOQUEO DEL AUDIO (iPhone, iPad, Safari y navegadores que bloquean la reproducción automática)
+  // =========================================================================
+
+  /** El primer toque, clic o tecla en cualquier parte de la página deja lista la voz */
+  installUnlockListeners() {
+    if (this.removeUnlockListeners || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    const events = ['pointerup', 'touchend', 'click', 'keydown'];
+    const onGesture = () => this.unlockAudio();
+    events.forEach((type) => window.addEventListener(type, onGesture, { capture: true, passive: true }));
+    this.removeUnlockListeners = () => {
+      events.forEach((type) => window.removeEventListener(type, onGesture, { capture: true }));
+      this.removeUnlockListeners = null;
+    };
+  }
+
+  /**
+   * Debe llamarse durante un toque, clic o tecla: el navegador solo deja sonar después de algo que hizo el usuario.
+   * Si un aviso no se escuchó por eso, se repite.
+   */
+  unlockAudio() {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    if (!this.speechUnlocked && synth && typeof SpeechSynthesisUtterance === 'function' && !synth.speaking && !synth.pending) {
+      // En iPhone la voz del navegador solo suena si la primera se pidió durante un toque
+      try {
+        const primer = new SpeechSynthesisUtterance(' ');
+        primer.volume = 0;
+        synth.speak(primer);
+        this.speechUnlocked = true;
+      } catch (_) {}
+    }
+
+    const audio = this.audioElement;
+    if (!audio || this.audioUnlocked) {
+      this.afterUnlock();
+      return;
+    }
+    // Si ya está sonando un aviso, el reproductor funciona: no se interrumpe
+    if (this.unlockingAudio || !audio.paused) return;
+    this.unlockingAudio = true;
+    const silence = silentAudio();
+    audio.onplaying = null;
+    audio.onended = null;
+    audio.onerror = null;
+    audio.src = silence;
+    const finish = (unlocked) => {
+      this.unlockingAudio = false;
+      if (!unlocked) return; // el navegador no lo tomó como gesto del usuario: se espera el siguiente
+      this.audioUnlocked = true;
+      this.afterUnlock();
+    };
+    let attempt = null;
+    try {
+      attempt = audio.play();
+    } catch (_) {}
+    if (attempt && typeof attempt.then === 'function') {
+      attempt.then(() => {
+        if (audio.src === silence) audio.pause();
+        finish(true);
+      }, (err) => finish(!err || err.name !== 'NotAllowedError'));
+    } else {
+      finish(true);
+    }
+  }
+
+  afterUnlock() {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    if ((this.audioUnlocked || !this.audioElement) && (this.speechUnlocked || !synth) && this.removeUnlockListeners) {
+      this.removeUnlockListeners();
+    }
+    const item = this.blockedItem;
+    this.blockedItem = null;
+    this.setBlocked(false);
+    if (item && this.enabled && Date.now() - item.createdAt <= BLOCKED_RETRY_MAX_AGE_MS) this.enqueue(item);
+  }
+
+  /** Ninguna voz pudo sonar porque el navegador exige un toque: se avisa en pantalla y el aviso se repite después */
+  markBlocked(item) {
+    this.audioUnlocked = false;
+    this.speechUnlocked = false;
+    this.installUnlockListeners();
+    // Si ya se repitió tras un toque y tampoco sonó, el problema es otro (ej. sin voces): no se insiste
+    if (item.retried) return;
+    this.blockedItem = { ...item, retried: true };
+    this.setBlocked(true);
+  }
+
+  setBlocked(value) {
+    const blocked = Boolean(value);
+    if (blocked === this.blocked) return;
+    this.blocked = blocked;
+    try { this.onBlockedChange(blocked); } catch (_) {}
   }
 
   /**
@@ -236,7 +454,7 @@ export class SeismicNarratorClient {
    */
   speak(text, options = {}) {
     if (!this.enabled || !text) return;
-    const cleanText = text.trim();
+    const cleanText = String(text).trim();
     if (!cleanText) return;
 
     const dedupeKey = `${cleanText}_${options.category || 'general'}`;
@@ -253,20 +471,28 @@ export class SeismicNarratorClient {
       return;
     }
 
-    // Si es urgente (ej. Alerta Sísmica), interrumpir y reproducir de inmediato
-    if (options.urgent) {
-      this.stop();
-      this.queue = [{ text: cleanText, options, createdAt: now }];
-      this.processQueue();
-      return;
-    }
+    this.enqueue({ text: cleanText, options, createdAt: now });
+  }
 
-    // Máximo 2 pendientes y se descartan avisos caducados para no hablar sobre hechos viejos
-    while (this.queue.length >= 2) {
-      this.queue.shift();
+  enqueue(item) {
+    // Si es urgente (ej. Alerta Sísmica), interrumpir y reproducir de inmediato
+    if (item.options?.urgent) {
+      this.stop();
+      this.queue = [item];
+    } else {
+      // Máximo 2 pendientes y se descartan avisos caducados para no hablar sobre hechos viejos
+      while (this.queue.length >= 2) {
+        this.queue.shift();
+      }
+      this.queue.push(item);
     }
-    this.queue.push({ text: cleanText, options, createdAt: now });
     this.processQueue();
+  }
+
+  /** true mientras el aviso siga siendo el que toca y no haya caducado */
+  isItemCurrent(item, token) {
+    if (!this.enabled || token !== this.playToken) return false;
+    return Boolean(item.options?.urgent) || Date.now() - item.createdAt <= NARRATOR_MAX_AGE_MS;
   }
 
   async processQueue() {
@@ -279,14 +505,12 @@ export class SeismicNarratorClient {
           try { this.onSpeakingChange(true); } catch (_) {}
         }
         const item = this.queue.shift();
-        if (!item.options?.urgent && Date.now() - item.createdAt > NARRATOR_MAX_AGE_MS) {
-          continue;
-        }
         const token = this.playToken;
+        if (!this.isItemCurrent(item, token)) continue;
         const release = await this.acquireSharedLock(item, token);
         if (!release) continue;
         try {
-          await this.speakSingleItem(item.text, item.options, token);
+          await this.speakSingleItem(item, token);
         } catch (err) {
           console.warn('[SeismicNarrator] Error en locución:', err);
         } finally {
@@ -294,7 +518,7 @@ export class SeismicNarratorClient {
         }
         // Pausa entre frases solo si nadie interrumpió el aviso
         if (token === this.playToken && this.queue.length > 0) {
-          await new Promise((resolve) => setTimeout(resolve, 350));
+          await wait(350);
         }
       }
     } finally {
@@ -308,12 +532,54 @@ export class SeismicNarratorClient {
 
   /**
    * Espera turno entre pestañas. Devuelve la función para liberar el turno, o null si el aviso ya no aplica.
+   * Usa Web Locks (no depende de temporizadores, que el navegador frena en pestañas de fondo); si no existen,
+   * localStorage; y si el almacenamiento está bloqueado, esta pestaña habla sin esperar a las demás.
    */
   async acquireSharedLock(item, token) {
-    const urgent = Boolean(item.options?.urgent);
-    const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-    while (this.enabled && token === this.playToken) {
-      if (!urgent && Date.now() - item.createdAt > NARRATOR_MAX_AGE_MS) return null;
+    const locks = typeof navigator !== 'undefined' ? navigator.locks : null;
+    if (locks && typeof locks.request === 'function') {
+      try {
+        return await this.acquireWebLock(locks, item, token);
+      } catch (_) {}
+    }
+    if (!canUseStorage()) return () => {};
+    return this.acquireStorageLock(item, token);
+  }
+
+  acquireWebLock(locks, item, token) {
+    return new Promise((resolve, reject) => {
+      const controller = typeof AbortController === 'function' ? new AbortController() : null;
+      const abort = () => controller?.abort();
+      this.abortLockWait = abort;
+      let granted = false;
+      let request;
+      try {
+        request = locks.request(WEB_LOCK_NAME, controller ? { signal: controller.signal } : {}, () => {
+          granted = true;
+          if (this.abortLockWait === abort) this.abortLockWait = null;
+          if (!this.isItemCurrent(item, token)) {
+            resolve(null);
+            return undefined;
+          }
+          // El turno se conserva hasta que se llama a la función que recibe el bucle
+          return new Promise((release) => resolve(() => release()));
+        });
+      } catch (err) {
+        if (this.abortLockWait === abort) this.abortLockWait = null;
+        reject(err);
+        return;
+      }
+      Promise.resolve(request).catch((err) => {
+        if (this.abortLockWait === abort) this.abortLockWait = null;
+        if (granted) return;
+        if (err && err.name === 'AbortError') resolve(null);
+        else reject(err);
+      });
+    });
+  }
+
+  async acquireStorageLock(item, token) {
+    while (this.isItemCurrent(item, token)) {
       const now = Date.now();
       const current = readSharedLock();
       if (!current || current.until < now || current.owner === this.tabId) {
@@ -334,7 +600,8 @@ export class SeismicNarratorClient {
     return null;
   }
 
-  speakSingleItem(text, options = {}, token = this.playToken) {
+  speakSingleItem(item, token = this.playToken) {
+    const { text } = item;
     return new Promise((resolve) => {
       let settled = false;
       let startTimer = null;
@@ -346,7 +613,7 @@ export class SeismicNarratorClient {
         if (this.cancelCurrent === done) this.cancelCurrent = null;
         resolve();
       };
-      const watchdog = setTimeout(done, maxSpeechMs(text));
+      const watchdog = setTimeout(done, maxSpeechMs(text, this.rate));
       // Un aviso interrumpido ya no debe sonar aunque su audio llegue después
       const isStale = () => settled || token !== this.playToken;
       if (isStale()) {
@@ -356,67 +623,182 @@ export class SeismicNarratorClient {
       this.cancelCurrent = done;
 
       let usesBrowserVoice = false;
+      let serverBlocked = false;
       const useBrowserVoice = () => {
         if (isStale()) {
           done();
-        } else if (!usesBrowserVoice) {
-          usesBrowserVoice = true;
-          clearTimeout(startTimer);
-          this.silenceAudio();
-          this.fallbackWebSpeech(text, done);
+          return;
         }
+        if (usesBrowserVoice) return;
+        usesBrowserVoice = true;
+        clearTimeout(startTimer);
+        this.silenceAudio();
+        this.speakWithBrowserVoice(text, token, (result) => {
+          if (result === 'blocked' || (result === 'unavailable' && serverBlocked)) this.markBlocked(item);
+          done();
+        });
       };
 
       // Fish Audio tiene voz para español, inglés y japonés; el resto usa la voz del navegador
       const language = getLanguage();
-      if (!FISH_AUDIO_LANGUAGES.includes(language)) {
+      const audio = this.audioElement;
+      if (!FISH_AUDIO_LANGUAGES.includes(language) || !audio) {
         useBrowserVoice();
         return;
       }
       // 1. Intentar Fish Audio API a través de nuestro endpoint server: suena conforme se genera
-      const audio = this.audioElement;
       startTimer = setTimeout(useBrowserVoice, SERVER_VOICE_TIMEOUT_MS);
-      audio.onplaying = () => clearTimeout(startTimer);
+      audio.onplaying = () => {
+        clearTimeout(startTimer);
+        this.setBlocked(false);
+      };
       audio.onended = done;
       audio.onerror = useBrowserVoice;
       audio.volume = this.volume;
       audio.src = `/api/narrator/speak?${new URLSearchParams({ lang: language, text })}`;
-      audio.play().catch(useBrowserVoice);
+      let attempt = null;
+      try {
+        attempt = audio.play();
+      } catch (_) {
+        useBrowserVoice();
+        return;
+      }
+      if (attempt && typeof attempt.catch === 'function') {
+        attempt.catch((err) => {
+          // El navegador no deja sonar audio hasta que el usuario toque la página
+          if (err && err.name === 'NotAllowedError') serverBlocked = true;
+          useBrowserVoice();
+        });
+      }
+    });
+  }
+
+  /** Chrome carga sus voces poco después de abrir la página: la primera vez se esperan un momento */
+  waitForVoices(synth) {
+    if (this.voicesWaited) return Promise.resolve();
+    this.voicesWaited = true;
+    let count = 0;
+    try {
+      count = (synth.getVoices() || []).length;
+    } catch (_) {}
+    if (count > 0 || typeof synth.addEventListener !== 'function') return Promise.resolve();
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        synth.removeEventListener('voiceschanged', finish);
+        resolve();
+      };
+      const timer = setTimeout(finish, 800);
+      synth.addEventListener('voiceschanged', finish);
     });
   }
 
   /**
-   * Síntesis robótica de voz nativa (Web Speech API) con entonación metódica y pausada
+   * Síntesis robótica de voz nativa (Web Speech API) con entonación metódica y pausada. Lee el aviso por frases y
+   * avisa cómo terminó: 'done', 'stopped', 'blocked' (el navegador exige un toque) o 'unavailable' (sin voz).
    */
-  fallbackWebSpeech(text, callback) {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      if (typeof callback === 'function') callback();
+  async speakWithBrowserVoice(text, token, callback) {
+    const synth = typeof window !== 'undefined' ? window.speechSynthesis : null;
+    if (!synth || typeof SpeechSynthesisUtterance !== 'function') {
+      callback('unavailable');
+      return;
+    }
+    let finished = false;
+    const finish = (result) => {
+      if (finished) return;
+      finished = true;
+      this.currentUtterance = null;
+      callback(result);
+    };
+    const isStale = () => finished || token !== this.playToken || !this.enabled;
+
+    try {
+      // Chrome y Safari a veces ignoran lo que se pide justo después de cancelar: se espera un instante
+      if (synth.speaking || synth.pending) {
+        synth.cancel();
+        await wait(120);
+      }
+      await this.waitForVoices(synth);
+    } catch (_) {}
+    if (isStale()) {
+      finish('stopped');
       return;
     }
 
-    try {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.lang = getLocale();
-      const voice = this.resolveVoice();
-      if (voice) {
-        utterance.voice = voice;
+    const chunks = splitSpeech(text, Math.round(BROWSER_VOICE_CHUNK_CHARS * Math.min(1.5, Math.max(0.5, this.rate))));
+    let index = 0;
+    let anyStarted = false;
+    const speakChunk = (withVoice = true) => {
+      if (isStale()) {
+        finish('stopped');
+        return;
       }
-      utterance.rate = this.rate; // Cadencia robótica clara y metódica (ajustable en Ajustes)
-      utterance.pitch = 0.95; // Tono serio y profesional
-      utterance.volume = this.volume;
+      if (index >= chunks.length) {
+        finish('done');
+        return;
+      }
+      let utterance;
+      try {
+        utterance = new SpeechSynthesisUtterance(chunks[index]);
+        utterance.lang = getLocale();
+        const voice = withVoice ? this.resolveVoice() : null;
+        if (voice) utterance.voice = voice;
+        utterance.rate = this.rate; // Cadencia robótica clara y metódica (ajustable en Ajustes)
+        utterance.pitch = 0.95; // Tono serio y profesional
+        utterance.volume = this.volume;
+      } catch (_) {
+        finish('unavailable');
+        return;
+      }
 
+      let ended = false;
+      let started = false;
+      const end = () => {
+        if (ended) return false;
+        ended = true;
+        clearTimeout(startTimer);
+        return true;
+      };
+      const startTimer = setTimeout(() => {
+        // Ni empezó ni suena nada: el navegador bloqueó la voz o no tiene voces
+        if (started || synth.speaking || !end()) return;
+        try { synth.cancel(); } catch (_) {}
+        finish(anyStarted ? 'done' : 'blocked');
+      }, BROWSER_VOICE_START_TIMEOUT_MS);
+      utterance.onstart = () => {
+        started = true;
+        anyStarted = true;
+        this.setBlocked(false);
+      };
       utterance.onend = () => {
-        if (typeof callback === 'function') callback();
+        if (!end()) return;
+        index++;
+        speakChunk();
       };
-      utterance.onerror = () => {
-        if (typeof callback === 'function') callback();
+      utterance.onerror = (event) => {
+        if (!end()) return;
+        const error = event && event.error;
+        if (error === 'not-allowed') {
+          finish('blocked');
+        } else if (error === 'interrupted' || error === 'canceled') {
+          finish('stopped');
+        } else if (withVoice && utterance.voice) {
+          // La voz elegida falló: se repite la frase con la voz predeterminada
+          speakChunk(false);
+        } else {
+          index++;
+          speakChunk();
+        }
       };
-
-      window.speechSynthesis.speak(utterance);
-    } catch (_) {
-      if (typeof callback === 'function') callback();
-    }
+      this.currentUtterance = utterance;
+      try {
+        synth.speak(utterance);
+      } catch (_) {
+        end();
+        finish('unavailable');
+      }
+    };
+    speakChunk();
   }
 
   // =========================================================================

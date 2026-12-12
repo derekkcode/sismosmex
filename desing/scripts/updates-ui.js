@@ -14,6 +14,22 @@
 import { UPDATES_CONFIG } from './updates-config.js';
 import { t, getLanguage } from '/desing/scripts/i18n.js';
 
+// Si el navegador bloquea el almacenamiento (cookies bloqueadas, modo estricto), el aviso funciona igual
+function readFlag(key) {
+  try {
+    return localStorage.getItem(key) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+function writeFlag(key, value) {
+  try {
+    if (value) localStorage.setItem(key, 'true');
+    else localStorage.removeItem(key);
+  } catch (_) {}
+}
+
 export class UpdatesUIManager {
   constructor() {
     this.pages = Array.isArray(UPDATES_CONFIG.pages) && UPDATES_CONFIG.pages.length > 0 
@@ -26,7 +42,7 @@ export class UpdatesUIManager {
     this.bindEvents();
 
     // La UI debe mostrarse SIEMPRE al inicio a menos que se haya marcado "no volver a mostrar"
-    const hideOnStartup = localStorage.getItem(this.storageKey) === 'true';
+    const hideOnStartup = readFlag(this.storageKey);
     if (!hideOnStartup) {
       setTimeout(() => {
         this.open();
@@ -54,13 +70,7 @@ export class UpdatesUIManager {
       }
     });
 
-    this.dontShowCheckbox?.addEventListener('change', (e) => {
-      if (e.target.checked) {
-        localStorage.setItem(this.storageKey, 'true');
-      } else {
-        localStorage.removeItem(this.storageKey);
-      }
-    });
+    this.dontShowCheckbox?.addEventListener('change', (e) => writeFlag(this.storageKey, e.target.checked));
 
     window.addEventListener('keydown', (e) => {
       if (!this.isOpen()) return;
@@ -90,13 +100,7 @@ export class UpdatesUIManager {
 
   handleDismiss() {
     // Si el usuario marcó el checkbox antes de cerrar
-    if (this.dontShowCheckbox) {
-      if (this.dontShowCheckbox.checked) {
-        localStorage.setItem(this.storageKey, 'true');
-      } else {
-        localStorage.removeItem(this.storageKey);
-      }
-    }
+    if (this.dontShowCheckbox) writeFlag(this.storageKey, this.dontShowCheckbox.checked);
     this.close();
   }
 
@@ -135,7 +139,7 @@ export class UpdatesUIManager {
 
     // Estado del checkbox sincronizado con localStorage
     if (this.dontShowCheckbox) {
-      this.dontShowCheckbox.checked = localStorage.getItem(this.storageKey) === 'true';
+      this.dontShowCheckbox.checked = readFlag(this.storageKey);
     }
 
     // Controles de paginación si hay más de 1 página

@@ -44,31 +44,68 @@
     left: 56px !important;
     right: 8px !important;
     bottom: 6px !important;
+    width: auto !important;
     min-width: 0 !important;
-    flex-direction: row !important;
-    flex-wrap: wrap !important;
-    align-items: center !important;
-    gap: 2px 10px !important;
+    gap: 4px !important;
     padding: 4px 6px !important;
     background: rgba(10, 16, 26, 0.92) !important;
   }
 
+  /* En el teléfono el selector MMI / Shindo va en la misma línea que el título */
   .mercalli-legend-card .mercalli-legend-title {
-    width: 100% !important;
-    border-bottom: none !important;
-    margin-bottom: 0 !important;
-    padding-bottom: 0 !important;
+    flex-wrap: nowrap !important;
     font-size: 0.9rem !important;
   }
 
-  .mercalli-legend-card .legend-scale-row {
+  .mercalli-legend-card .legend-scale-toggle {
+    order: 0 !important;
+    flex: 0 0 auto !important;
+    margin-left: auto;
+  }
+
+  .mercalli-legend-card .legend-scale-btn {
+    padding: 2px 8px !important;
+    font-size: 0.85rem !important;
+  }
+
+  /* Solo las muestras de color, en renglón; el epicentro y el reposo conservan su nombre */
+  .mercalli-legend-card .legend-rows {
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    gap: 3px 8px !important;
+  }
+
+  .mercalli-legend-card .legend-row {
     font-size: 0.9rem !important;
     gap: 4px !important;
   }
 
-  .mercalli-legend-card .legend-color-chip {
-    width: 12px !important;
-    height: 8px !important;
+  .mercalli-legend-card .legend-row-epicenter,
+  .mercalli-legend-card .legend-row-rest {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: none !important;
+  }
+
+  .mercalli-legend-card .legend-row:not(.legend-row-epicenter):not(.legend-row-rest) .legend-desc {
+    display: none !important;
+  }
+
+  .mercalli-legend-card .legend-chip,
+  .mercalli-legend-card .legend-epicenter-icon {
+    width: 22px !important;
+    height: 13px !important;
+    font-size: 0.8rem !important;
+  }
+
+  .mercalli-legend-card .legend-note {
+    display: none !important;
+  }
+
+  .narrator-unlock-btn {
+    top: 52px !important;
+    font-size: 1.1rem !important;
   }
 
   /* 2. Disposición vertical de la aplicación para teléfonos */

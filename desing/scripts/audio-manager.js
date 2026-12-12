@@ -74,16 +74,22 @@ export class SeismicAudioManager {
       }
     });
 
-    // Desbloquear contexto de audio con la primera interacción del usuario
+    // Desbloquear los sonidos con la primera interacción del usuario: en iPhone y Safari cada sonido puede sonar
+    // solo si antes se cargó durante un toque, clic o tecla
+    const events = ['pointerup', 'touchend', 'click', 'keydown'];
     const unlock = () => {
       this.initialized = true;
-      window.removeEventListener('click', unlock);
-      window.removeEventListener('keydown', unlock);
-      window.removeEventListener('touchstart', unlock);
+      events.forEach((type) => window.removeEventListener(type, unlock, { capture: true }));
+      this.audioCache.forEach((audio) => {
+        if (!audio.paused) return; // no cortar un sonido que ya está sonando
+        try {
+          audio.load();
+        } catch (_) {}
+      });
     };
-    window.addEventListener('click', unlock, { once: true });
-    window.addEventListener('keydown', unlock, { once: true });
-    window.addEventListener('touchstart', unlock, { once: true });
+    if (typeof window.addEventListener === 'function') {
+      events.forEach((type) => window.addEventListener(type, unlock, { capture: true, passive: true }));
+    }
   }
 
   play(id) {

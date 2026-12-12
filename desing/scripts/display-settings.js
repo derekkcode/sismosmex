@@ -70,10 +70,10 @@ export function setRomanNumeralsEnabled(enabled) {
   return value;
 }
 
-/** Convierte una intensidad (valor continuo o entero) a la etiqueta de la escala activa. */
-export function formatIntensity(mmi) {
+/** Convierte una intensidad (valor continuo o entero) a la etiqueta de la escala activa o de la indicada. */
+export function formatIntensity(mmi, scale = getIntensityScale()) {
   const value = Math.max(1, Math.min(10, Math.round(Number(mmi) || 0)));
-  if (getIntensityScale() === 'shindo') {
+  if (scale === 'shindo') {
     return MMI_TO_SHINDO[value] || '0';
   }
   if (!getRomanNumeralsEnabled()) {

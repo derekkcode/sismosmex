@@ -122,3 +122,74 @@ test('el boletín dice la hora del sismo y no la del momento en que se lee', () 
   client.announceBulletin({ startTimeEpoch: new Date(2026, 11, 8, 21, 47).getTime(), mag: 5.2, depth: 20, location: 'Guerrero', reportNumber: 1 });
   assert.match(phrase, /A las veintiuna horas con cuarenta y siete minutos/);
 });
+
+const { splitSpeech } = await import('../desing/scripts/narrator-client.js');
+
+test('la voz del navegador lee el aviso por frases cortas sin partir los decimales', () => {
+  assert.deepEqual(splitSpeech('Magnitud estimada: 7.4. Profundidad: 16 kilómetros.', 30), ['Magnitud estimada: 7.4.', 'Profundidad: 16 kilómetros.']);
+  const long = 'Epicentro: 12 km al sur de Pinotepa Nacional, Oaxaca, a 45 km de la costa, con réplicas, en la región de la Costa Chica';
+  const parts = splitSpeech(long, 40);
+  assert.ok(parts.length > 1 && parts.every((part) => part.length <= 40), parts.join(' | '));
+  assert.equal(parts.join(' '), long);
+  assert.deepEqual(splitSpeech('地震を検知しました。震源は沖合です。', 10), ['地震を検知しました。', '震源は沖合です。']);
+});
+
+test('habla aunque el navegador bloquee el almacenamiento y no tenga Web Locks', async (t) => {
+  const savedStorage = globalThis.localStorage;
+  const savedNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const blocked = () => { throw new Error('SecurityError'); };
+  globalThis.localStorage = { getItem: blocked, setItem: blocked, removeItem: blocked };
+  Object.defineProperty(globalThis, 'navigator', { value: {}, configurable: true, writable: true });
+  t.after(() => {
+    globalThis.localStorage = savedStorage;
+    if (savedNavigator) Object.defineProperty(globalThis, 'navigator', savedNavigator);
+  });
+  audioDelayMs = () => 10;
+
+  spoken.length = 0;
+  const client = new SeismicNarratorClient();
+  client.speak('Aviso sin almacenamiento');
+  await wait(300);
+  assert.deepEqual(spoken, ['Aviso sin almacenamiento']);
+});
+
+test('si el navegador bloquea el audio se avisa, y el aviso se repite con el primer toque', async (t) => {
+  let allowed = false;
+  const notAllowed = () => Object.assign(new Error('bloqueado'), { name: 'NotAllowedError' });
+  const client = new SeismicNarratorClient();
+  client.audioElement = {
+    paused: true,
+    src: '',
+    volume: 1,
+    play() {
+      if (!allowed) return Promise.reject(notAllowed());
+      // Tras el toque el reproductor queda libre, pero el servidor no tiene voz: habla el navegador
+      return this.src.startsWith('data:audio/wav') ? Promise.resolve() : Promise.reject(new Error('sin voz'));
+    },
+    pause() {},
+  };
+  const heard = [];
+  t.mock.method(globalThis.window.speechSynthesis, 'speak', (utterance) => {
+    setTimeout(() => {
+      if (!allowed) {
+        utterance.onerror?.({ error: 'not-allowed' });
+        return;
+      }
+      if (utterance.text.trim()) heard.push(utterance.text);
+      utterance.onend?.();
+    }, 0);
+  });
+  const states = [];
+  client.onBlockedChange = (blocked) => states.push(blocked);
+
+  client.speak('Sismo detectado');
+  await wait(150);
+  assert.deepEqual(states, [true]);
+  assert.deepEqual(heard, []);
+
+  allowed = true;
+  client.unlockAudio();
+  await wait(300);
+  assert.deepEqual(heard, ['Sismo detectado']);
+  assert.deepEqual(states, [true, false]);
+});

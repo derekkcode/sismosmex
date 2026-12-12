@@ -5,7 +5,7 @@ globalThis.document = { documentElement: {} };
 globalThis.window = {};
 globalThis.localStorage = { getItem: () => null, setItem: () => {} };
 
-const { estimatedIntensity, historyItemHtml, quakeCardHtml, shakingCardHtml, shakingRegions } =
+const { displayedMotion, estimatedIntensity, formatGal, historyItemHtml, quakeCardHtml, shakingCardHtml, shakingRegions } =
   await import('../desing/scripts/quake-panel.js');
 
 const quake = { mag: 5.2, depth: 15, maxIntensity: 5, location: 'San Marcos, Gro', reportNumber: 2, timeEpoch: 0, confirmed: true };
@@ -43,4 +43,17 @@ test('shaking stations are grouped by region with their highest intensity', () =
 
 test('event text is escaped', () => {
   assert.ok(!quakeCardHtml({ ...quake, location: '<img src=x>' }).includes('<img'));
+});
+
+test('en una simulación la sacudida detectada escribe la aceleración simulada de la estación, no su ruido en vivo', () => {
+  // La señal en vivo sigue llegando durante la simulación (0.02 gal de ruido)
+  const station = { state: 'Guerrero', code: 'ACAG', pga: 0.02, int: 0, simPga: 35.42, simInt: 6 };
+  assert.deepEqual(displayedMotion(station, false), station);
+  const regions = shakingRegions([displayedMotion(station, true)]);
+  assert.deepEqual(regions, [{ name: 'Guerrero', int: 6, pga: 35.42 }]);
+  assert.match(shakingCardHtml(regions, 6), /35\.4 gal/);
+});
+
+test('la aceleración se escribe con las cifras que se alcanzan a leer', () => {
+  assert.deepEqual([0, 0.004, 0.75, 3.456, 9.998, 12.34, 99.96, 245.6, 1234.5].map(formatGal), ['0.01', '0.01', '0.75', '3.46', '10.0', '12.3', '100', '246', '1235']);
 });

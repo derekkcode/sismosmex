@@ -59,6 +59,10 @@ export function hexToRgba(hex, alpha = 1.0) {
 // Desde aquí un sismo es moderado y suena meow.mp3
 const MODERATE = { intensity: 4, magnitude: 5 };
 
+// Parpadeo de la X del epicentro de un sismo en curso y de las costas con alerta de tsunami: 600 ms visible y
+// 400 ms oculto, al mismo compás
+const isBlinkVisible = (now = performance.now()) => now % 1000 < 600;
+
 // Locución de los reportes que corrigen un sismo ya anunciado
 const NARRATION = { magnitudeStep: 0.3, epicenterKm: 30, minGapMs: 20000, intensityRegions: 3 };
 
@@ -2220,6 +2224,11 @@ export class SeismicMonitorEngine {
     }
     ctx.drawImage(this.mapCacheCanvas, 0, 0);
 
+    // 1.1. Costas con alerta de tsunami: aparecen y desaparecen como la X del epicentro de un sismo en curso
+    if (this.tsunamiCoasts.length > 0 && this.tsunamiLayer?.width > 0 && isBlinkVisible()) {
+      ctx.drawImage(this.tsunamiLayer, 0, 0, w, h);
+    }
+
     // 1.5. Cajas Delimitadoras de Alerta Sísmica (Bounding Boxes / Polígonos de Sectorización)
     // Parpadean intensamente en fase preliminar/alerta y desaparecen al confirmarse
     this.renderAlertBoundingBoxes(ctx, w, h);
@@ -2266,8 +2275,25 @@ export class SeismicMonitorEngine {
 
     // Capa de tierra y estados
     this.renderMapBase(mctx, w, h);
-    this.renderTsunamiCoasts(mctx, w, h);
+    this.updateTsunamiLayer(w, h);
     this.mapCacheDirty = false;
+  }
+
+  /** Las costas con alerta de tsunami van en su propia capa (a la resolución de la pantalla) para poder parpadear */
+  updateTsunamiLayer(w, h) {
+    if (this.tsunamiCoasts.length === 0) {
+      // Sin alertas se libera la memoria de la capa
+      if (this.tsunamiLayer) this.tsunamiLayer.width = 0;
+      return;
+    }
+    const dpr = window.devicePixelRatio || 1;
+    if (!this.tsunamiLayer) this.tsunamiLayer = document.createElement('canvas');
+    this.tsunamiLayer.width = Math.max(1, Math.round(w * dpr));
+    this.tsunamiLayer.height = Math.max(1, Math.round(h * dpr));
+    const ctx = this.tsunamiLayer.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    this.renderTsunamiCoasts(ctx, w, h);
   }
 
   renderMapBase(ctx, w, h) {
@@ -2904,7 +2930,7 @@ export class SeismicMonitorEngine {
    */
   drawEpicenterX(ctx, cx, cy, isBlinking = false) {
     // Parpadeo: 600 ms visible y 400 ms oculta
-    if (isBlinking && performance.now() % 1000 >= 600) return;
+    if (isBlinking && !isBlinkVisible()) return;
 
     ctx.save();
     ctx.translate(cx, cy);

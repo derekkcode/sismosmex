@@ -304,31 +304,32 @@
         <canvas id="mapCanvas"></canvas>
       </div>
 
-      <!-- Leyenda flotante (siempre visible): colores de estaciones por intensidad MMI y símbolo de epicentro -->
+      <!-- Leyenda flotante: símbolo del epicentro y colores de las estaciones en la escala Mercalli (MMI) o Shindo.
+           Los renglones los dibuja map-legend.js con los mismos colores del mapa -->
       <div class="mercalli-legend-card" id="mercalliLegend">
         <div class="mercalli-legend-title">
-          <span data-i18n="legend.title">Leyenda</span>
-          <span class="legend-title-right">
-            <span style="font-size: 0.9rem; color: #64748b;">MMI</span>
-            <button class="legend-close-btn" id="btnLegendClose" data-i18n-title="legend.hide" data-i18n-aria-label="legend.hide" title="Ocultar leyenda" aria-label="Ocultar leyenda">✕</button>
+          <span class="legend-title-text" data-i18n="legend.title">Leyenda</span>
+          <span class="legend-scale-toggle" role="group" data-i18n-aria-label="legend.scale" aria-label="Escala de intensidad">
+            <button type="button" class="legend-scale-btn active" data-legend-scale="mercalli" aria-pressed="true" data-i18n="legend.mmi">MMI</button>
+            <button type="button" class="legend-scale-btn" data-legend-scale="shindo" aria-pressed="false" data-i18n="legend.shindo">Shindo</button>
           </span>
+          <button class="legend-close-btn" id="btnLegendClose" data-i18n-title="legend.hide" data-i18n-aria-label="legend.hide" title="Ocultar leyenda" aria-label="Ocultar leyenda">✕</button>
         </div>
-        <div class="legend-scale-row"><span data-i18n="legend.epicenter">Epicentro</span><span style="color: #ff2626; font-weight: 900; font-size: 1.3rem; line-height: 1;">✕</span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="10+">Intensidad 10+</span><span class="legend-color-chip" style="background: #a855f7;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="9">Intensidad 9</span><span class="legend-color-chip" style="background: #880e4f;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="8">Intensidad 8</span><span class="legend-color-chip" style="background: #be0f0f;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="7">Intensidad 7</span><span class="legend-color-chip" style="background: #ff2626;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="6">Intensidad 6</span><span class="legend-color-chip" style="background: #ea580c;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="5">Intensidad 5</span><span class="legend-color-chip" style="background: #ffd200;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="4">Intensidad 4</span><span class="legend-color-chip" style="background: #f97316;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="3">Intensidad 3</span><span class="legend-color-chip" style="background: #059669;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="2">Intensidad 2</span><span class="legend-color-chip" style="background: #00d4ba;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.intensity" data-i18n-n="1">Intensidad 1</span><span class="legend-color-chip" style="background: #007aff;"></span></div>
-        <div class="legend-scale-row"><span data-i18n="legend.rest">Reposo</span><span class="legend-color-chip" style="background: #001ee0;"></span></div>
+        <div class="legend-rows"></div>
+        <p class="legend-note" data-i18n="legend.shindoNote" hidden>≈ Equivalencia aproximada</p>
       </div>
 
       <!-- Color de las costas durante una alerta de tsunami -->
       <div class="coast-legend" id="coastLegend"></div>
+
+      <!-- Aparece solo si el navegador no dejó sonar al narrador: el toque desbloquea la voz y repite el aviso -->
+      <button type="button" class="narrator-unlock-btn" id="btnNarratorUnlock" hidden>
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        </svg>
+        <span data-i18n="narr.unlock">Toca aquí para activar la voz del narrador</span>
+      </button>
     </main>
 
     <!-- ====================================================================
@@ -681,8 +682,9 @@
     import { SeismicMonitorEngine } from '/desing/scripts/monitor-engine.js';
     import { SeedLinkUIManager } from '/desing/scripts/seedlink-ui.js';
     import { monitorNow } from '/desing/scripts/sim-clock.js';
-    import { panelTheme, magnitudeColor, depthColor, quakeCardHtml, shakingCardHtml, shakingRegions } from '/desing/scripts/quake-panel.js';
+    import { panelTheme, magnitudeColor, depthColor, quakeCardHtml, shakingCardHtml, shakingRegions, displayedMotion } from '/desing/scripts/quake-panel.js';
     import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
+    import { renderMapLegend } from '/desing/scripts/map-legend.js';
     import { UpdatesUIManager } from '/desing/scripts/updates-ui.js';
     import { applyTranslations, setLanguage, getLanguage, formatEventDate, t } from '/desing/scripts/i18n.js';
     import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize } from '/desing/scripts/display-settings.js';
@@ -1015,9 +1017,12 @@
         .map((ev, idx) => quakeCardHtml(ev, activeEventsList.length > 1 ? idx + 1 : null))
         .join('');
       const eventRegions = hasActiveEvent ? snapshot.topRegions || [] : [];
-      const shaking = shakingRegions([...activeNonAmStations, ...eventRegions.map((r) => ({ state: r.name, int: r.int, pga: r.pga }))]);
+      // En una simulación se escribe la aceleración e intensidad simuladas de cada estación, no su señal en vivo
+      const simulatedMotion = engine.isSimulatedMotion();
+      const shakingStations = activeNonAmStations.map((st) => displayedMotion(st, simulatedMotion));
+      const shaking = shakingRegions([...shakingStations, ...eventRegions.map((r) => ({ state: r.name, int: r.int, pga: r.pga }))]);
       if (shaking.length > 0) {
-        let maxInt = Math.max(1, ...activeNonAmStations.map((st) => Number(st.int) || 1));
+        let maxInt = Math.max(1, ...shakingStations.map((st) => Number(st.int) || 1));
         if (hasActiveEvent && snapshot.realtimeMaxInt > maxInt) maxInt = snapshot.realtimeMaxInt;
         activityHtml += shakingCardHtml(shaking, maxInt);
       }
@@ -1159,7 +1164,7 @@
       if (mobMaxPgaEl) {
         let highestPga = 0;
         (snapshot.stations || engine.stations || []).forEach(st => {
-          const v = Number(st.pga || 0);
+          const v = Number(displayedMotion(st, simulatedMotion).pga || 0);
           if (v > highestPga) highestPga = v;
         });
         mobMaxPgaEl.innerText = `${highestPga.toFixed(3)} gal`;
@@ -1247,6 +1252,15 @@
       });
     }
 
+    // Aviso para tocar la página cuando el navegador bloquea el audio automático (iPhone, Safari, Chrome sin interacción)
+    const btnNarratorUnlock = document.getElementById('btnNarratorUnlock');
+    const narratorVoice = engine.audioManager?.narrator;
+    if (btnNarratorUnlock && narratorVoice) {
+      narratorVoice.onBlockedChange = (blocked) => { btnNarratorUnlock.hidden = !blocked; };
+      btnNarratorUnlock.hidden = !narratorVoice.blocked;
+      btnNarratorUnlock.addEventListener('click', () => narratorVoice.unlockAudio());
+    }
+
     // =========================================================================
     // CONTROLADOR DE NAVEGACIÓN MÓVIL (DOCK INFERIOR: INFORMACIÓN Y TIEMPO REAL)
     // =========================================================================
@@ -1324,8 +1338,15 @@
       try { localStorage.setItem(LEGEND_KEY, String(visible)); } catch (_) {}
       if (settingsLegendVisible) settingsLegendVisible.checked = visible;
     }
-    setLegendVisible(localStorage.getItem(LEGEND_KEY) !== 'false');
+    let legendStartsVisible = true;
+    try { legendStartsVisible = localStorage.getItem(LEGEND_KEY) !== 'false'; } catch (_) {}
+    setLegendVisible(legendStartsVisible);
     document.getElementById('btnLegendClose')?.addEventListener('click', () => setLegendVisible(false));
+    // MMI / Shindo desde la propia leyenda: es el mismo ajuste que «Escala de intensidad»
+    legendEl?.querySelectorAll('[data-legend-scale]').forEach((button) => {
+      button.addEventListener('click', () => setIntensityScale(button.dataset.legendScale));
+    });
+    renderMapLegend(legendEl);
     settingsLegendVisible?.addEventListener('change', (e) => setLegendVisible(e.target.checked));
 
     function formatRateLabel(rate) {
@@ -1422,6 +1443,7 @@
 
     window.addEventListener('sismosmex:languagechange', () => {
       syncSettingsForm();
+      renderMapLegend(legendEl);
       tsunami.render();
       if (lastEngineSnapshot) handleEngineStateChange(lastEngineSnapshot, { rerender: true });
       seedlinkUI.renderEarthquakeHistory();
@@ -1429,6 +1451,7 @@
 
     window.addEventListener('sismosmex:displaysettingschange', () => {
       syncSettingsForm();
+      renderMapLegend(legendEl);
       if (lastEngineSnapshot) handleEngineStateChange(lastEngineSnapshot, { rerender: true });
       seedlinkUI.renderEarthquakeHistory();
     });

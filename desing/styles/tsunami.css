@@ -203,8 +203,9 @@
   display: none;
 }
 
+/* A la izquierda de la leyenda de intensidades: 18 px de margen, su ancho y 10 px de separación */
 .mercalli-legend-card:not(.legend-hidden) + .coast-legend {
-  right: calc(152px * max(1, var(--text-scale)));
+  right: calc(28px + 164px * max(1, var(--text-scale)));
 }
 
 .coast-legend-title {
