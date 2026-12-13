@@ -125,7 +125,7 @@ export function isRaspberryShake(network?: string): boolean {
 /**
  * Lista blanca de redes institucionales de alta sensibilidad y calidad profesional
  */
-export const PROFESSIONAL_NETWORKS = new Set<string>(['IG', 'MX', 'IU', 'CU', 'CI', 'US', 'BC', 'GI', 'SV', 'HN', 'NU', 'NI']);
+export const PROFESSIONAL_NETWORKS = new Set<string>(['IG', 'MX', 'MG', 'IU', 'CU', 'CI', 'US', 'BC', 'GI', 'SV', 'HN', 'NU', 'NI']);
 
 export function isProfessionalNetwork(network?: string): boolean {
   return PROFESSIONAL_NETWORKS.has((network || '').trim().toUpperCase());

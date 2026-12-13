@@ -289,6 +289,8 @@ export class SeedLinkWorker extends EventEmitter {
         { code: 'ZAIG', net: 'MX' },
         { code: 'CBX', net: 'BC' }, { code: 'RHX', net: 'BC' }, { code: 'SV2X', net: 'BC' },
         { code: 'UNM', net: 'G' }, { code: 'TEIG', net: 'IU' },
+        // Red Sísmica Mexicana (UNAM): Tequisquiapan, Querétaro
+        { code: 'TXMV', net: 'MG' },
       ];
     } else if (this.server.host === '165.98.224.38') {
       // INETER 4 (165.98.224.38): publica México (MX), Panamá (RP/PA), Nicaragua (NU),

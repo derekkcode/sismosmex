@@ -4869,7 +4869,7 @@
         "code": "EHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 39965000,
+        "sensitivity": 399650000,
         "inputType": "VELOCITY"
       }
     ],
@@ -4893,7 +4893,7 @@
         "code": "EHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 39965000,
+        "sensitivity": 399650000,
         "inputType": "VELOCITY"
       }
     ],
@@ -5382,7 +5382,7 @@
         "code": "EHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 39965000,
+        "sensitivity": 399650000,
         "inputType": "VELOCITY"
       }
     ],
@@ -17241,6 +17241,37 @@
     ],
     "primaryChannel": "HHZ",
     "source": "UPA / database.dat",
+    "work": true
+  },
+  {
+    "network": "MG",
+    "networkName": "Red Sísmica Mexicana (UNAM)",
+    "code": "TXMV",
+    "fullCode": "MG.TXMV",
+    "site": "Tequisquiapan, Qro. (CEIEPAA, FMVZ UNAM)",
+    "state": "Querétaro",
+    "lat": 20.61123,
+    "lon": -99.93089,
+    "alt": 1908,
+    "channelCount": 2,
+    "channels": [
+      {
+        "code": "HHZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 2503410000,
+        "inputType": "VELOCITY"
+      },
+      {
+        "code": "HLZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 427652,
+        "inputType": "ACCELERATION"
+      }
+    ],
+    "primaryChannel": "HHZ",
+    "source": "EarthScope FDSN (station service)",
     "work": true
   }
 ]
