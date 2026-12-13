@@ -4869,7 +4869,7 @@
         "code": "EHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 39965000,
+        "sensitivity": 399650000,
         "inputType": "VELOCITY"
       }
     ],
@@ -4893,7 +4893,7 @@
         "code": "EHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 39965000,
+        "sensitivity": 399650000,
         "inputType": "VELOCITY"
       }
     ],
@@ -5382,7 +5382,7 @@
         "code": "EHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 39965000,
+        "sensitivity": 399650000,
         "inputType": "VELOCITY"
       }
     ],
