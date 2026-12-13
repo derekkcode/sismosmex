@@ -197,14 +197,23 @@ test('a confirmed earthquake colors only the area where it is felt, not whole st
   assert.equal(engine.computeShakeMap(), null);
 });
 
-test('the shake map uses the same attenuation as the stations: the 2017 M 8.2 was II in Mérida', (t) => {
+test('the shake map uses the same attenuation as the stations: the 2017 M 8.2 was II in Mérida and moderate in Mexico City', (t) => {
   t.mock.method(console, 'log', () => {});
   const engine = createEngine();
   engine.triggerEvent({ id: 'real-7', latitude: 15.022, longitude: -93.899, depth: 47.4, magnitude: 8.2, maxIntensity: 7, status: 'CONFIRMED', isAlert: false });
   const map = engine.computeShakeMap();
   const at = (lat, lon) => SeismicMonitorEngine.shakeIntensityAt(map, lat, lon);
   assert.equal(at(20.948, -89.640), 2, 'Mérida, como su estación');
-  assert.equal(at(19.329, -99.178), 2, 'Ciudad Universitaria, como su estación');
+  // El suelo del Valle de México amplifica las ondas lentas de un sismo lejano: se sintió moderado
+  assert.ok(at(19.43, -99.13) >= 4 && at(19.43, -99.13) <= 5, `CDMX ${at(19.43, -99.13)}`);
+  assert.ok(at(19.29, -99.66) <= 3, 'Toluca, fuera del valle, mucho menos');
+  engine.clearActiveEvent();
+
+  // Un sismo moderado lejano: fuera del valle ya no se colorea, pero el valle sí lo siente
+  engine.triggerEvent({ id: 'real-8', latitude: 17.0, longitude: -100.0, depth: 20, magnitude: 6.0, maxIntensity: 5, status: 'CONFIRMED', isAlert: false });
+  const far = engine.computeShakeMap();
+  assert.equal(SeismicMonitorEngine.shakeIntensityAt(far, 19.29, -99.66), 0, 'Toluca no lo siente');
+  assert.ok(SeismicMonitorEngine.shakeIntensityAt(far, 19.43, -99.13) >= 2, 'la CDMX sí');
   engine.clearActiveEvent();
 });
 

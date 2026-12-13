@@ -31,6 +31,9 @@ const CANCEL_AFTER_MS = 90 * MINUTE_MS; // después de la última llegada peligr
 const MAX_ALERT_MS = 8 * 60 * MINUTE_MS;
 const MAX_FOREIGN_KM = 6000;
 const MIN_LISTED_M = 0.03; // las zonas con olas menores no se incluyen en la alerta
+// Las olas de menos de 30 cm solo se pronostican cerca: a más de 1500 km de recorrido (Sonora o Baja California en un
+// sismo de Chiapas) no se incluyen. Las peligrosas, a cualquier distancia
+const MAX_MINOR_KM = 1500;
 const MINOR_CANCEL_AFTER_MS = 45 * MINUTE_MS;
 const CABO: [number, number] = [22.85, -109.9];
 
@@ -203,8 +206,10 @@ export function planTsunami(source: TsunamiSource): { plan: TsunamiPlan } | { re
 
   // Cada puerto: su altura esperada (con su respuesta propia a las olas) y la que se mide al llegar
   const states = new Map<string, PlannedArea>();
+  const nearestKm = new Map<string, number>();
   for (const port of ports) {
     const distanceKm = pathKm(source, port.lat, port.lon, port.gulf);
+    nearestKm.set(port.state, Math.min(nearestKm.get(port.state) ?? Infinity, distanceKm));
     const site = 0.6 + 0.8 * hashUnit(`${source.id}:${port.place}`);
     const heightM = round2(heightAt(source.magnitude, distanceKm, factor) * site);
     const planned: PlannedPort = {
@@ -219,7 +224,8 @@ export function planTsunami(source: TsunamiSource): { plan: TsunamiPlan } | { re
     state.arrivalMs = Math.min(state.arrivalMs, planned.arrivalMs);
     states.set(port.state, state);
   }
-  const mexico = [...states.values()].filter((area) => area.heightM >= MIN_LISTED_M);
+  const listed = (heightM: number, distanceKm: number) => heightM >= 0.3 || (heightM >= MIN_LISTED_M && distanceKm <= MAX_MINOR_KM);
+  const mexico = [...states.values()].filter((area) => listed(area.heightM, nearestKm.get(area.name) ?? Infinity));
   if (mexico.length === 0 || Math.max(...mexico.map((area) => area.heightM)) < 0.05) return { reason: 'las olas serían de menos de 5 cm' };
 
   const abroad = COUNTRIES[coast]
@@ -227,7 +233,7 @@ export function planTsunami(source: TsunamiSource): { plan: TsunamiPlan } | { re
       const distanceKm = pathKm(source, lat, lon);
       return { country, name, distanceKm, heightM: round2(heightAt(source.magnitude, distanceKm, factor)), arrivalMs: source.originMs + arrivalAfter(distanceKm), ports: [] };
     })
-    .filter((area) => area.distanceKm <= MAX_FOREIGN_KM && area.heightM >= 0.05)
+    .filter((area) => area.distanceKm <= MAX_FOREIGN_KM && area.heightM >= 0.05 && listed(area.heightM, area.distanceKm))
     .map(({ distanceKm, ...area }) => area);
 
   // La alerta se cancela cuando pasaron las olas peligrosas (o, si no hay, todas las de México)
@@ -304,9 +310,9 @@ export function tsunamiAlertAt(plan: TsunamiPlan, nowMs: number): TsunamiAlert |
   let evaluation: string | null = null;
   let instruction: string | null = null;
   if (nowMs < plan.catFirstMs) {
-    // Solo el PTWC: "olas peligrosas en algunas costas de México", con la hora de llegada pero sin alturas
-    const level = highest(plan.mexico.map((area) => levelOf(area.heightM)));
-    mexico = plan.mexico.map((area) => ({ country: 'MX', name: area.name, level, heightM: null, arrival: iso(area.arrivalMs), observedM: null, observedPlace: null }));
+    // Solo el PTWC: rangos de altura con la hora de llegada, sin alturas exactas. Cada estado lleva el rango que le
+    // toca (no el mayor de todo México: Sonora no tiene olas de 1 a 3 m por un sismo de Chiapas)
+    mexico = plan.mexico.map((area) => ({ country: 'MX', name: area.name, level: levelOf(area.heightM), heightM: null, arrival: iso(area.arrivalMs), observedM: null, observedPlace: null }));
   } else {
     const catNumber = 1 + Math.floor((nowMs - plan.catFirstMs) / CAT_EVERY_MS);
     bulletins.push(bulletin('CAT', catNumber === 1 ? 'alert' : 'update', catNumber, plan.catFirstMs + (catNumber - 1) * CAT_EVERY_MS, plan.quake));

@@ -13,6 +13,7 @@ import {
   magnitudeFromPga,
   P_AMPLITUDE_RATIO,
   shakingFraction,
+  siteFactor,
   stationArrival,
 } from '../desing/scripts/quake-scenario.js';
 import { calculateTravelTime1D } from '../src/server/seedlink/travel-time.ts';
@@ -119,9 +120,17 @@ test('la aceleración simulada se apaga con la distancia como la que midieron la
     assert.ok(Math.abs(ratio) < 0.5, `${name}: medido ${gal} gal, simulado ${pgaAt(lat, lon).toFixed(1)} gal`);
   }
 
-  // En la península de Yucatán se sintió Mercalli II; en la Ciudad Universitaria, débil
+  // En la península de Yucatán se sintió Mercalli II
   assert.equal(SeismicDspEngine.pgaToMercalli(pgaAt(20.948, -89.640)), 2, 'Mérida');
-  assert.ok(SeismicDspEngine.pgaToMercalli(pgaAt(19.329, -99.178)) <= 3, 'Ciudad Universitaria');
+  // El suelo firme del Valle de México (Ciudad Universitaria) amplifica 2.5 veces las ondas de un sismo lejano
+  const cu = { code: 'CUIG', lat: 19.329, lon: -99.178 };
+  const arrival = stationArrival(quake, cu);
+  assert.ok(Math.abs(arrival.peakGal / (pgaAt(cu.lat, cu.lon) * siteFactor('CUIG')) - 2.51) < 0.01);
+  assert.equal(SeismicDspEngine.pgaToMercalli(arrival.peakGal), 3, 'CU, débil (en la zona del lago se sintió moderado)');
+  // Con el M 7.1 de Puebla, a 120 km, CU midió 57 gal: cerca la amplificación es menor
+  const puebla = stationArrival({ latitude: 18.40, longitude: -98.72, depth: 57, magnitude: 7.1 }, cu);
+  assert.ok(puebla.peakGal / siteFactor('CUIG') > 40 && puebla.peakGal / siteFactor('CUIG') < 90, `${puebla.peakGal} gal`);
+  assert.equal(stationArrival(quake, { code: 'MYIG', lat: 20.948, lon: -89.640 }).siteAmp, siteFactor('MYIG'), 'fuera del valle, solo su suelo');
   // Frente a la costa sacude fuerte, pero sin aceleraciones imposibles
   const epicenter = pgaAt(quake.latitude, quake.longitude);
   assert.ok(epicenter < 1000 && SeismicDspEngine.pgaToMercalli(epicenter) >= 8, `epicentro ${epicenter.toFixed(0)} gal`);

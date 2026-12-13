@@ -25,10 +25,16 @@ test('un sismo grande en el mar genera olas que llegan primero a la costa más c
   assert.ok(byName.Chiapas.arrivalMs < byName.Oaxaca.arrivalMs && byName.Oaxaca.arrivalMs < byName.Guerrero.arrivalMs);
   const minutes = (byName.Chiapas.arrivalMs - CHIAPAS.originMs) / MIN;
   assert.ok(minutes > 10 && minutes < 30, `llega a Chiapas en ${minutes.toFixed(0)} min`);
-  // A los puertos del Golfo de California llega rodeando Cabo San Lucas
-  assert.ok(byName.Sonora.arrivalMs > byName['Baja California Sur'].arrivalMs);
   assert.ok(plan.abroad.some((area) => area.country === 'GT'), 'también a Guatemala');
   assert.ok(plan.mexico.every((area) => area.heightM >= 0.03), 'sin zonas con olas imperceptibles');
+  // Olas de unos centímetros a más de 1500 km no se pronostican: un sismo de Chiapas no pone tsunami en el Golfo de
+  // California ni en Baja California
+  for (const far of ['Sonora', 'Sinaloa', 'Baja California', 'Baja California Sur', 'Nayarit']) assert.equal(byName[far], undefined, far);
+  assert.equal(plan.abroad.some((area) => area.country === 'US'), false);
+
+  // A los puertos del Golfo de California llega rodeando Cabo San Lucas (un sismo frente a Colima sí los alcanza)
+  const colima = Object.fromEntries(planOf({ ...CHIAPAS, id: 'colima', latitude: 18.5, longitude: -105.0, depth: 20, magnitude: 8.0 }).mexico.map((area) => [area.name, area]));
+  assert.ok(colima.Sonora.arrivalMs > colima['Baja California Sur'].arrivalMs);
 });
 
 test('los sismos en tierra, profundos o menores a M 7 no generan tsunami', () => {
@@ -52,6 +58,9 @@ test('la alerta sale como la de los centros oficiales: PTWC, CAT, seguimientos c
   assert.equal(ptwc.drill, false, 'se ve como una alerta real');
   assert.equal(ptwc.simulated, true);
   assert.ok(ptwc.areas.filter((area) => area.country === 'MX').every((area) => area.heightM === null), 'el PTWC no da alturas para México');
+  // Cada estado con su rango, no todos con el mayor
+  const ptwcLevel = (name) => ptwc.areas.find((area) => area.name === name)?.level;
+  assert.deepEqual(['Chiapas', 'Oaxaca', 'Guerrero'].map(ptwcLevel), ['warning', 'advisory', 'minor']);
 
   const cat = at(10);
   assert.deepEqual(cat.bulletins.map((b) => `${b.source} ${b.kind} ${b.number}`), ['CAT alert 1', 'PTWC alert 1']);
@@ -65,7 +74,7 @@ test('la alerta sale como la de los centros oficiales: PTWC, CAT, seguimientos c
   const later = at(45);
   assert.equal(later.bulletins[0].kind, 'update');
   assert.ok(later.areas.find((area) => area.name === 'Chiapas').observedM > 0, 'ya se midió la ola en Chiapas');
-  assert.equal(later.areas.find((area) => area.name === 'Baja California').observedM, null, 'a Baja California aún no llega');
+  assert.equal(later.areas.find((area) => area.name === 'Jalisco').observedM, null, 'a Jalisco aún no llega');
 
   assert.equal(tsunamiAlertAt(plan, plan.endMs), null, 'al final se cancela');
 });

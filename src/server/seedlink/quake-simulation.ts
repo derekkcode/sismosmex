@@ -411,7 +411,8 @@ export class SimulationPlanner {
       const sArrived = dataEndMs >= pick.sMs;
       if (sArrived) sWaveArrivedCount++;
 
-      const site = siteFactor(station.code);
+      // El suelo de la estación (y el del Valle de México) amplifica lo que registra; el sistema no lo sabe
+      const site = arrival.siteAmp ?? siteFactor(station.code);
       const seenMagnitude = Math.min(scenario.magnitude, magnitudeSeenAfter(seenSec));
       const phase = sArrived
         ? Math.min(1, P_AMPLITUDE_RATIO + (1 - P_AMPLITUDE_RATIO) * ((dataEndMs - pick.sMs) / 1000) / riseSec(scenario.magnitude))

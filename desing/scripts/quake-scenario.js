@@ -66,6 +66,19 @@ export function expectedPgaGal(magnitude, hypoKm, depthKm = 0) {
   return 10 ** log10Pga;
 }
 
+/**
+ * Valle de México: su suelo amplifica las ondas, sobre todo las lentas de los sismos lejanos. En suelo firme (Ciudad
+ * Universitaria, Tacubaya) la aceleración es de 1.3 veces la esperada en sismos cercanos a 2.5 veces en los lejanos;
+ * en el promedio del valle, dominado por el suelo blando del antiguo lago, de 2.2 a 12 veces. Así lo midieron CU y la
+ * zona del lago en 1985 (35 y 168 gal) y en 2017 (57 gal en CU con el M 7.1; el M 8.2 de Chiapas se sintió moderado)
+ */
+export const MEXICO_VALLEY = { lat: 19.42, lon: -99.12, radiusKm: 30 };
+export function valleyAmplification(lat, lon, hypoKm, ground = 'firm') {
+  if (!(greatCircleKm(Number(lat), Number(lon), MEXICO_VALLEY.lat, MEXICO_VALLEY.lon) <= MEXICO_VALLEY.radiusKm)) return 1;
+  const far = Math.min(1, Math.max(0, (Number(hypoKm) - 100) / 200));
+  return ground === 'lake' ? 10 ** (0.35 + 0.73 * far) : 10 ** (0.1 + 0.3 * far);
+}
+
 /** Magnitud que explica una aceleración máxima a cierta distancia (inversa de `expectedPgaGal`, de 0 a 10) */
 export function magnitudeFromPga(pgaGal, hypoKm, depthKm = 0) {
   const target = Math.max(0, Number(pgaGal) || 0);
@@ -104,12 +117,15 @@ export function stationArrival(scenario, station) {
   const distKm = greatCircleKm(scenario.latitude, scenario.longitude, Number(station.lat), Number(station.lon));
   const hypoKm = Math.hypot(distKm, scenario.depth);
   const elevationSec = elevationCorrectionSec(Number(station.elevationM ?? station.alt ?? 0));
+  // Respuesta del suelo de la estación: la suya propia y, en el Valle de México, la del valle
+  const siteAmp = siteFactor(station.code) * valleyAmplification(station.lat, station.lon, hypoKm);
   return {
     distKm,
     hypoKm,
     pSec: calculateTravelTime1D(distKm, scenario.depth, 'P') + elevationSec,
     sSec: calculateTravelTime1D(distKm, scenario.depth, 'S') + elevationSec * VP_VS_RATIO,
-    peakGal: expectedPgaGal(scenario.magnitude, hypoKm, scenario.depth) * siteFactor(station.code),
+    siteAmp,
+    peakGal: expectedPgaGal(scenario.magnitude, hypoKm, scenario.depth) * siteAmp,
   };
 }
 

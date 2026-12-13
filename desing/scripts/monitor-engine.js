@@ -22,7 +22,8 @@ import { intensitySoundId } from '/desing/scripts/audio-manager.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
 import {
-  expectedPgaGal, frontRadiusKm, MAX_SCENARIO_DISTANCE_KM, P_AMPLITUDE_RATIO, shakingFraction, stationArrival,
+  expectedPgaGal, frontRadiusKm, greatCircleKm, MAX_SCENARIO_DISTANCE_KM, MEXICO_VALLEY, P_AMPLITUDE_RATIO, shakingFraction,
+  stationArrival, valleyAmplification,
 } from '/desing/scripts/quake-scenario.js';
 import { monitorNow } from '/desing/scripts/sim-clock.js';
 
@@ -2539,7 +2540,16 @@ export class SeismicMonitorEngine {
     if (events.length === 0 || this.activeMapRegion === 'japan') return null;
 
     const visible = SHAKE_MAP.minIntensity - 0.5; // desde aquí se redondea a la mínima que se colorea
+    const epicentralBoost = (src, distKm) => src.boost * Math.exp(-((distKm / SHAKE_MAP.epicentralKm) ** 2));
+    // En el Valle de México la sacudida se amplifica por su suelo; en el promedio del valle domina el antiguo lago
+    const valleySpot = { lat: MEXICO_VALLEY.lat, lon: MEXICO_VALLEY.lon, reachKm: MEXICO_VALLEY.radiusKm };
+    const valleyIntensity = (src, distKm) => {
+      const hypoKm = Math.hypot(distKm, src.depth);
+      const pga = expectedPgaGal(src.mag, hypoKm, src.depth) * valleyAmplification(valleySpot.lat, valleySpot.lon, hypoKm, 'lake');
+      return Math.min(src.maximum, pgaToContinuousMmi(pga) + epicentralBoost(src, distKm));
+    };
     const sources = [];
+    const valleySources = [];
     const stations = [];
     for (const ev of events) {
       if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lon) || !Number.isFinite(ev.mag)) continue;
@@ -2548,14 +2558,17 @@ export class SeismicMonitorEngine {
       const boost = Math.max(0, maximum - SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, 0));
       let reachKm = 0;
       while (reachKm < 2500 && SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, reachKm) + boost * Math.exp(-((reachKm / SHAKE_MAP.epicentralKm) ** 2)) >= visible) reachKm += 10;
-      if (reachKm > 0) sources.push({ lat: ev.lat, lon: ev.lon, mag: ev.mag, depth, maximum, boost, reachKm });
+      const src = { lat: ev.lat, lon: ev.lon, mag: ev.mag, depth, maximum, boost, reachKm };
+      if (reachKm > 0) sources.push(src);
+      // El valle se colorea aunque quede fuera del alcance general del sismo
+      if (valleyIntensity(src, greatCircleKm(ev.lat, ev.lon, valleySpot.lat, valleySpot.lon)) >= visible) valleySources.push(src);
       for (const rec of Object.values(ev.recordedStations || {})) {
         const intensity = Number(rec.int);
         if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon) || !(intensity >= visible)) continue;
         stations.push({ lat: rec.lat, lon: rec.lon, intensity, reachKm: (intensity - visible) * SHAKE_MAP.stationFalloffKm });
       }
     }
-    const spots = [...sources, ...stations];
+    const spots = [...sources, ...stations, ...(valleySources.length > 0 ? [valleySpot] : [])];
     if (spots.length === 0) return null;
 
     // Extensión de la malla: todo lo que alcanzan los sismos y las estaciones
@@ -2587,10 +2600,10 @@ export class SeismicMonitorEngine {
         const dyKm = (lat - spot.lat) * KM_PER_DEG;
         const rowCos = Math.cos((((lat + spot.lat) / 2) * Math.PI) / 180) * KM_PER_DEG;
         for (let c = c0; c <= c1; c++) {
-          const dxKm = (west + (c + 0.5) * cellDeg - spot.lon) * rowCos;
-          const distKm = Math.hypot(dxKm, dyKm);
+          const lon = west + (c + 0.5) * cellDeg;
+          const distKm = Math.hypot((lon - spot.lon) * rowCos, dyKm);
           if (distKm > spot.reachKm) continue;
-          const intensity = intensityAt(distKm);
+          const intensity = intensityAt(distKm, lat, lon);
           const i = r * cols + c;
           if (intensity > values[i]) values[i] = intensity;
         }
@@ -2600,11 +2613,11 @@ export class SeismicMonitorEngine {
       // La intensidad solo depende de la distancia: se tabula por kilómetro para no calcularla en cada celda
       const table = new Float32Array(Math.ceil(src.reachKm) + 2);
       for (let km = 0; km < table.length; km++) {
-        table[km] = Math.min(src.maximum,
-          SeismicMonitorEngine.expectedIntensityValue(src.mag, src.depth, km) + src.boost * Math.exp(-((km / SHAKE_MAP.epicentralKm) ** 2)));
+        table[km] = Math.min(src.maximum, SeismicMonitorEngine.expectedIntensityValue(src.mag, src.depth, km) + epicentralBoost(src, km));
       }
       spread(src, (distKm) => table[Math.round(distKm)]);
     }
+    for (const src of valleySources) spread(valleySpot, (_distKm, lat, lon) => valleyIntensity(src, greatCircleKm(src.lat, src.lon, lat, lon)));
     for (const st of stations) spread(st, (distKm) => st.intensity - distKm / SHAKE_MAP.stationFalloffKm);
     return { west, north, cellDeg, cols, rows, values };
   }
@@ -3221,7 +3234,8 @@ export class SeismicMonitorEngine {
       const distKm = Math.hypot(dLat, dLon);
       if (distKm > maxTrueFeltKm) return;
 
-      const pga = expectedPgaGal(evMag, Math.hypot(distKm, evDepth), evDepth);
+      const hypoKm = Math.hypot(distKm, evDepth);
+      const pga = expectedPgaGal(evMag, hypoKm, evDepth) * valleyAmplification(st.lat, st.lon, hypoKm);
       const localInt = pgaToMercalli(pga);
       if (localInt >= 2) {
         rec[code] = {
