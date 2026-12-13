@@ -10,7 +10,8 @@ import path from 'path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { SeedLinkMultiPool, PacketEventPayload } from './multi-pool';
 import { SeedLinkServerStatus, SEEDLINK_SERVERS } from './server-list';
-import { SeismicDspEngine, ProcessedPacketResult, isRaspberryShake, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp';
+import { SeismicDspEngine, ProcessedPacketResult, isRaspberryShake, isMexicanIGNetwork, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp';
+import { BestChannelTracker, channelQuality, STRONG_MOTION_GAL } from './channel-choice';
 import { MiniSeedRecord } from './miniseed';
 import { TsunamiService } from '../tsunami/tsunami-service';
 import { SeismicDetectorEngine, generateDisplayId } from './detector';
@@ -92,6 +93,8 @@ export class SeedLinkService {
   private stationsCatalog: Map<string, StationMetadata> = new Map();
   private liveStates: Map<string, LiveStationState> = new Map();
   private streamLastPacketTime: Map<string, number> = new Map();
+  private futureClockWarnings?: Map<string, number>;
+  private bestChannels?: BestChannelTracker;
   private readonly receptionQc = new StationReceptionQc();
 
   // Identificador único de inicio de sesión del servidor y fecha de arranque
@@ -188,8 +191,9 @@ export class SeedLinkService {
 
     this.loadStationsCatalog();
 
-    // Inicializar Pool de 25 Servidores SeedLink con Timeout de 20s
-    this.pool = new SeedLinkMultiPool();
+    // Inicializar Pool de 25 Servidores SeedLink con Timeout de 20s. Cada servidor con varias estaciones transmite las
+    // del catálogo que tenga (el catálogo da sus coordenadas y su calibración)
+    this.pool = new SeedLinkMultiPool((network, code) => this.isCatalogStation(network, code));
     this.setupPoolEvents();
     this.pool.startAll();
 
@@ -205,6 +209,15 @@ export class SeedLinkService {
       SeedLinkService.instance = new SeedLinkService();
     }
     return SeedLinkService.instance;
+  }
+
+  /** Si la estación está en el catálogo (las del SSN pueden llegar como red IG o MX) */
+  private isCatalogStation(network: string, code: string): boolean {
+    const station = this.stationsCatalog.get(code.trim().toUpperCase());
+    if (!station) return false;
+    const catalogNet = String(station.network || '').toUpperCase();
+    const net = network.trim().toUpperCase();
+    return catalogNet === net || (isMexicanIGNetwork(catalogNet) && isMexicanIGNetwork(net));
   }
 
   private loadStationsCatalog(): void {
@@ -510,7 +523,13 @@ export class SeedLinkService {
       return;
     }
     if (packetTimeMs > Date.now() + 30000) {
-      console.warn(`[SeedLinkService] Paquete descartado: timestamp futuro para ${streamKey}`);
+      // Una estación con el reloj adelantado manda así cada paquete: se avisa una vez cada 10 minutos
+      this.futureClockWarnings ??= new Map();
+      const lastWarn = this.futureClockWarnings.get(streamKey) ?? 0;
+      if (Date.now() - lastWarn > 600_000) {
+        this.futureClockWarnings.set(streamKey, Date.now());
+        console.warn(`[SeedLinkService] Paquetes descartados: el reloj de ${streamKey} va ${Math.round((packetTimeMs - Date.now()) / 1000)} s adelantado`);
+      }
       return;
     }
     const sampleRate = record.sampleRate || 20;
@@ -531,7 +550,10 @@ export class SeedLinkService {
       (record.channel.length >= 2 && record.channel[1] === 'N');
 
     const chanPrefix2 = record.channel.slice(0, 2);
-    const primaryChanMeta = stMeta?.channels?.find((c: any) => c.code === record.channel) ||
+    // Calibración del canal: con su código de ubicación si la estación tiene dos sensores con el mismo canal
+    const recordLocation = (record.location || '').trim();
+    const primaryChanMeta = stMeta?.channels?.find((c: any) => c.code === record.channel && String(c.locationCode ?? '').trim() === recordLocation) ||
+      stMeta?.channels?.find((c: any) => c.code === record.channel) ||
       stMeta?.channels?.find((c: any) => c.code && c.code.slice(0, 2) === chanPrefix2) || {
       code: record.channel,
       sensitivity: isChanAccel
@@ -577,6 +599,14 @@ export class SeedLinkService {
     const receptionBlocked = reception.gate === 'BLOCKED';
     const effectiveTriggered = isBackfill || receptionBlocked ? false : processed.staLta.triggered;
 
+    // Cada estación se mide con su mejor canal: el ruido de su acelerómetro no tapa a su sismómetro
+    const quality = channelQuality(record.channel, primaryChanMeta.inputType);
+    const strongMotionGal = Math.max(STRONG_MOTION_GAL, processed.staLta.minPgaGal || 0);
+    if (!(this.bestChannels ??= new BestChannelTracker()).accept(cleanStation, record.channel, quality, processed.pga, now, strongMotionGal, !receptionBlocked)) return;
+    // La intensidad solo se muestra cuando el movimiento supera el ruido que el calibrador aprendió de ese canal: un
+    // acelerómetro ruidoso no marca intensidad estando quieto
+    const shownIntensity = processed.pga >= (processed.staLta.minPgaGal || 0) ? processed.intensityMMI : 0;
+
     // Amplitud máxima en esta trama
     let maxAmp = 0;
     for (let i = 0; i < record.samples.length; i++) {
@@ -606,7 +636,7 @@ export class SeedLinkService {
         delaySec,
         pga: processed.pga,
         pgaStr: processed.pgaStr,
-        intensity: processed.intensityMMI,
+        intensity: shownIntensity,
         lastPacketTime: processed.endTime,
         lastReceivedWallTime: now,
         staLtaRatio: processed.staLta.ratio,
@@ -620,12 +650,8 @@ export class SeedLinkService {
     } else {
       state.network = resolvedNetwork;
       state.fullCode = `${resolvedNetwork}.${cleanStation}`;
-      const isNewHighRate = record.channel.startsWith('HH') || record.channel.startsWith('EH') || record.channel.startsWith('HN') || (record.sampleRate && record.sampleRate >= 50);
-      const isCurrentLowRate = (!state.primaryChannel || state.primaryChannel.startsWith('BH') || (state.sampleRate && state.sampleRate < 50));
-      if (isNewHighRate || isCurrentLowRate) {
-        state.primaryChannel = record.channel;
-        state.sampleRate = record.sampleRate || state.sampleRate;
-      }
+      // Solo llegan aquí los paquetes de su mejor canal (o de su acelerómetro en una sacudida fuerte)
+      state.primaryChannel = record.channel;
       state.lat = rawLat;
       state.lon = rawLon;
       state.acceleration = processed.pga;
@@ -638,7 +664,7 @@ export class SeedLinkService {
       state.delaySec = delaySec;
       state.pga = processed.pga;
       state.pgaStr = processed.pgaStr;
-      state.intensity = processed.intensityMMI;
+      state.intensity = shownIntensity;
       state.lastPacketTime = processed.endTime;
       state.lastReceivedWallTime = now;
       state.staLtaRatio = processed.staLta.ratio;
@@ -696,7 +722,7 @@ export class SeedLinkService {
       ampStr: processed.amplitudeStr,
       delay: delayStr,
       delaySec,
-      intensity: processed.intensityMMI,
+      intensity: shownIntensity,
       staLta: { ...processed.staLta, ratios: undefined },
       noiseClass: processed.noise.noiseClass,
       status: state.status,

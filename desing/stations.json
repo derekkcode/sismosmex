@@ -3984,13 +3984,13 @@
     "lat": 32.3131,
     "lon": -116.6636,
     "alt": 1250,
-    "channelCount": 2,
+    "channelCount": 3,
     "channels": [
       {
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 497822400,
         "inputType": "VELOCITY"
       },
       {
@@ -3999,6 +3999,13 @@
         "sampleRate": 20,
         "sensitivity": 629145000,
         "inputType": "VELOCITY"
+      },
+      {
+        "code": "HNZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 634524,
+        "inputType": "ACCELERATION"
       }
     ],
     "primaryChannel": "HHZ",
@@ -4021,14 +4028,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 918482328,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 630930,
         "inputType": "ACCELERATION"
       },
       {
@@ -4059,14 +4066,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 917911116,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 641725,
         "inputType": "ACCELERATION"
       },
       {
@@ -4091,14 +4098,21 @@
     "lat": 19.32966,
     "lon": -99.17807,
     "alt": 2280,
-    "channelCount": 1,
+    "channelCount": 2,
     "channels": [
       {
         "code": "BHZ",
         "locationCode": "00",
         "sampleRate": 20,
-        "sensitivity": 629145000,
+        "sensitivity": 5664120000,
         "inputType": "VELOCITY"
+      },
+      {
+        "code": "HNZ",
+        "locationCode": "00",
+        "sampleRate": 100,
+        "sensitivity": 855386,
+        "inputType": "ACCELERATION"
       }
     ],
     "primaryChannel": "BHZ",
@@ -4128,21 +4142,21 @@
         "code": "BHZ",
         "locationCode": "10",
         "sampleRate": 20,
-        "sensitivity": 629145000,
+        "sensitivity": 5462720000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "20",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427979,
         "inputType": "ACCELERATION"
       },
       {
         "code": "HHZ",
         "locationCode": "10",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 32628300000,
         "inputType": "VELOCITY"
       }
     ],
@@ -4166,21 +4180,21 @@
         "code": "BHZ",
         "locationCode": "00",
         "sampleRate": 20,
-        "sensitivity": 628460000,
+        "sensitivity": 1983070000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 628460000,
+        "sensitivity": 2447800000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 1000000,
+        "sensitivity": 427979,
         "inputType": "ACCELERATION"
       }
     ],
@@ -4198,13 +4212,20 @@
     "lat": 28.944,
     "lon": -113.562,
     "alt": 35,
-    "channelCount": 1,
+    "channelCount": 2,
     "channels": [
       {
         "code": "BHZ",
         "locationCode": "",
         "sampleRate": 20,
         "sensitivity": 629145000,
+        "inputType": "VELOCITY"
+      },
+      {
+        "code": "HHZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 931677000,
         "inputType": "VELOCITY"
       }
     ],
@@ -4562,14 +4583,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -4600,14 +4621,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -5568,14 +5589,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -5613,7 +5634,7 @@
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 79664.1,
         "inputType": "ACCELERATION"
       },
       {
@@ -5682,14 +5703,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -5834,14 +5855,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -5872,7 +5893,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 2235530000,
         "inputType": "VELOCITY"
       },
       {
@@ -5910,14 +5931,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -5948,14 +5969,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -5986,14 +6007,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -6024,14 +6045,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -6069,7 +6090,7 @@
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 79664.1,
         "inputType": "ACCELERATION"
       },
       {
@@ -6107,7 +6128,7 @@
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 79664.1,
         "inputType": "ACCELERATION"
       },
       {
@@ -6138,14 +6159,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -6297,7 +6318,7 @@
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 79664.1,
         "inputType": "ACCELERATION"
       },
       {
@@ -6328,7 +6349,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 2235530000,
         "inputType": "VELOCITY"
       },
       {
@@ -6404,14 +6425,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -6601,7 +6622,7 @@
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 79664.1,
         "inputType": "ACCELERATION"
       },
       {
@@ -6632,14 +6653,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -6784,7 +6805,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 2235530000,
         "inputType": "VELOCITY"
       },
       {
@@ -6822,14 +6843,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -6860,14 +6881,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 315126000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 427819,
         "inputType": "ACCELERATION"
       },
       {
@@ -7088,7 +7109,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 480400000,
         "inputType": "VELOCITY"
       },
       {
@@ -7544,7 +7565,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 480400000,
         "inputType": "VELOCITY"
       },
       {
@@ -7602,7 +7623,7 @@
     ],
     "primaryChannel": "HHZ",
     "source": "MARN / INETER SeedLink",
-    "work": true
+    "work": false
   },
   {
     "network": "SV",
@@ -7880,13 +7901,13 @@
     "lat": 14.4194,
     "lon": -89.3622,
     "alt": 2180,
-    "channelCount": 3,
+    "channelCount": 5,
     "channels": [
       {
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 480400000,
         "inputType": "VELOCITY"
       },
       {
@@ -7902,6 +7923,20 @@
         "sampleRate": 20,
         "sensitivity": 629145000,
         "inputType": "VELOCITY"
+      },
+      {
+        "code": "BLZ",
+        "locationCode": "",
+        "sampleRate": 20,
+        "sensitivity": 427894,
+        "inputType": "ACCELERATION"
+      },
+      {
+        "code": "HLZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 427894,
+        "inputType": "ACCELERATION"
       }
     ],
     "primaryChannel": "HHZ",
@@ -7924,7 +7959,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 480400000,
         "inputType": "VELOCITY"
       },
       {
@@ -8000,14 +8035,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 748930000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 1019950,
         "inputType": "ACCELERATION"
       },
       {
@@ -8038,14 +8073,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 301720000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 204000,
         "inputType": "ACCELERATION"
       },
       {
@@ -8190,7 +8225,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 480400000,
         "inputType": "VELOCITY"
       },
       {
@@ -8494,7 +8529,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 301720000,
         "inputType": "VELOCITY"
       },
       {
@@ -8754,7 +8789,7 @@
     "lat": 13.6845,
     "lon": -89.2361,
     "alt": 890,
-    "channelCount": 3,
+    "channelCount": 5,
     "channels": [
       {
         "code": "HHZ",
@@ -8776,6 +8811,20 @@
         "sampleRate": 20,
         "sensitivity": 629145000,
         "inputType": "VELOCITY"
+      },
+      {
+        "code": "BLZ",
+        "locationCode": "",
+        "sampleRate": 20,
+        "sensitivity": 427894,
+        "inputType": "ACCELERATION"
+      },
+      {
+        "code": "HLZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 427894,
+        "inputType": "ACCELERATION"
       }
     ],
     "primaryChannel": "HHZ",
@@ -9254,7 +9303,7 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 301720000,
         "inputType": "VELOCITY"
       },
       {
@@ -9406,14 +9455,14 @@
         "code": "HHZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 629145000,
+        "sensitivity": 748930000,
         "inputType": "VELOCITY"
       },
       {
         "code": "HNZ",
         "locationCode": "",
         "sampleRate": 100,
-        "sensitivity": 400000,
+        "sensitivity": 1019950,
         "inputType": "ACCELERATION"
       },
       {
@@ -10182,7 +10231,7 @@
     "lat": 32.135,
     "lon": -115.2843,
     "alt": 16,
-    "channelCount": 2,
+    "channelCount": 3,
     "channels": [
       {
         "code": "HHZ",
@@ -10197,6 +10246,13 @@
         "sampleRate": 20,
         "sensitivity": 271641700,
         "inputType": "VELOCITY"
+      },
+      {
+        "code": "HNZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 184820,
+        "inputType": "ACCELERATION"
       }
     ],
     "primaryChannel": "HHZ",
@@ -10213,7 +10269,7 @@
     "lat": 31.3398,
     "lon": -116.2384,
     "alt": 135,
-    "channelCount": 2,
+    "channelCount": 3,
     "channels": [
       {
         "code": "HHZ",
@@ -10228,6 +10284,13 @@
         "sampleRate": 20,
         "sensitivity": 929668800,
         "inputType": "VELOCITY"
+      },
+      {
+        "code": "HNZ",
+        "locationCode": "",
+        "sampleRate": 100,
+        "sensitivity": 642252,
+        "inputType": "ACCELERATION"
       }
     ],
     "primaryChannel": "HHZ",

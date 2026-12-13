@@ -9,8 +9,15 @@ import net from 'net';
 import { EventEmitter } from 'events';
 import { SEEDLINK_SERVERS, SeedLinkServerDefinition, SeedLinkServerStatus } from './server-list';
 import { parseMiniSeedRecord, MiniSeedRecord } from './miniseed';
+import { discoverLiveStations, stationsToSubscribe, type StationKey } from './stream-discovery';
 
 const SL_MAGIC = Buffer.from('SL');
+// Cada cuánto se vuelve a preguntar a un servidor qué estaciones transmite (si no respondió, se reintenta antes)
+const DISCOVERY_REFRESH_MS = 6 * 3600_000;
+const DISCOVERY_RETRY_MS = 30 * 60_000;
+
+/** Si una estación está en el catálogo del monitor (con coordenadas y calibración) */
+export type KnownStation = (net: string, code: string) => boolean;
 
 /**
  * Estaciones expresamente excluidas de conexión SeedLink (Isla Socorro H06E, SV.TECD, Quepos y Upala)
@@ -51,8 +58,12 @@ export class SeedLinkWorker extends EventEmitter {
   private bytesInWindow: number = 0;
   private bitrateInterval: NodeJS.Timeout | null = null;
   private isDestroyed: boolean = false;
+  // Estaciones que el servidor dijo transmitir la última vez que se le preguntó (null: no respondió)
+  private liveStations: StationKey[] | null = null;
+  private nextDiscoveryMs = 0;
+  private discovering = false;
 
-  constructor(server: SeedLinkServerDefinition) {
+  constructor(server: SeedLinkServerDefinition, private readonly isKnownStation: KnownStation = () => true) {
     super();
     this.server = server;
   }
@@ -90,6 +101,23 @@ export class SeedLinkWorker extends EventEmitter {
     this.currentStation = null;
     this.rxBuffer = Buffer.alloc(0);
     this.handshakeBuffer = '';
+
+    // Un servidor con varias estaciones: antes de suscribirse se le pregunta qué está transmitiendo
+    if (!this.server.stationCode && Date.now() >= this.nextDiscoveryMs) {
+      if (this.discovering) return;
+      this.discovering = true;
+      void discoverLiveStations(this.server.host, this.server.port).then((live) => {
+        this.discovering = false;
+        this.nextDiscoveryMs = Date.now() + (live ? DISCOVERY_REFRESH_MS : DISCOVERY_RETRY_MS);
+        if (live) {
+          this.liveStations = live;
+          const known = live.filter((s) => this.isKnownStation(s.net, s.code)).length;
+          console.log(`[SeedLinkWorker:${this.server.name}] Transmite ${live.length} estaciones; ${known} están en el catálogo.`);
+        }
+        if (!this.isDestroyed) this.connect(force);
+      });
+      return;
+    }
 
     const socket = new net.Socket();
     this.socket = socket;
@@ -386,10 +414,12 @@ export class SeedLinkWorker extends EventEmitter {
       this.stationQueue = [];
     }
 
-    // Filtrar explícitamente cualquier estación excluida (Isla Socorro H06E y SV.TECD)
-    this.stationQueue = this.stationQueue.filter(
-      (s) => !EXCLUDED_SEEDLINK_STATIONS.has(s.code) && !EXCLUDED_SEEDLINK_STATIONS.has(`${s.net}.${s.code}`)
-    );
+    // Las estaciones del catálogo que el servidor transmite ahora (la lista fija solo si no respondió), sin las
+    // excluidas (Isla Socorro H06E y SV.TECD)
+    const excluded = (netCode: string, code: string) => EXCLUDED_SEEDLINK_STATIONS.has(code) || EXCLUDED_SEEDLINK_STATIONS.has(`${netCode}.${code}`);
+    this.stationQueue = this.server.stationCode
+      ? this.stationQueue.filter((s) => !excluded(s.net, s.code))
+      : stationsToSubscribe(this.liveStations, this.stationQueue, this.isKnownStation, excluded);
   }
 
   private sendNextSubscription(lastChunk?: Buffer): void {
@@ -535,14 +565,14 @@ export class SeedLinkWorker extends EventEmitter {
 export class SeedLinkMultiPool extends EventEmitter {
   private workers: Map<string, SeedLinkWorker> = new Map();
 
-  constructor() {
+  constructor(private readonly isKnownStation: KnownStation = () => true) {
     super();
     this.initializeWorkers();
   }
 
   private initializeWorkers(): void {
     for (const s of SEEDLINK_SERVERS) {
-      const worker = new SeedLinkWorker(s);
+      const worker = new SeedLinkWorker(s, this.isKnownStation);
       worker.on('packet', (data: PacketEventPayload) => {
         this.emit('packet', data);
       });
