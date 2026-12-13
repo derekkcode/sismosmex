@@ -501,5 +501,5 @@ test('en un sismo real, las estaciones lejanas que alcanza la P antes que el fre
   engine.state.activeEvent.pRadiusKm = 300;
   assert.deepEqual(shake(at('C', 420), 3), [], 'a 420 km con el frente en 300 km: es el mismo sismo');
   assert.deepEqual(shake(at('D', 30), 5), [5], 'una intensidad mayor sí pulsa');
-  assert.deepEqual(shake(at('LEJOS', 1500), 2), [2], 'muy lejos de la onda es otro movimiento');
+  assert.deepEqual(shake(at('LEJOS', 1500), 2), [], 'muy lejos de la onda y sola: es su ruido, no pulsa');
 });

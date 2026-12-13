@@ -11,7 +11,7 @@ import { WebSocketServer, WebSocket } from 'ws';
 import { SeedLinkMultiPool, PacketEventPayload } from './multi-pool';
 import { SeedLinkServerStatus, SEEDLINK_SERVERS } from './server-list';
 import { SeismicDspEngine, ProcessedPacketResult, isRaspberryShake, isMexicanIGNetwork, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp';
-import { BestChannelTracker, channelQuality, STRONG_MOTION_GAL } from './channel-choice';
+import { BestChannelTracker, channelQuality, isRealShaking, STRONG_MOTION_GAL } from './channel-choice';
 import { MiniSeedRecord } from './miniseed';
 import { TsunamiService } from '../tsunami/tsunami-service';
 import { SeismicDetectorEngine, generateDisplayId } from './detector';
@@ -69,6 +69,7 @@ export interface LiveStationState {
   packetCount: number;
   serverSource: string;
   noiseClass?: string;
+  shaking?: boolean; // sacudida que no es el ruido de su canal (sin ella el mapa la muestra en reposo)
 }
 
 /**
@@ -600,12 +601,21 @@ export class SeedLinkService {
     const effectiveTriggered = isBackfill || receptionBlocked ? false : processed.staLta.triggered;
 
     // Cada estación se mide con su mejor canal: el ruido de su acelerómetro no tapa a su sismómetro
-    const quality = channelQuality(record.channel, primaryChanMeta.inputType);
-    const strongMotionGal = Math.max(STRONG_MOTION_GAL, processed.staLta.minPgaGal || 0);
-    if (!(this.bestChannels ??= new BestChannelTracker()).accept(cleanStation, record.channel, quality, processed.pga, now, strongMotionGal, !receptionBlocked)) return;
-    // La intensidad solo se muestra cuando el movimiento supera el ruido que el calibrador aprendió de ese canal: un
-    // acelerómetro ruidoso no marca intensidad estando quieto
-    const shownIntensity = processed.pga >= (processed.staLta.minPgaGal || 0) ? processed.intensityMMI : 0;
+    const quality = channelQuality(record.channel, primaryChanMeta.inputType, sampleRate);
+    // El acelerómetro cuenta con una sacudida muy por encima de su propio ruido
+    const strongMotionGal = Math.max(STRONG_MOTION_GAL, processed.noise.strongMotionGal || 0, processed.staLta.minPgaGal || 0);
+    const channelId = recordLocation ? `${recordLocation}.${record.channel}` : record.channel;
+    if (!(this.bestChannels ??= new BestChannelTracker()).accept(cleanStation, channelId, quality, processed.pga, now, strongMotionGal, !receptionBlocked)) return;
+    // La estación solo marca sacudida (color, anillo e intensidad en el mapa) con movimiento que no es el ruido de su
+    // canal. Lo que llega atrasado (recuperación de traza) o con la recepción bloqueada tampoco cuenta
+    const shaking = !isBackfill && !receptionBlocked && isRealShaking({
+      pga: processed.pga,
+      triggered: processed.staLta.triggered || processed.staLta.triggeredInPacket,
+      minPgaGal: processed.staLta.minPgaGal,
+      strongMotionGal: processed.noise.strongMotionGal,
+      quarantined: processed.noise.quarantined,
+    });
+    const shownIntensity = shaking ? processed.intensityMMI : 0;
 
     // Amplitud máxima en esta trama
     let maxAmp = 0;
@@ -637,6 +647,7 @@ export class SeedLinkService {
         pga: processed.pga,
         pgaStr: processed.pgaStr,
         intensity: shownIntensity,
+        shaking,
         lastPacketTime: processed.endTime,
         lastReceivedWallTime: now,
         staLtaRatio: processed.staLta.ratio,
@@ -665,6 +676,7 @@ export class SeedLinkService {
       state.pga = processed.pga;
       state.pgaStr = processed.pgaStr;
       state.intensity = shownIntensity;
+      state.shaking = shaking;
       state.lastPacketTime = processed.endTime;
       state.lastReceivedWallTime = now;
       state.staLtaRatio = processed.staLta.ratio;
@@ -723,6 +735,7 @@ export class SeedLinkService {
       delay: delayStr,
       delaySec,
       intensity: shownIntensity,
+      shaking,
       staLta: { ...processed.staLta, ratios: undefined },
       noiseClass: processed.noise.noiseClass,
       status: state.status,

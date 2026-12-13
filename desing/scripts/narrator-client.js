@@ -947,13 +947,14 @@ export class SeismicNarratorClient {
       });
       return;
     }
-    if (kind !== 'final') {
+    if (kind !== 'final' && kind !== 'ssn') {
       this.speak(t('narr.eew.first', { region, intensity }), { category: 'boletin', shareKey: `eew:${id}`, shareWindowMs: 60000 });
       return;
     }
 
+    // 'ssn': la información del Servicio Sismológico Nacional que actualizó el reporte, con su hora, epicentro y magnitud
     const time = new Date(event.startTimeEpoch || event.timeEpoch || Date.now());
-    const phrase = t('narr.info.final', {
+    const phrase = t(kind === 'ssn' ? 'narr.info.ssn' : 'narr.info.final', {
       time: t('narr.info.time', this.spokenClock(time)),
       intensity,
       tsunami: event.tsunamiActive ? t('narr.info.tsunami') : '',
@@ -962,7 +963,7 @@ export class SeismicNarratorClient {
       depth: Math.round(event.depth ?? 15),
       mag: mag.toFixed(1),
     });
-    this.speak(phrase, { category: 'boletin', shareKey: `info:${id}:${mag.toFixed(1)}`, shareWindowMs: 60000 });
+    this.speak(phrase, { category: 'boletin', shareKey: `${kind === 'ssn' ? 'ssn' : 'info'}:${id}:${mag.toFixed(1)}`, shareWindowMs: 60000 });
   }
 
   /** "frente a la costa de Guerrero" (epicentro en el mar) o "en Oaxaca" (en tierra) */

@@ -71,6 +71,7 @@ export interface ProcessedPacketResult {
     penalty: number;
     medianPga: number; // gal, mediana del pico por paquete en reposo
     highPga: number; // gal, cuantil 99.5 % del ruido
+    strongMotionGal: number; // gal, sacudida muy por encima del ruido del canal
     spikesRemoved: number; // muestras aisladas (agujas) reemplazadas en el paquete
   };
 }
@@ -1208,6 +1209,7 @@ export class SeismicDspEngine {
         penalty: Number(thr.penalty.toFixed(2)),
         medianPga: Number(thr.medianPga.toFixed(5)),
         highPga: Number(thr.highPga.toFixed(5)),
+        strongMotionGal: Number(thr.strongMotionGal.toFixed(4)),
         spikesRemoved: despiked.removed,
       },
     };

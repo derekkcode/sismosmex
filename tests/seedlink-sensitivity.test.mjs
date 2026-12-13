@@ -160,3 +160,36 @@ test('millisecond rounding does not discard a contiguous packet or admit a real 
   service.handleIncomingMiniSeedRecord('test', highRate(startMs + 9));
   assert.deepEqual(processedStarts, [new Date(startMs).toISOString()]);
 });
+
+test('a noisy accelerometer that always vibrates shows no shaking or intensity; a jolt far above its noise does', () => {
+  const startMs = Date.now() - 60000;
+  const sent = [];
+  const service = Object.create(SeedLinkService.prototype);
+  service.stationsCatalog = new Map([['RUIDO', {
+    lat: 14.8, lon: -91.5, network: 'GI',
+    channels: [{ code: 'HNZ', sensitivity: 100000, inputType: 'ACCELERATION' }],
+  }]]);
+  service.liveStates = new Map();
+  service.streamLastPacketTime = new Map();
+  service.receptionQc = { observe: () => ({ gate: 'OK', transition: false }) };
+  // Lo que el calibrador aprendió de un acelerómetro muy ruidoso
+  const noisy = { ...createNoise().getThresholds(), ratioThreshold: 6, minPgaGal: 1.2, strongMotionGal: 9, noiseClass: 'VERY_NOISY', highPga: 1.5 };
+  service.dsp = new SeismicDspEngine({ noiseCalibrator: { ...createNoise(), getThresholds: () => noisy } });
+  service.detector = { processStationTelemetry: () => {}, clearStationTrigger: () => {} };
+  service.publishWaveform = () => {};
+  service.broadcastWebSocket = (message) => sent.push(message);
+  const send = (packet, amplitude) => service.handleIncomingMiniSeedRecord('test', {
+    station: 'RUIDO', network: 'GI', channel: 'HNZ', sampleRate: 100,
+    startTime: { isoTime: new Date(startMs + packet * 100).toISOString() },
+    samples: Int32Array.from({ length: 10 }, (_, i) => Math.round(amplitude * Math.sin(2 * Math.PI * 5 * (packet * 10 + i) / 100))),
+  });
+
+  for (let packet = 0; packet < 400; packet++) send(packet, 2000); // unos 2 gal todo el tiempo
+  const resting = sent.slice(-50);
+  assert.ok(resting.every((m) => m.pga > 1.2), 'su ruido pasa de 1.2 gal');
+  assert.ok(resting.every((m) => m.shaking === false && m.intensity === 0), 'pero no es una sacudida');
+  assert.equal(service.liveStates.get('RUIDO').shaking, false);
+
+  for (let packet = 400; packet < 420; packet++) send(packet, 20000); // un golpe de unos 20 gal
+  assert.ok(sent.slice(-20).some((m) => m.shaking === true && m.intensity >= 3), 'un golpe muy por encima de su ruido sí');
+});

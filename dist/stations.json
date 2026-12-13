@@ -12349,7 +12349,7 @@
         "code": "EHZ",
         "locationCode": "00",
         "sampleRate": 100,
-        "sensitivity": 427550,
+        "sensitivity": 2321970000,
         "inputType": "VELOCITY"
       }
     ],
@@ -16230,7 +16230,7 @@
     "lat": 10.645,
     "lon": -85.5528,
     "alt": 82,
-    "channelCount": 2,
+    "channelCount": 1,
     "channels": [
       {
         "code": "EHZ",
@@ -16238,13 +16238,6 @@
         "sampleRate": 100,
         "sensitivity": 300000000,
         "inputType": "VELOCITY"
-      },
-      {
-        "code": "ENZ",
-        "locationCode": "",
-        "sampleRate": 100,
-        "sensitivity": 2280,
-        "inputType": "ACCELERATION"
       }
     ],
     "primaryChannel": "EHZ",

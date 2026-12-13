@@ -88,6 +88,7 @@ test('cada intensidad suena con su archivo: VIII o más con mm_9_10', () => {
   assert.equal(intensitySoundId(2.4), 'mm2', 'se redondea igual que la intensidad que se muestra');
 
   const engine = createEngine();
+  engine.setCandidateEstimate({ lat: 16.9, lon: -99.6, elapsedMs: 20_000 }); // el posible sismo que ya ubicó el servidor
   let now = 0;
   const shake = (code, lat, intensity) => {
     engine.checkAndTriggerStationIntensityPulse({ code, fullCode: `IG.${code}`, network: 'IG', lat, lon: -99.6, staLtaRatio: 8, triggered: true }, intensity, 30);
@@ -128,6 +129,7 @@ test('si una estación llega a VIII o más antes de confirmarse el sismo, mm_9_1
   t.mock.method(console, 'log', () => {});
   const engine = createEngine();
   const near = { code: 'CERCA', fullCode: 'IG.CERCA', network: 'IG', lat: 16.85, lon: -99.6, staLtaRatio: 20, triggered: true };
+  engine.setCandidateEstimate({ lat: 16.8, lon: -99.6, elapsedMs: 15_000 }); // el posible sismo que ya ubicó el servidor
   const shake = (intensity) => {
     engine.checkAndTriggerStationIntensityPulse(near, intensity, 300);
     engine.firePendingPulses(now += 1500);

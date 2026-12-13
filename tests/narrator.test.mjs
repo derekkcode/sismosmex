@@ -241,3 +241,18 @@ test('si el navegador bloquea el audio se avisa, y el aviso se repite con el pri
   assert.deepEqual(heard, ['Sismo detectado']);
   assert.deepEqual(states, [true, false]);
 });
+
+test('con la actualización del SSN, el narrador lee la información del Servicio Sismológico Nacional', () => {
+  const client = new SeismicNarratorClient();
+  const said = [];
+  client.speak = (text) => said.push(text);
+  client.announceBulletin({
+    id: 'eq-3', timeEpoch: new Date(2026, 11, 13, 9, 5).getTime(), magnitude: 4.8, depth: 16,
+    location: '12 km al Sur de Pinotepa Nacional, Oax', intensity: 4, region: { name: 'Oaxaca', offshore: false },
+  }, 'ssn');
+  assert.deepEqual(said, [
+    'Información del Servicio Sismológico Nacional. Alrededor de las nueve horas con cinco minutos, se registró un sismo '
+      + 'con una intensidad máxima observada de cuatro. El epicentro se localiza a 12 kilómetros al Sur de Pinotepa Nacional, '
+      + 'Oaxaca, la profundidad es de 16 kilómetros, y la magnitud, que indica el tamaño del sismo, es de 4.8.',
+  ]);
+});

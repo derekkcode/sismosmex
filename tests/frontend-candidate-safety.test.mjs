@@ -111,6 +111,8 @@ test('a motion pulses once, and again only when some station records a higher in
   engine.audioManager.playStationIntensityPulseSound = (_tier, intensity) => sounds.push(intensity);
   const station = (code, lat) => ({ code, fullCode: `IG.${code}`, network: 'IG', lat, lon: -99.6, staLtaRatio: 8, triggered: true });
   const [a, b, c, remote] = [station('A', 16.8), station('B', 17.5), station('C', 18.2), station('R', 27)];
+  // El servidor ubicó un posible sismo entre A, B y C: su movimiento no es el ruido de una estación sola
+  engine.setCandidateEstimate({ lat: 17.5, lon: -99.6, elapsedMs: 30_000 });
   const shake = (st, intensity) => {
     const before = engine.stationPulses.length;
     engine.checkAndTriggerStationIntensityPulse(st, intensity, 5);
@@ -139,7 +141,7 @@ test('a motion pulses once, and again only when some station records a higher in
   // El sismo que se declara es ese mismo movimiento; otro a mil kilómetros es distinto
   engine.triggerEvent({ id: 'real-4', latitude: 16.8, longitude: -99.6, depth: 10, magnitude: 4.1, status: 'PRELIMINARY', isAlert: false });
   assert.equal(shake(a, 4), 0);
-  assert.equal(shake(remote, 1), 1);
+  assert.equal(shake(remote, 1), 0, 'a mil kilómetros, sin nada que la respalde, es el ruido de esa estación');
   const distant = station('D', 22.5);
   engine.state.activeEvent.pRadiusKm = 700; // la onda del sismo ya llegó a esta estación: es el mismo movimiento
   assert.equal(shake(distant, 2), 0);
@@ -148,9 +150,11 @@ test('a motion pulses once, and again only when some station records a higher in
   // Una estación que no deja de vibrar no repite el pulso; tras un minuto en calma, sí es otro movimiento
   for (let i = 0; i < 10; i++) {
     now += 30_000;
+    engine.setCandidateEstimate({ lat: 16.8, lon: -99.6, elapsedMs: 10_000 });
     assert.equal(shake(a, 1), 0);
   }
   now += 61_000;
+  engine.setCandidateEstimate({ lat: 16.8, lon: -99.6, elapsedMs: 10_000 });
   assert.equal(shake(a, 1), 1);
 });
 
@@ -401,4 +405,120 @@ test('the Swarm viewer marks the P and S waves of active quakes and forgets a ca
   engine.state.activeEvents = [];
   manager.keepStationArrivals({ id: 'eq-1', timeEpoch: originMs, stations: [] });
   assert.deepEqual(manager.swarmPhases(), []);
+});
+
+test('a lone noisy station neither pulses nor sounds; the stations of a located possible quake do', (t) => {
+  let now = 1000;
+  t.mock.method(performance, 'now', () => now);
+  const manager = Object.create(SeedLinkUIManager.prototype);
+  const engine = createEngine();
+  manager.engine = engine;
+  const sounds = [];
+  engine.audioManager.playStationIntensityPulseSound = (_tier, intensity) => sounds.push(intensity);
+  // Una estación urbana con trenes de vibración: dispara su STA/LTA, pero ninguna otra la acompaña
+  const lolo = { code: 'LOLO', fullCode: 'SV.LOLO', network: 'SV', lat: 13.69, lon: -89.2, staLtaRatio: 60, triggered: true };
+  for (let i = 0; i < 5; i++) {
+    engine.checkAndTriggerStationIntensityPulse(lolo, 2, 2.9);
+    engine.firePendingPulses(now += 30_000);
+  }
+  assert.equal(engine.stationPulses.length, 0, 'sin pulso');
+  assert.deepEqual(sounds, [], 'y sin sonido');
+
+  // Varias estaciones ruidosas de la ciudad coinciden y el servidor no las puede ubicar: tampoco
+  const candidate = { stationCount: 3, stations: ['SV.INTP', 'SV.LOLO', 'SV.SJTE'], firstTriggerTime: new Date().toISOString() };
+  manager.handleWsMessage({ type: 'seismic_candidate', candidate, serverTime: Date.now() });
+  engine.checkAndTriggerStationIntensityPulse(lolo, 2, 2.9);
+  engine.firePendingPulses(now += 1500);
+  assert.deepEqual(sounds, []);
+
+  // El servidor ya ubicó el posible sismo y su onda alcanzó la estación: entonces sí
+  const estimate = { latitude: 13.7, longitude: -89.25, originTime: new Date(Date.now() - 5000).toISOString() };
+  manager.handleWsMessage({ type: 'seismic_candidate', candidate: { ...candidate, estimate }, serverTime: Date.now() });
+  engine.checkAndTriggerStationIntensityPulse(lolo, 2, 2.9);
+  engine.firePendingPulses(now += 1500);
+  assert.deepEqual(sounds, [2]);
+  // El posible sismo se retira: vuelve a ser una estación sola
+  manager.handleWsMessage({ type: 'seismic_candidate', candidate: null, serverTime: Date.now() });
+  engine.checkAndTriggerStationIntensityPulse(lolo, 4, 9);
+  engine.firePendingPulses(now += 1500);
+  assert.deepEqual(sounds, [2]);
+});
+
+test('without a quake, a station that only vibrates with its usual noise looks at rest and has no ring', () => {
+  const engine = createEngine();
+  const resting = engine.getStationColor({ code: 'QUIETA', network: 'IG', lat: 18, lon: -99, pga: 0.001, int: 0 });
+  // El acelerómetro de QCIX vibra a 2 gal todo el tiempo; el servidor dice que no es una sacudida
+  const noisy = { code: 'QCIX', network: 'GI', lat: 14.8, lon: -91.5, pga: 2.1, int: 0, shaking: false, staLtaRatio: 1.2, triggered: false };
+  assert.equal(engine.getStationColor(noisy), resting, 'su ruido no la pinta');
+  const shaken = engine.getStationColor({ ...noisy, shaking: true });
+  assert.notEqual(shaken, resting, 'una sacudida real sí');
+  assert.equal(engine.getStationColor({ ...noisy, shaking: undefined }), shaken, 'sin el dato del servidor, como antes');
+
+  const strokes = [];
+  const ctx = { save() {}, restore() {}, beginPath() {}, arc() {}, stroke() { strokes.push(1); }, strokeStyle: '', lineWidth: 0 };
+  engine.drawStationStatusRing(ctx, 0, 0, noisy, 4, 0);
+  assert.equal(strokes.length, 0, 'ni anillo');
+  engine.drawStationStatusRing(ctx, 0, 0, { ...noisy, shaking: true, triggered: true, staLtaRatio: 9 }, 4, 0);
+  assert.equal(strokes.length, 1, 'con una sacudida real, anillo');
+
+  engine.state.activeEvent = { id: 'real' };
+  assert.equal(engine.getStationColor(noisy), shaken, 'durante un sismo se ve toda su aceleración');
+});
+
+test('with the SSN update the narrator reads its information once, also when the quake already left the map', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const manager = Object.create(SeedLinkUIManager.prototype);
+  manager.earthquakes = [];
+  manager.engine = createEngine();
+  manager.renderEarthquakeHistory = () => {};
+  const read = [];
+  manager.engine.audioManager.playSsnUpdate = () => {};
+  manager.engine.audioManager.narrateSsnBulletin = (event) => read.push(event);
+  const origin = Date.now() - 400_000; // ya terminó de propagarse
+  const own = {
+    id: 'eq-1', latitude: 16.2, longitude: -98.4, depth: 20, magnitude: 4.6, timeEpoch: origin, maxIntensity: 4,
+    status: 'CONFIRMED', confirmationBasis: 'NETWORK', isLocked: true, reportNumber: 3, location: 'Cerca de Pinotepa Nacional, Oax',
+  };
+  manager.handleEarthquakeDetected(own);
+  assert.equal(read.length, 0, 'el reporte del propio monitor no se lee como del SSN');
+
+  const ssn = { ...own, latitude: 16.25, longitude: -98.31, depth: 16, magnitude: 4.8, magnitudeType: 'M (SSN)', confirmationBasis: 'SSN', location: '12 km al Sur de Pinotepa Nacional, Oax' };
+  manager.handleEarthquakeDetected(ssn);
+  manager.handleEarthquakeDetected(ssn);
+  assert.equal(read.length, 1, 'se lee una sola vez');
+  assert.deepEqual([read[0].magnitude, read[0].depth, read[0].region.name, read[0].intensity], [4.8, 16, 'Oaxaca', 4], 'con los datos del SSN');
+
+  // De un sismo de hace horas ya no
+  const old = { ...own, id: 'eq-old', timeEpoch: Date.now() - 3 * 3600_000 };
+  manager.handleEarthquakeDetected(old);
+  manager.handleEarthquakeDetected({ ...old, confirmationBasis: 'SSN' });
+  assert.equal(read.length, 1);
+});
+
+test('if the quake is still on the map, the SSN information is its final bulletin and nothing is read twice', (t) => {
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const said = [];
+  const run = (reports) => {
+    const manager = Object.create(SeedLinkUIManager.prototype);
+    manager.earthquakes = [];
+    manager.engine = createEngine();
+    manager.engine.focusOnCoordinates = () => {};
+    manager.renderEarthquakeHistory = () => {};
+    Object.assign(manager.engine.audioManager, {
+      playSsnUpdate: () => {},
+      narrateBulletin: (_event, kind) => said.push(kind),
+      narrateSsnBulletin: () => said.push('ssn'),
+    });
+    for (const report of reports) {
+      manager.handleEarthquakeDetected(report);
+      t.mock.timers.tick(5000);
+    }
+    return said.splice(0);
+  };
+  const quake = { id: 'eq-9', latitude: 16.5, longitude: -98.6, depth: 20, magnitude: 5.0, timeEpoch: Date.now() - 20_000, status: 'PRELIMINARY', reportNumber: 1 };
+  const confirmed = { ...quake, status: 'CONFIRMED', confirmationBasis: 'NETWORK', isLocked: true, reportNumber: 2 };
+  const ssn = { ...confirmed, latitude: 16.42, longitude: -98.5, magnitude: 5.2, confirmationBasis: 'SSN' };
+  assert.deepEqual(run([quake, confirmed, ssn]), ['final', 'ssn'], 'el reporte final del monitor y después la información del SSN');
+  assert.deepEqual(run([quake, ssn]), ['ssn'], 'si el SSN llega antes que la confirmación propia, solo se lee la del SSN');
 });

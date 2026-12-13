@@ -1411,7 +1411,8 @@ export class SeedLinkUIManager {
       const prev = this.earthquakes[existingIndex];
       // El SSN publicó su información y el reporte preliminar del monitor pasa a ser el final ajustado
       const fromSsn = (e) => e?.confirmationBasis === 'SSN' && e.isLocked === true;
-      if (fromSsn(event) && !fromSsn(prev)) this.engine.audioManager?.playSsnUpdate?.();
+      const ssnUpdate = fromSsn(event) && !fromSsn(prev);
+      if (ssnUpdate) this.engine.audioManager?.playSsnUpdate?.();
       this.earthquakes[existingIndex] = {
         ...prev,
         ...event,
@@ -1422,6 +1423,8 @@ export class SeedLinkUIManager {
         stationCount: Math.max(prev.stationCount || 0, event.stationCount || 0),
         reportNumber: Math.max(prev.reportNumber || 1, event.reportNumber || 1),
       };
+      // Al terminar ese sonido, el narrador lee la información del SSN
+      if (ssnUpdate) this.engine.narrateSsnUpdate?.(this.earthquakes[existingIndex]);
       this.renderEarthquakeHistory();
 
       // Si el evento ya está activo en el motor, actualizar su estimación dinámica en tiempo real

@@ -124,6 +124,13 @@ const ESTIMATION = {
 // La onda P del mapa avanza a 6 km/s, pero a distancias regionales viaja a ~8 km/s (Pn): `pnFactor` la alcanza
 const MOTION = { windowMs: 60000, linkKm: 300, waveMarginKm: 50, pnFactor: 1.35, candidateSpeedKm: 8 };
 
+// El narrador lee la actualización del SSN de un sismo de las últimas dos horas (las que el servidor compara con el SSN)
+const SSN_NARRATION_MAX_AGE_MS = 2 * 3600_000;
+
+const motionDistanceKm = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
+/** true si la onda P de `ev` (un sismo o el posible sismo) ya alcanzó a la estación */
+const inMotionWave = (ev, station) => motionDistanceKm(ev, station) <= (ev.pRadiusKm || 0) * MOTION.pnFactor + MOTION.waveMarginKm;
+
 // Pulso de la estación que registra un movimiento, o una intensidad mayor que las anteriores de ese movimiento
 const STATION_PULSE = { durationMs: 1200, alpha: 0.6, radiusKm: 65, minHeight: 0.06, maxHeight: 0.2, deferredMaxMs: 120000 }; // límites según el alto del mapa
 
@@ -1315,7 +1322,8 @@ export class SeismicMonitorEngine {
     if (this.playedEventAudio.has(ev.id)) return;
     this.playedEventAudio.add(ev.id);
     this.audioManager.playEarthquakeDeclared();
-    if (ev.isAlert !== false && !ev.isMicro) {
+    // Si el SSN ya lo confirmó, el narrador ya está leyendo su información
+    if (ev.isAlert !== false && !ev.isMicro && !this.narratedSsn?.has(ev.id)) {
       // Como la alerta de la televisión japonesa: dónde fue y la intensidad máxima estimada (o, si ya llegó con su
       // reporte final, la información sísmica completa)
       const final = Boolean(ev.isLocked);
@@ -1340,6 +1348,28 @@ export class SeismicMonitorEngine {
     if (intensity <= last.intensity) return;
     ev.narratedBulletin = { ...last, intensity, at: Date.now() };
     setTimeout(() => this.narrateQuake(ev, 'eew-update'), 800);
+  }
+
+  /**
+   * El SSN actualizó el reporte de un sismo (suena info_origen_terremoto.mp3): el narrador lee su información, aunque
+   * el sismo ya no esté en el mapa. Si sigue en curso, esa es su información final y ya no se lee otra vez
+   */
+  narrateSsnUpdate(event) {
+    if (!event?.id) return;
+    const originMs = Number(event.timeEpoch) || Date.parse(event.time) || 0;
+    if (!originMs || monitorNow() - originMs > SSN_NARRATION_MAX_AGE_MS) return;
+    this.narratedSsn ??= new Set();
+    if (this.narratedSsn.has(event.id)) return;
+    this.narratedSsn.add(event.id);
+    const active = this.state.activeEvents?.find((ev) => ev.id === event.id);
+    if (active) active.narratedBulletin = { intensity: estimatedIntensity(active), ...active.narratedBulletin, at: Date.now(), final: true };
+    const quake = { ...event, lat: Number(event.latitude), lon: Number(event.longitude), mag: Number(event.magnitude) };
+    this.audioManager?.narrateSsnBulletin?.({
+      ...quake,
+      region: this.epicenterRegion(quake),
+      intensity: estimatedIntensity(quake),
+      tsunamiActive: (this.tsunamiAlerts || []).length > 0,
+    });
   }
 
   /** Lo que necesita el narrador de un sismo: dónde fue, su intensidad máxima y si hay avisos de tsunami */
@@ -3786,6 +3816,30 @@ export class SeismicMonitorEngine {
   }
 
   /**
+   * La onda que ya alcanzó a la estación. Las estaciones que alcanzó la onda de un mismo sismo son un solo movimiento,
+   * por lejos que estén entre sí: cada intensidad pulsa una sola vez en todo el sismo. Antes de declararse, el posible
+   * sismo que se está calculando ya reúne a las estaciones que alcanzó. En la simulación, todas son de su sismo
+   */
+  waveAt(station, now) {
+    if (this.scenario) return { id: this.scenario.id };
+    const candidate = this.getCandidateEstimate(now);
+    const candidateWave = candidate && {
+      id: 'posible-sismo', lat: candidate.lat, lon: candidate.lon,
+      pRadiusKm: (Math.max(0, now - candidate.originAt) / 1000) * MOTION.candidateSpeedKm / MOTION.pnFactor,
+    };
+    return this.state.activeEvents?.find((ev) => inMotionWave(ev, station)) ?? (candidateWave && inMotionWave(candidateWave, station) ? candidateWave : null);
+  }
+
+  /**
+   * El movimiento de una estación cuenta si algo más lo respalda: un sismo en curso, o un posible sismo que el servidor
+   * ya ubicó, cuya onda ya la alcanzó. Una estación sola, sin eso, registra su ruido. Un grupo de estaciones que el
+   * servidor aún no puede ubicar tampoco basta: en una ciudad, varias estaciones ruidosas coinciden a veces
+   */
+  isCorroboratedMotion(station, now) {
+    return this.isSimulatedMotion() || Boolean(this.waveAt(station, now));
+  }
+
+  /**
    * Anota la sacudida de una estación. Devuelve su movimiento si merece un pulso: la primera estación, o la que
    * supera la intensidad que ya había alcanzado cualquier otra de ese mismo movimiento. Si no, null.
    */
@@ -3802,19 +3856,10 @@ export class SeismicMonitorEngine {
 
     // Un movimiento termina si en un minuto ninguna estación se suma ni aumenta (una estación ruidosa no lo prolonga)
     if (!this.state.activeEvent) this.motions = this.motions.filter((m) => now - m.lastNewsAt < MOTION.windowMs);
-    const distKm = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
-    // Las estaciones que ya alcanzó la onda de un mismo sismo son un solo movimiento, por lejos que estén entre sí:
-    // cada intensidad pulsa una sola vez en todo el sismo. En la simulación, todas las estaciones son de su sismo
-    const inWave = (ev, other) => distKm(ev, other) <= (ev.pRadiusKm || 0) * MOTION.pnFactor + MOTION.waveMarginKm;
-    // Antes de declararse el sismo, el posible sismo que se está calculando ya reúne a las estaciones que alcanzó
-    const candidate = this.getCandidateEstimate(now);
-    const candidateWave = candidate && {
-      id: 'posible-sismo', lat: candidate.lat, lon: candidate.lon,
-      pRadiusKm: (Math.max(0, now - candidate.originAt) / 1000) * MOTION.candidateSpeedKm / MOTION.pnFactor,
-    };
-    const wave = this.scenario
-      ? { id: this.scenario.id }
-      : this.state.activeEvents?.find((ev) => inWave(ev, station)) ?? (candidateWave && inWave(candidateWave, station) ? candidateWave : null);
+    const distKm = motionDistanceKm;
+    const inWave = inMotionWave;
+    // Las estaciones que ya alcanzó la onda de un mismo sismo (o del posible sismo) son un solo movimiento
+    const wave = this.waveAt(station, now);
     let motion;
     if (wave) {
       motion = this.motions.find((m) => m.quakeId === wave.id);
@@ -3895,8 +3940,12 @@ export class SeismicMonitorEngine {
       return;
     }
 
-    // 3. Un solo pulso por movimiento y por cada intensidad nueva
+    // 3. Sin un sismo ni un posible sismo que lo respalde, una estación sola solo registra su propio ruido: no pulsa ni
+    // suena (un sismo real dispara varias estaciones a la vez y el servidor las reúne)
     const now = performance.now();
+    if (!this.isCorroboratedMotion(station, now)) return;
+
+    // 4. Un solo pulso por movimiento y por cada intensidad nueva
     const motion = this.registerStationMotion(station, intensity, now);
     if (!motion) return;
     motion.pending = { station, intensity, tier };
@@ -3963,6 +4012,9 @@ export class SeismicMonitorEngine {
     const isTriggered = Boolean(isSim ? st.simStaltaTriggered : (st.staltaTriggered || st.triggered));
     const ratio = Number(st.staLtaRatio || (st.staLta && st.staLta.ratio) || 1.0);
     const isSV = SeismicMonitorEngine.isElSalvador(st);
+
+    // Sin sismo en curso, la estación que el servidor no ve sacudirse (vibra con su ruido de siempre) se ve en reposo
+    if (!isSim && !this.state.activeEvent && st.shaking === false) return 0.0;
 
     // Color de aceleración en tiempo real (mantenido para red AM y todas las estaciones):
     // La estación refleja su color de aceleración según el PGA / Intensidad Mercalli
@@ -4098,6 +4150,8 @@ export class SeismicMonitorEngine {
         return; // Ignorada en la UI
       }
     }
+    // Sin sismo en curso, una estación que solo vibra con su ruido de siempre no lleva anillo
+    if (!isSim && !isRealQuake && st.shaking === false) return;
     const currentPga = Number(isSim && st.simPga !== undefined ? st.simPga : (st.pga !== undefined ? st.pga : (st.acceleration || 0)));
     const currentInt = Number(isSim && st.simInt !== undefined ? st.simInt : (st.int !== undefined ? st.int : (st.intensity || 0)));
     const isStTriggered = Boolean(isSim ? st.simStaltaTriggered : (st.triggered || st.staltaTriggered));
@@ -4386,6 +4440,7 @@ export class SeismicMonitorEngine {
     if (st) {
       st.pga = data.pga;
       st.int = data.intensity;
+      if (data.shaking !== undefined) st.shaking = Boolean(data.shaking);
       st.amp = data.pga * 100;
       st.lastPacketTime = data.endTime;
       st.staLtaRatio = data.staLta ? data.staLta.ratio : 1.0;
@@ -4465,6 +4520,7 @@ export class SeismicMonitorEngine {
       if (live) {
         st.pga = live.pga || 0;
         st.int = live.intensity || 0;
+        if (live.shaking !== undefined) st.shaking = Boolean(live.shaking);
         st.amp = live.amp || 0;
         st.lastPacketTime = live.lastPacketTime;
         st.staLtaRatio = live.staLtaRatio || 1.0;

@@ -416,6 +416,20 @@ export class SeismicAudioManager {
     this.narrator.announceBulletin(event, kind);
   }
 
+  /**
+   * La información del SSN que actualizó el reporte de un sismo: se lee al terminar info_origen_terremoto.mp3, aunque
+   * el sismo ya no esté en el mapa
+   */
+  narrateSsnBulletin(event) {
+    if (!this.enabled || !this.narrator) return;
+    const waitMs = this.speakAfterMs - Date.now();
+    if (waitMs > 0) {
+      setTimeout(() => this.narrateSsnBulletin(event), waitMs);
+      return;
+    }
+    this.narrator.announceBulletin(event, 'ssn');
+  }
+
   narrateIntensity(intensityName, regions) {
     if (!this.canNarrateSeismicEvent()) return;
     this.narrator.announceIntensity(intensityName, regions);
