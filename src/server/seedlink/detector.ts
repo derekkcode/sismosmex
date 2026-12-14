@@ -26,7 +26,7 @@ import { GqCandidateCluster, GqPipeline, PipelineChange } from './gq-pipeline.js
 import { GqQuake, GqStation, QuakeRemovalReason } from './gq-cluster.js';
 import { GqStationEvent } from './gq-analysis.js';
 import { greatCircleKm } from './gq-geo.js';
-import { estimateMagnitude, independentSites, markSWaveArrivals, sWaveWindowMs, MagnitudeEstimate } from './magnitude.js';
+import { estimateMagnitude, eventShaking, independentSites, markSWaveArrivals, sWaveWindowMs, MagnitudeEstimate } from './magnitude.js';
 import { resolveLocationName } from './location-names.js';
 import { getSsnHistory } from './ssn-history.js';
 import { ExternalHypocenter, isPickConsistent, matchDetectedEvent, pickResidualSec } from './ssn-confirmation.js';
@@ -666,8 +666,7 @@ export class SeismicDetectorEngine {
     if (!external && mag.magnitude > 0) {
       event.magnitude = wasConfirmed ? Math.max(event.magnitude, mag.magnitude) : mag.magnitude;
     }
-    event.maxPga = Number(Math.max(event.maxPga, mag.maxPga).toFixed(2));
-    event.maxIntensity = Math.max(event.maxIntensity, mag.maxIntensity);
+    this.refreshShaking(event);
     event.sWaveArrivedCount = mag.sWaveArrivedCount;
     event.isSWaveConfirmed = mag.isSWaveConfirmed;
 
@@ -767,7 +766,10 @@ export class SeismicDetectorEngine {
     this.onEventDetectedCallback?.(event);
   }
 
-  /** Acumula los picos de PGA y amplitud en la estación y en el evento; si la magnitud re-estimada sube, la actualiza. */
+  /**
+   * Acumula los picos de PGA y amplitud en la estación y recalcula la sacudida del sismo; si la magnitud re-estimada
+   * sube, la actualiza (salvo la del SSN o el USGS, que es la oficial).
+   */
   private updateEventPeaks(
     event: DetectedEarthquake,
     st: StationTriggerRecord,
@@ -790,23 +792,25 @@ export class SeismicDetectorEngine {
       changed = true;
     }
 
-    if (pga > event.maxPga) {
-      event.maxPga = pga;
-      event.maxIntensity = SeismicDspEngine.pgaToMercalli(pga);
-      changed = true;
-    }
-
     if (!changed) return;
 
     // Re-estimar la magnitud con el pico real de la onda S
+    const external = event.confirmationBasis === 'SSN' || event.confirmationBasis === 'USGS';
     const updatedMag = this.estimateMagnitude(event.stations, event.latitude, event.longitude, event.depth);
-    if (updatedMag.validStationCount > 0 && updatedMag.magnitude > event.magnitude) {
-      console.log(`[Detector:S-Wave] Actualización de pico de onda S para evento ${event.id}: M ${event.magnitude} -> ${updatedMag.magnitude}, PGA ${event.maxPga} -> ${updatedMag.maxPga} gal`);
+    if (!external && updatedMag.validStationCount > 0 && updatedMag.magnitude > event.magnitude) {
+      console.log(`[Detector:S-Wave] Actualización de pico de onda S para evento ${event.id}: M ${event.magnitude} -> ${updatedMag.magnitude}`);
       event.magnitude = updatedMag.magnitude;
-      event.maxIntensity = updatedMag.maxIntensity;
     }
+    this.refreshShaking(event);
     this.scheduleSave();
     this.onEventDetectedCallback?.(event);
+  }
+
+  /** Aceleración e intensidad máximas del sismo, solo con las lecturas creíbles de sus estaciones (`eventShaking`) */
+  private refreshShaking(event: DetectedEarthquake): void {
+    const shaking = eventShaking(event.stations, event.latitude, event.longitude, event.magnitude);
+    event.maxPga = Number(shaking.maxPga.toFixed(2));
+    event.maxIntensity = shaking.maxIntensity;
   }
 
   public estimateMagnitude(
@@ -934,6 +938,8 @@ export class SeismicDetectorEngine {
     event.location = ssn.location || resolveLocationName(ssn.latitude, ssn.longitude);
     event.magnitude = ssn.magnitude;
     event.magnitudeType = 'M (SSN)';
+    // Con el epicentro y la magnitud oficiales cambia lo que cada estación pudo sentir
+    this.refreshShaking(event);
     event.status = 'CONFIRMED';
     event.confirmationBasis = 'SSN';
     event.source = `Detectado por la red y confirmado por el SSN (${event.stationCount} estaciones)`;
@@ -956,7 +962,8 @@ export class SeismicDetectorEngine {
     const nowIso = new Date(nowMs).toISOString();
     const id = `eq-${nowIso.replace(/[-:T.Z]/g, '').slice(0, 17)}-${Math.random().toString(36).slice(2, 6)}`;
     const codes = records.map((r) => `${r.network}.${r.station}`).sort();
-    const maxPga = Number(records.reduce((max, r) => Math.max(max, r.maxPga), 0).toFixed(2));
+    const shaking = eventShaking(records, ssn.latitude, ssn.longitude, ssn.magnitude);
+    const maxPga = Number(shaking.maxPga.toFixed(2));
     const event: DetectedEarthquake = {
       id,
       displayId: generateDisplayId(id),
@@ -970,7 +977,7 @@ export class SeismicDetectorEngine {
       magnitudeType: 'M (SSN)',
       location: ssn.location,
       maxPga,
-      maxIntensity: maxPga > 0 ? Math.max(1, SeismicDspEngine.pgaToMercalli(maxPga)) : 1,
+      maxIntensity: shaking.maxIntensity,
       intensityKnown: maxPga > 0,
       stationCount: records.length,
       stations: records,

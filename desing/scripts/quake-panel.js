@@ -43,12 +43,14 @@ export function quakeCardHtml(ev, number = null) {
   const time = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
   const mag = Number(ev.mag || 0);
   const depth = Math.round(ev.depth ?? 10);
+  // El reporte que ya no cambia (el final del monitor o el del SSN) se marca como final, sin número
+  const report = ev.isLocked || ev.finalized ? t('activity.finalReport') : `${t('activity.report')} #${pad(ev.reportNumber || 1)}`;
 
   return `
     <section class="quake-card${isStrong ? ' is-strong' : ''}">
       <header class="quake-card-head">
         <span class="quake-head-title">${t(isStrong ? 'activity.quakeStrong' : 'activity.quakeDetected')}${number ? ` ${number}` : ''}</span>
-        <span class="quake-head-report">${t('activity.report')} #${pad(ev.reportNumber || 1)}</span>
+        <span class="quake-head-report">${report}</span>
       </header>
       <div class="quake-card-body">
         <div class="quake-place">${escapeHtml(ev.location || t('activity.defaultLocation'))}</div>

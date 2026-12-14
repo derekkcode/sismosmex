@@ -29,6 +29,9 @@ const MIN_NOISE_PGA_GAL = 0.0005;
 // La relación por PGA subestima ~0.9 unidades frente al catálogo en sismos reales; el respaldo la compensa
 const PGA_FALLBACK_OFFSET = 0.9;
 
+// Una estación da la intensidad del sismo solo si su pico al menos duplica su propio ruido previo a la onda P
+const SHAKING_MIN_SNR = 2;
+
 export interface MagnitudeEstimate {
   magnitude: number;
   maxPga: number;
@@ -108,6 +111,55 @@ export function localMagnitudeFromWoodAnderson(waAmpMm: number, hypocentralKm: n
   return Math.log10(waAmpMm) + 1.11 * Math.log10(r / 100.0) + 0.00189 * (r - 100.0) + 3.0;
 }
 
+/** Intensidad Mercalli máxima físicamente esperable según la magnitud: evita intensidades absurdas (IX para un M3.8) */
+export function maxIntensityForMagnitude(magnitude: number): number {
+  return magnitude >= 7.8 ? 9
+    : magnitude >= 7.2 ? 8
+    : magnitude >= 6.5 ? 7
+    : magnitude >= 5.8 ? 6
+    : magnitude >= 5.0 ? 5
+    : magnitude >= 4.2 ? 4
+    : magnitude >= 3.4 ? 3
+    : magnitude >= 2.6 ? 2 : 1;
+}
+
+/**
+ * Intensidad que un sismo puede causar a cierta distancia del epicentro: el mismo tope que usa la interfaz en las
+ * insignias de las estaciones. Una lectura mayor no es del sismo sino de la estación (su ruido o una falla).
+ */
+export function maxIntensityAtDistance(magnitude: number, distKm: number): number {
+  return Math.max(1, Math.round(magnitude * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
+}
+
+/**
+ * Aceleración e intensidad máximas que el sismo produjo en sus estaciones. Una estación cuenta solo si su pico supera
+ * con claridad su propio ruido, y su intensidad no pasa de lo que el sismo puede causar a su distancia; su aceleración
+ * solo cuenta si cabe en ese tope. Así el ruido de una estación lejana (Honduras con V en un M4 de Chiapas) no se vuelve
+ * la intensidad del sismo.
+ */
+export function eventShaking(
+  stations: StationTriggerRecord[],
+  epiLat: number,
+  epiLon: number,
+  magnitude: number
+): { maxPga: number; maxIntensity: number } {
+  let maxPga = 0;
+  let maxIntensity = 1;
+  for (const st of stations) {
+    if (!(st.maxPga > 0)) continue;
+    // Las estaciones AM (Raspberry Shake) solo cuentan con un PGA claro y un cociente fuerte, como en la magnitud
+    if (isRaspberryShake(st.network) && (st.maxPga < 0.35 || st.staLtaRatio < 6.0)) continue;
+    if (st.noisePga !== undefined && st.maxPga < SHAKING_MIN_SNR * Math.max(st.noisePga, MIN_NOISE_PGA_GAL)) continue;
+    const distKm = greatCircleKm(epiLat, epiLon, st.lat, st.lon);
+    if (!Number.isFinite(distKm)) continue;
+    const observed = SeismicDspEngine.pgaToMercalli(st.maxPga);
+    const limit = maxIntensityAtDistance(magnitude, distKm);
+    maxIntensity = Math.max(maxIntensity, Math.min(observed, limit));
+    if (observed <= limit && st.maxPga > maxPga) maxPga = st.maxPga;
+  }
+  return { maxPga: Number(maxPga.toFixed(3)), maxIntensity: Math.min(maxIntensityForMagnitude(magnitude), maxIntensity) };
+}
+
 /**
  * Calcula la Magnitud Local (ML) como mediana de las estaciones. Por estación se usa la amplitud Wood-Anderson sintética
  * (Hutton & Boore, 1987), que contra sismos reales de Baja California y México reproduce el catálogo con una mediana de
@@ -121,7 +173,6 @@ export function estimateMagnitude(
   depthKm: number = 15.0,
   nowMs: number = Date.now()
 ): MagnitudeEstimate {
-  let maxOverallPga = 0;
   let validStationCount = 0;
   const mlEstimates: number[] = [];
   const sWaveArrivedCount = markSWaveArrivals(stations, epiLat, epiLon, depthKm, nowMs);
@@ -139,7 +190,6 @@ export function estimateMagnitude(
     // Sin ninguna medida (canal recién iniciado) la estación no aporta a la magnitud
     if (!(st.woodAndersonAmpMm && st.woodAndersonAmpMm > 0) && !(st.maxPga > 0)) continue;
 
-    if (st.maxPga > maxOverallPga) maxOverallPga = st.maxPga;
     validStationCount++;
 
     // Relación de la aceleración pico con la distancia hipocentral (cota para sismos grandes y respaldo sin Wood-Anderson):
@@ -171,23 +221,11 @@ export function estimateMagnitude(
     officialML = mlEstimates.length % 2 !== 0 ? mlEstimates[mid] : (mlEstimates[mid - 1] + mlEstimates[mid]) / 2;
   }
   officialML = Number(officialML.toFixed(1));
-
-  // Intensidad Mercalli máxima físicamente esperable según la magnitud: evita que picos aislados muestren
-  // intensidades absurdas (como IX para un sismo M3.8)
-  const maxTheoreticalInt = officialML >= 7.8 ? 9
-    : officialML >= 7.2 ? 8
-    : officialML >= 6.5 ? 7
-    : officialML >= 5.8 ? 6
-    : officialML >= 5.0 ? 5
-    : officialML >= 4.2 ? 4
-    : officialML >= 3.4 ? 3
-    : officialML >= 2.6 ? 2 : 1;
-
-  const maxIntensity = Math.min(maxTheoreticalInt, Math.max(1, SeismicDspEngine.pgaToMercalli(maxOverallPga)));
+  const { maxPga, maxIntensity } = eventShaking(stations, epiLat, epiLon, officialML);
 
   return {
     magnitude: officialML,
-    maxPga: Number(maxOverallPga.toFixed(3)),
+    maxPga,
     maxIntensity,
     validStationCount,
     sWaveArrivedCount,

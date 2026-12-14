@@ -51,6 +51,14 @@ export function pgaToMercalli(pgaGal) {
   return Math.min(10, Math.max(1, Math.round(cMmi)));
 }
 
+/**
+ * Intensidad que un sismo puede causar a cierta distancia del epicentro (el servidor usa el mismo tope): una lectura
+ * mayor en una estación es su ruido o una falla, no el sismo
+ */
+export function maxIntensityAtDistance(mag, distKm) {
+  return Math.max(1, Math.round((mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
+}
+
 export function hexToRgba(hex, alpha = 1.0) {
   if (!hex || !hex.startsWith('#')) return `rgba(255, 38, 38, ${alpha})`;
   const clean = hex.slice(1);
@@ -119,6 +127,9 @@ const ESTIMATION = {
   timeoutMs: 60000, // un posible sismo que deja de actualizarse
   eventTimeoutMs: 90000, // un sismo que sigue sin confirmarse pasa al dibujo normal
 };
+
+// Sismos que el monitor sigue a la vez (detecciones dobles o triples); cada uno tiene sus ondas y su tarjeta
+const MAX_ACTIVE_EVENTS = 3;
 
 // Un movimiento agrupa a las estaciones que se sacuden a la vez en una misma zona
 // La onda P del mapa avanza a 6 km/s, pero a distancias regionales viaja a ~8 km/s (Pn): `pnFactor` la alcanza
@@ -200,7 +211,7 @@ export class SeismicMonitorEngine {
       simulationMode: false,
       simTime: 0,
       activeEvent: null,
-      activeEvents: [], // Soporte para procesar múltiples (hasta 2) sismos simultáneos a la vez
+      activeEvents: [], // Sismos simultáneos en curso (hasta MAX_ACTIVE_EVENTS), del más antiguo al más reciente
       lastSavedEvent: null,
       activeAlert: null,
       alertBoxes: [], // Cajas delimitadoras de alerta (Bounding Boxes) afectadas
@@ -1050,14 +1061,16 @@ export class SeismicMonitorEngine {
     }
     if (this.playedModerateMeowEvents.has(evId)) return;
 
-    const intensity = Math.max(
+    const observed = Math.max(
       Number(observedIntensity || 0),
       Number(ev.maxIntensity || 0),
       Number(this.state.realtimeMaxInt || 0),
       Number(this.state.highestIntensity || 0)
     );
     const mag = Number(ev.mag || ev.magnitude || 0);
-    if (Math.round(intensity) < MODERATE.intensity && mag < MODERATE.magnitude) return;
+    // Con el mismo tope por magnitud de la tarjeta: el ruido de una estación no vuelve moderado a un sismo pequeño
+    const intensity = observed >= 1 ? estimatedIntensity({ mag, maxIntensity: observed }) : 0;
+    if (intensity < MODERATE.intensity && mag < MODERATE.magnitude) return;
 
     this.playedModerateMeowEvents.add(evId);
     this.audioManager.playMeowOnce();
@@ -1180,8 +1193,8 @@ export class SeismicMonitorEngine {
     }
 
     if (!activeEv) {
-      // Permitir procesar hasta 2 sismos simultáneos a la vez
-      if (this.state.activeEvents.length >= 2) {
+      // Hasta MAX_ACTIVE_EVENTS sismos simultáneos: si llega otro, el más antiguo pasa al historial
+      if (this.state.activeEvents.length >= MAX_ACTIVE_EVENTS) {
         const oldest = this.state.activeEvents.shift();
         if (oldest) {
           this.archiveEventToSaved(oldest);
@@ -2002,22 +2015,14 @@ export class SeismicMonitorEngine {
     // Sacudida de las estaciones en una simulación realista: empieza en el origen, antes de que se declare el sismo
     this.updateScenarioMotion();
 
+    // Los demás sismos en curso (detecciones simultáneas) también avanzan sus ondas y concluyen a su tiempo
+    this.updateOtherActiveEvents(performance.now());
+
     if (this.state.activeEvent) {
       const ev = this.state.activeEvent;
       const now = performance.now();
       const elapsedS = (now - ev.startTime) / 1000;
-
-      if (ev.scenarioDriven) {
-        // Frentes desde el hipocentro estimado con el modelo de tiempos de viaje (la P se acelera al pasar al manto)
-        ev.pRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'P');
-        ev.sRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'S');
-      } else {
-        // FÓRMULA OFICIAL DE FRENTES DE ONDA:
-        // Radio P = (Tiempo_actual - Tiempo_origen) * 6.0 km/s
-        // Radio S = (Tiempo_actual - Tiempo_origen) * 3.5 km/s
-        ev.pRadiusKm = elapsedS * ev.pSpeedKm;
-        ev.sRadiusKm = elapsedS * ev.sSpeedKm;
-      }
+      this.advanceWaveFronts(ev, elapsedS);
 
       // =====================================================================
       // Solo las simulaciones generan variaciones; los eventos reales usan las estimaciones del servidor.
@@ -2139,7 +2144,7 @@ export class SeismicMonitorEngine {
           }
 
           // Límite físico de intensidad a esta distancia (elimina picos espurios de ruido)
-          const maxIntAtDist = Math.max(1, Math.round((ev.mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
+          const maxIntAtDist = maxIntensityAtDistance(ev.mag, distKm);
           const rawEffInt = isSim ? Number(st.simInt || 0) : Number(st.int || 0);
           const effInt = Math.min(maxIntAtDist, rawEffInt);
           const effPga = isSim ? Number(st.simPga || 0) : Number(st.pga || 0);
@@ -2200,7 +2205,7 @@ export class SeismicMonitorEngine {
             st.simInt = localInt;
           }
 
-          const maxIntAtDist = Math.max(1, Math.round((ev.mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
+          const maxIntAtDist = maxIntensityAtDistance(ev.mag, distKm);
           const rawEffInt = isSim ? Number(st.simInt || 0) : Number(st.int || 0);
           const effInt = Math.min(maxIntAtDist, rawEffInt);
           const effPga = isSim ? Number(st.simPga || 0) : Number(st.pga || 0);
@@ -2242,7 +2247,8 @@ export class SeismicMonitorEngine {
           if (effPga > maxPga) maxPga = effPga;
           if (effInt > maxInt) maxInt = effInt;
         } else {
-          // 3. Estación en reposo previo a la llegada de las ondas
+          // 3. Estación a la que la onda no ha llegado o fuera de la zona donde se siente: lo que marque es su ruido
+          // (o algo ajeno al sismo) y no cuenta en la intensidad del sismo
           if (isSim) {
             st.simPga = 0.000;
             st.simAmp = 0.000;
@@ -2251,10 +2257,6 @@ export class SeismicMonitorEngine {
           } else {
             st.wavePga = 0.000;
             st.waveInt = 0;
-            const realPga = Number(st.pga || 0);
-            const realInt = Number(st.int || 0);
-            if (realPga > maxPga) maxPga = realPga;
-            if (realInt > maxInt) maxInt = realInt;
           }
         }
       });
@@ -2304,16 +2306,49 @@ export class SeismicMonitorEngine {
         this.onStateChange(this.getStateSnapshot());
       }
 
-      // Estado 6: Conclusión completa del evento (~300s). El evento queda archivado en el historial
+      // Estado 6: Conclusión completa del evento (~300s). El evento queda archivado en el historial; si había otro
+      // sismo en curso, ese sigue
       if (elapsedS >= 300) {
         console.log(`[MonitorEngine] Propagación del evento ${ev.id} concluida (${elapsedS.toFixed(1)}s). Conclusión y retorno a monitoreo normal.`);
-        this.clearActiveEvent();
+        this.clearActiveEvent(ev.id);
         return;
       }
     }
 
     // Actualización y animación continua suave del color de las estaciones ("leve no tan directo")
     this.updateStationColors(dt);
+  }
+
+  /** Radios de los frentes de onda P y S de un sismo en curso a `elapsedS` segundos de su origen */
+  advanceWaveFronts(ev, elapsedS) {
+    if (ev.scenarioDriven) {
+      // Frentes desde el hipocentro estimado con el modelo de tiempos de viaje (la P se acelera al pasar al manto)
+      ev.pRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'P');
+      ev.sRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'S');
+    } else {
+      // FÓRMULA OFICIAL DE FRENTES DE ONDA:
+      // Radio P = (Tiempo_actual - Tiempo_origen) * 6.0 km/s
+      // Radio S = (Tiempo_actual - Tiempo_origen) * 3.5 km/s
+      ev.pRadiusKm = elapsedS * ev.pSpeedKm;
+      ev.sRadiusKm = elapsedS * ev.sSpeedKm;
+    }
+  }
+
+  /**
+   * Sismos simultáneos: `updateSimulation` sigue con las estaciones al más reciente, pero cada uno de los otros también
+   * avanza sus ondas, pasa a reporte final a los 240 s y concluye a los 300 s sin llevarse a los demás
+   */
+  updateOtherActiveEvents(now) {
+    for (const ev of [...(this.state.activeEvents || [])]) {
+      if (ev === this.state.activeEvent) continue;
+      const elapsedS = (now - ev.startTime) / 1000;
+      this.advanceWaveFronts(ev, elapsedS);
+      if (elapsedS >= 240) ev.finalized = true;
+      if (elapsedS >= 300) {
+        console.log(`[MonitorEngine] Propagación del evento ${ev.id} concluida (${elapsedS.toFixed(1)}s).`);
+        this.clearActiveEvent(ev.id);
+      }
+    }
   }
 
   // =========================================================================
@@ -3954,14 +3989,14 @@ export class SeismicMonitorEngine {
 
   /**
    * Con un sismo real en curso, la intensidad de una estación no pasa de la que ese sismo puede causar a su
-   * distancia: el mismo tope de su insignia, para que pulso, sonido e insignia digan lo mismo
+   * distancia: el mismo tope de su insignia, para que pulso, sonido e insignia digan lo mismo. Con varios sismos a la
+   * vez vale el del que más la puede sacudir
    */
   eventCappedIntensity(st, intensity) {
-    const ev = this.state.activeEvent;
-    if (!ev || (ev.scenarioDriven && this.scenario) || !Number.isFinite(Number(st.lat))) return intensity;
-    const distKm = Math.hypot((st.lat - ev.lat) * 111.0, (st.lon - ev.lon) * 111.0 * Math.cos((ev.lat * Math.PI) / 180));
-    const maxIntAtDist = Math.max(1, Math.round((ev.mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
-    return Math.min(maxIntAtDist, intensity);
+    const events = this.state.activeEvents?.length ? this.state.activeEvents : [this.state.activeEvent].filter(Boolean);
+    if (events.length === 0 || (events.some((ev) => ev.scenarioDriven) && this.scenario) || !Number.isFinite(Number(st.lat))) return intensity;
+    const limit = Math.max(...events.map((ev) => maxIntensityAtDistance(ev.mag, motionDistanceKm(ev, st))));
+    return Math.min(limit, intensity);
   }
 
   /** Lanza los pulsos en espera. Si la intensidad sube muy rápido, cada pulso espera a que termine el anterior */
@@ -4316,7 +4351,7 @@ export class SeismicMonitorEngine {
           // Si la estación está dentro de la zona de afectación y la onda ya arribó:
           if (distKm <= maxPerceptibleRadiusKm && waveArrived) {
             // Límite físico de intensidad a esta distancia (rechaza picos de ruido aislados)
-            const maxIntAtDist = scenarioDriven ? 12 : Math.max(1, Math.round((ev.mag || 3.8) * 1.35 - Math.log10(Math.max(5, distKm)) * 2.2 - 0.2));
+            const maxIntAtDist = scenarioDriven ? 12 : maxIntensityAtDistance(ev.mag, distKm);
 
             // 1. Obtener intensidad previamente registrada en este sismo
             let recInt = Number(st.maxEventInt || 0);
@@ -4752,6 +4787,8 @@ export class SeismicMonitorEngine {
     return {
       mode: this.state.mode,
       activeEvent: this.state.activeEvent ? { ...this.state.activeEvent } : null,
+      // Todos los sismos en curso, del más antiguo al más reciente: cada uno lleva su tarjeta en Actividad
+      activeEvents: (this.state.activeEvents || []).map((ev) => ({ ...ev })),
       lastSavedEvent: this.state.lastSavedEvent ? { ...this.state.lastSavedEvent } : null,
       activeAlert: this.state.activeAlert ? { ...this.state.activeAlert } : null,
       alertBoxes: [...(this.state.alertBoxes || [])],

@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { estimateMagnitude, independentSites, localMagnitudeFromWoodAnderson, markSWaveArrivals, sWaveWindowMs } from '../src/server/seedlink/magnitude.ts';
+import {
+  estimateMagnitude,
+  eventShaking,
+  independentSites,
+  localMagnitudeFromWoodAnderson,
+  markSWaveArrivals,
+  maxIntensityAtDistance,
+  sWaveWindowMs,
+} from '../src/server/seedlink/magnitude.ts';
 import {
   isPickConsistent,
   matchDetectedEvent,
@@ -83,6 +91,24 @@ test('the magnitude is the median of nearby stations and ignores far or weak cit
   assert.equal(stations[3].stationML, undefined);
   assert.equal(stations[4].stationML, undefined);
   assert.ok(estimate.maxIntensity >= 1);
+});
+
+test('the intensity of an earthquake only counts what its stations could feel', () => {
+  // M 4.1 en la costa de Chiapas: la estación cercana registra intensidad II
+  const near = record({ station: 'NEAR', lat: 15.0, lon: -92.6, maxPga: 2.5, noisePga: 0.05 });
+  // Una estación de Honduras, a ~585 km, marca con su propio ruido una intensidad V
+  const honduras = record({ station: 'HON', network: 'HN', lat: 14.1, lon: -87.2, maxPga: 45 });
+  assert.deepEqual(eventShaking([near, honduras], 14.9, -92.5, 4.1), { maxPga: 2.5, maxIntensity: 2 });
+
+  // Tampoco cuenta una estación cercana cuyo pico no se distingue de su propio ruido
+  const noisy = record({ station: 'NOISY', lat: 14.95, lon: -92.5, maxPga: 9, noisePga: 6 });
+  assert.deepEqual(eventShaking([near, noisy], 14.9, -92.5, 4.1), { maxPga: 2.5, maxIntensity: 2 });
+
+  // A esa distancia un M 4.1 apenas se siente; un sismo grande sí causa intensidad V
+  assert.equal(maxIntensityAtDistance(4.1, 585), 1);
+  assert.equal(maxIntensityAtDistance(8.2, 400), 5);
+  const strong = record({ station: 'FAR', lat: 18.5, lon: -93.5, maxPga: 45 });
+  assert.equal(eventShaking([strong], 15.0, -93.9, 8.2).maxIntensity, 5);
 });
 
 test('an external hypocenter is compared with arrivals through the regional travel-time model', () => {

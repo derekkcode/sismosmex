@@ -10,7 +10,7 @@ function detectorWithoutBackgroundServices() {
 
 test('an increased PGA is persisted and broadcast even when magnitude does not rise', () => {
   const detector = detectorWithoutBackgroundServices();
-  const station = { maxPga: 0.1, maxAmp: 1, woodAndersonAmpMm: 0 };
+  const station = { lat: 16.05, lon: -99, maxPga: 0.1, maxAmp: 1, woodAndersonAmpMm: 0 };
   const event = {
     id: 'event-1',
     stations: [station],
@@ -39,6 +39,28 @@ test('an increased PGA is persisted and broadcast even when magnitude does not r
   assert.equal(event.maxIntensity, 3);
   assert.equal(saved, 1);
   assert.deepEqual(broadcasts, [event]);
+});
+
+test('the noise of a far station is not the intensity of the earthquake, nor does it change the SSN magnitude', () => {
+  const detector = detectorWithoutBackgroundServices();
+  // M 4.1 del SSN en la costa de Chiapas
+  const near = { station: 'NEAR', network: 'MX', lat: 15.0, lon: -92.6, tP: 0, staLtaRatio: 20, maxPga: 0.1, maxAmp: 1, woodAndersonAmpMm: 0 };
+  const honduras = { station: 'HON', network: 'HN', lat: 14.1, lon: -87.2, tP: 0, staLtaRatio: 20, maxPga: 0.1, maxAmp: 1, woodAndersonAmpMm: 0 };
+  const event = {
+    id: 'chiapas', stations: [near, honduras], latitude: 14.9, longitude: -92.5, depth: 40,
+    magnitude: 4.1, maxPga: 0.1, maxIntensity: 1, confirmationBasis: 'SSN',
+  };
+  detector.scheduleSave = () => {};
+  detector.onEventDetectedCallback = () => {};
+
+  detector.updateEventPeaks(event, near, 2.5, 1, 0);
+  // Honduras, a ~585 km, marca con su ruido el pico de una intensidad V
+  detector.updateEventPeaks(event, honduras, 45, 1, 0);
+
+  assert.equal(honduras.maxPga, 45, 'the station keeps its own reading');
+  assert.equal(event.maxIntensity, 2);
+  assert.equal(event.maxPga, 2.5);
+  assert.equal(event.magnitude, 4.1);
 });
 
 test('a failed history write retries the latest snapshot and pending deletions', async (t) => {

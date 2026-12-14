@@ -324,6 +324,73 @@ test('meow plays once per confirmed moderate earthquake and meow2 once per stron
   assert.equal(soundsFor({ ...growing, mag: 6.6, maxIntensity: 7 }), '');
 });
 
+test('the noise of a far station does not raise the intensity of a small earthquake nor play meow', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  const sounds = [];
+  engine.audioManager.playMeowOnce = () => sounds.push('meow');
+  engine.audioManager.playStrongMeow = () => sounds.push('meow2');
+  engine.audioManager.playStationIntensityPulseSound = () => {};
+  const live = { packetCount: 50, status: 'OK', lastPacketTime: new Date().toISOString(), triggered: true, staLtaRatio: 8 };
+  // M 4.1 en la costa de Chiapas: la estación cercana siente intensidad II
+  const near = { ...live, code: 'NEAR', network: 'MX', lat: 15.0, lon: -92.6, pga: 2.5, int: 2, shaking: true };
+  // Honduras, a ~585 km, marca con su propio ruido una intensidad V
+  const honduras = { ...live, code: 'HON', network: 'HN', lat: 14.1, lon: -87.2, pga: 45, int: 5, shaking: true };
+  engine.stations = [near, honduras];
+  engine.triggerEvent({ id: 'chiapas', latitude: 14.9, longitude: -92.5, depth: 40, magnitude: 4.1, maxIntensity: 2, status: 'CONFIRMED', isAlert: false });
+  const event = engine.state.activeEvent;
+  // Ya pasaron 200 s: las ondas llegaron a las dos estaciones
+  event.startTime = performance.now() - 200_000;
+  engine.updateSimulation(0.1);
+
+  assert.equal(engine.state.realtimeMaxInt, 2);
+  assert.deepEqual(engine.state.topRegions.map((r) => r.int), [2]);
+  assert.deepEqual(sounds, []);
+  // Ni con una intensidad inflada (de un servidor anterior): un M 4.1 no llega a moderado
+  engine.checkAndPlayModerateMeow(event, 5);
+  assert.deepEqual(sounds, []);
+  assert.equal(engine.eventCappedIntensity(honduras, honduras.int), 1, 'its badge shows at most I');
+});
+
+test('simultaneous quakes all move their waves, each one has its card and each one ends on its own time', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  engine.state.topRegions = [];
+  const quake = (id, latitude, longitude, magnitude) => ({ id, latitude, longitude, depth: 15, magnitude, status: 'CONFIRMED', isAlert: false });
+  engine.triggerEvent(quake('oaxaca', 16.0, -98.0, 5.0));
+  const first = engine.state.activeEvent;
+  first.startTime = performance.now() - 30_000;
+  engine.triggerEvent(quake('baja', 32.0, -115.5, 4.5));
+  engine.triggerEvent(quake('jalisco', 19.0, -104.5, 4.8));
+  assert.deepEqual(engine.state.activeEvents.map((ev) => ev.id), ['oaxaca', 'baja', 'jalisco']);
+
+  // Las ondas del primero siguen avanzando aunque ya no sea el más reciente
+  engine.updateSimulation(0.1);
+  const radius = first.pRadiusKm;
+  assert.ok(radius >= 180 && radius < 190, `P a 30 s: ${radius} km`);
+  first.startTime -= 10_000;
+  engine.updateSimulation(0.1);
+  assert.ok(first.pRadiusKm >= radius + 60, `P a 40 s: ${first.pRadiusKm} km`);
+
+  // Cada uno lleva su tarjeta en Actividad
+  const snapshot = SeismicMonitorEngine.prototype.getStateSnapshot.call(engine);
+  assert.deepEqual(snapshot.activeEvents.map((ev) => ev.id), ['oaxaca', 'baja', 'jalisco']);
+
+  // Una estación de Oaxaca se mide con el sismo que la sacude, no con el más reciente (en Jalisco)
+  assert.equal(engine.eventCappedIntensity({ lat: 16.05, lon: -98.0 }, 4), 4);
+
+  // El primero concluye a su tiempo sin llevarse a los demás
+  first.startTime = performance.now() - 301_000;
+  engine.updateSimulation(0.1);
+  assert.deepEqual(engine.state.activeEvents.map((ev) => ev.id), ['baja', 'jalisco']);
+  assert.equal(engine.state.activeEvent.id, 'jalisco');
+
+  // Se siguen hasta tres a la vez: el cuarto manda al historial al más antiguo
+  engine.triggerEvent(quake('chiapas', 15.0, -93.0, 4.6));
+  engine.triggerEvent(quake('guerrero', 17.0, -100.0, 4.4));
+  assert.deepEqual(engine.state.activeEvents.map((ev) => ev.id), ['jalisco', 'chiapas', 'guerrero']);
+});
+
 test('tsunami coasts stay lit twice as long as the epicenter X, then blink off', () => {
   assert.deepEqual(TSUNAMI_BLINK, { visibleMs: 1200, hiddenMs: 400 });
   for (const ms of [0, 600, 1199, 1600, 2799]) assert.equal(isTsunamiBlinkVisible(ms), true, `${ms} ms encendidas`);

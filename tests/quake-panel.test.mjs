@@ -15,6 +15,13 @@ test('the quake card turns to the strong style from intensity VI', () => {
   assert.ok(quakeCardHtml({ ...quake, mag: 7.1, maxIntensity: 8 }).includes('is-strong'));
 });
 
+test('simultaneous quakes are numbered and a report that no longer changes is marked final', () => {
+  assert.match(quakeCardHtml(quake, 2), /Sismo detectado 2/);
+  assert.match(quakeCardHtml(quake), /Reporte #02/);
+  assert.match(quakeCardHtml({ ...quake, isLocked: true }), /Reporte final/);
+  assert.match(quakeCardHtml({ ...quake, finalized: true }), /Reporte final/);
+});
+
 test('the panel never uses seismic alert or tsunami titles', () => {
   const strong = { ...quake, mag: 9.1, maxIntensity: 10 };
   const html = [quake, strong, { ...quake, confirmed: false }].map((ev) => quakeCardHtml(ev)).join('') + shakingCardHtml([], 7) + historyItemHtml(strong, false);

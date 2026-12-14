@@ -914,33 +914,24 @@
       // EVALUAR ESTACIONES EN ACTIVIDAD (>= 0.7 gal, EXCLUYENDO RED AM)
       // Usar snapshot.abnormalStations que ya incorpora calificación de 3s y cooldown anti-parpadeo
       // =======================================================================
+      // Sismos en curso (detecciones dobles o triples), del más antiguo al más reciente
+      const ongoingEvents = (snapshot.activeEvents && snapshot.activeEvents.length > 0)
+        ? snapshot.activeEvents
+        : (snapshot.activeEvent ? [snapshot.activeEvent] : []);
+      // Con sismos en curso solo cuentan las estaciones dentro de la zona donde alguno de ellos se siente
+      const feelsOngoingQuake = (st) => ongoingEvents.length === 0 || ongoingEvents.some((ev) => {
+        const dLat = (st.lat - ev.lat) * 111.0;
+        const dLon = (st.lon - ev.lon) * 111.0 * Math.cos((ev.lat * Math.PI) / 180);
+        const maxPerceptibleRadiusKm = Math.min(500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
+        return Math.hypot(dLat, dLon) <= maxPerceptibleRadiusKm;
+      });
       const activeNonAmStations = (Array.isArray(snapshot.abnormalStations)
         ? snapshot.abnormalStations
         : (snapshot.stations || engine.stations || [])).filter(st => {
             if (isAmStation(st)) return false;
             // Si proviene de snapshot.abnormalStations, el motor ya gestionó el criterio de 0.7 gal y cooldown
-            if (Array.isArray(snapshot.abnormalStations)) {
-              if (snapshot.activeEvent) {
-                const ev = snapshot.activeEvent;
-                const dLat = (st.lat - ev.lat) * 111.0;
-                const dLon = (st.lon - ev.lon) * 111.0 * Math.cos((ev.lat * Math.PI) / 180);
-                const distKm = Math.hypot(dLat, dLon);
-                const maxPerceptibleRadiusKm = Math.min(500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
-                if (distKm > maxPerceptibleRadiusKm) return false;
-              }
-              return true;
-            }
-            const pga = Number(st.pga || 0);
-            if (pga < 0.70) return false;
-            if (snapshot.activeEvent) {
-              const ev = snapshot.activeEvent;
-              const dLat = (st.lat - ev.lat) * 111.0;
-              const dLon = (st.lon - ev.lon) * 111.0 * Math.cos((ev.lat * Math.PI) / 180);
-              const distKm = Math.hypot(dLat, dLon);
-              const maxPerceptibleRadiusKm = Math.min(500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
-              if (distKm > maxPerceptibleRadiusKm) return false;
-            }
-            return true;
+            if (!Array.isArray(snapshot.abnormalStations) && Number(st.pga || 0) < 0.70) return false;
+            return feelsOngoingQuake(st);
           });
 
       const hasAbnormal = activeNonAmStations.length > 0;
@@ -1008,18 +999,20 @@
       // =======================================================================
       const activityEmpty = document.getElementById('activityEmptyScreen');
       const activityScroll = document.getElementById('activityActiveScroll');
-      const activeEventsList = (snapshot.activeEvents && snapshot.activeEvents.length > 0)
-        ? snapshot.activeEvents
-        : (snapshot.activeEvent ? [snapshot.activeEvent] : []);
-
-      // Tarjetas de los sismos en curso y de la sacudida detectada (escritorio y móvil)
-      let activityHtml = activeEventsList
-        .map((ev, idx) => quakeCardHtml(ev, activeEventsList.length > 1 ? idx + 1 : null))
+      // Tarjetas de los sismos en curso y de la sacudida detectada (escritorio y móvil). Con varios sismos, cada uno
+      // lleva su tarjeta con su número de detección y la más reciente va arriba, como en los avisos japoneses
+      let activityHtml = ongoingEvents
+        .map((ev, idx) => quakeCardHtml(ev, ongoingEvents.length > 1 ? idx + 1 : null))
+        .reverse()
         .join('');
       const eventRegions = hasActiveEvent ? snapshot.topRegions || [] : [];
       // En una simulación se escribe la aceleración e intensidad simuladas de cada estación, no su señal en vivo
       const simulatedMotion = engine.isSimulatedMotion();
-      const shakingStations = activeNonAmStations.map((st) => displayedMotion(st, simulatedMotion));
+      // Con un sismo real en curso, cada estación marca a lo más lo que ese sismo puede causar a su distancia, como su insignia
+      const shakingStations = activeNonAmStations.map((st) => {
+        const motion = displayedMotion(st, simulatedMotion);
+        return simulatedMotion ? motion : { ...motion, int: engine.eventCappedIntensity(st, Number(motion.int) || 0) };
+      });
       const shaking = shakingRegions([...shakingStations, ...eventRegions.map((r) => ({ state: r.name, int: r.int, pga: r.pga }))]);
       if (shaking.length > 0) {
         let maxInt = Math.max(1, ...shakingStations.map((st) => Number(st.int) || 1));
