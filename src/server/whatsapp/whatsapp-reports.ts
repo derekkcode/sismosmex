@@ -8,7 +8,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import type { DetectedEarthquake } from '../seedlink/earthquake-types';
+import { generateDisplayId, type DetectedEarthquake } from '../seedlink/earthquake-types';
 import { buildDrill, type TsunamiState } from '../tsunami/tsunami-service';
 import { buildReport, channelAudience, QuakeReporter, type ReporterState } from './quake-reporter';
 import { buildTsunamiMessage, channelTsunamiAudience, TsunamiReporter } from './tsunami-reporter';
@@ -18,9 +18,12 @@ const DEFAULT_STATE = { enabled: false, minMagnitude: 4.5 };
 const MAX_GROUPS = 3;
 // Servidor en la nube (Railway): ahí no hay consola y es el que debe enviar los reportes
 const HOSTED = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
-const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular', 'alerta'];
+const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular', 'alerta', 'sismos', 'cancelar', 'borrar'];
 // Duración de la alerta sísmica que se dispara por WhatsApp (segundos)
 const ALERT_SECONDS = { default: 45, min: 5, max: 300 };
+// Sismos del historial que lista el comando "sismos"
+const LIST_RECENT = 10;
+const SHORT_DATE = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 // Los títulos de los reportes que se envían a los grupos
 const REPORT_TITLE = /^\*(Sismo M|Actualización: (sismo|alerta de tsunami)|Corrección\*|Alerta de tsunami|Fin de la alerta de tsunami)/;
 
@@ -45,6 +48,10 @@ const HELP = `  whatsapp vincular [número] - Vincula el número con un código 
 ${CHANNEL_HELP}
   whatsapp alerta [s]   - Hace sonar la alerta sísmica en los monitores conectados (45 s; "alerta stop" la detiene).
                           No se envía a los grupos ni al canal
+  whatsapp sismos       - Sismos en curso y los últimos del historial, con su código
+  whatsapp cancelar [código] - Cancela un sismo en curso (sin código, el único en curso o la simulación; "cancelar
+                          todos"): suena la desconfirmación y, si ya se reportó a los grupos, les llega una corrección
+  whatsapp borrar [código] - Quita un sismo del historial, sin sonido ni mensajes ("borrar todo" vacía el historial)
   whatsapp admins       - Números que pueden dar comandos por WhatsApp
   whatsapp admin agregar [número] - Agrega un administrador (también: admin quitar [número])
   whatsapp desvincular  - Cierra la sesión de WhatsApp
@@ -85,6 +92,26 @@ function testQuake(history: DetectedEarthquake[]): DetectedEarthquake {
   return history.find(({ status, isInter }) => status === 'CONFIRMED' && !isInter) ?? { ...EXAMPLE_QUAKE, timeEpoch: Date.now() } as DetectedEarthquake;
 }
 
+/** Lo que necesitan los comandos sismos, cancelar y borrar; lo conecta el servidor */
+export interface QuakeControl {
+  active(): DetectedEarthquake[];
+  history(): DetectedEarthquake[];
+  stopSimulation(): boolean;
+  cancel(code?: string): { cancelled: boolean; message: string };
+  remove(code: string): { removed?: DetectedEarthquake; matches: DetectedEarthquake[] };
+  clearAll(): number;
+}
+
+const quakeCode = (e: DetectedEarthquake) => (e.displayId || generateDisplayId(e.id)).toUpperCase().replace(/^#/, '');
+const sameQuake = (code: string) => {
+  const clean = code.trim().toUpperCase().replace(/^#/, '');
+  return (e: DetectedEarthquake) => quakeCode(e) === clean || (e.id || '').toUpperCase() === clean;
+};
+function quakeLine(e: DetectedEarthquake): string {
+  const tag = e.status === 'PRELIMINARY' ? ' (preliminar)' : e.confirmationBasis === 'SSN' ? ' (SSN)' : '';
+  return `  ${quakeCode(e)} · M ${Number(e.magnitude || 0).toFixed(1)}, ${e.location}, ${SHORT_DATE.format(e.timeEpoch || Date.now())}${tag}`;
+}
+
 export class WhatsAppReports {
   private readonly dir: string;
   private readonly state: ReporterState;
@@ -98,6 +125,15 @@ export class WhatsAppReports {
   private getHistory: () => DetectedEarthquake[] = () => [];
   /** Hace sonar (segundos) o detiene (0) la alerta sísmica en los monitores conectados; lo conecta el servidor */
   onSeismicAlert: (seconds: number) => void = () => {};
+  /** Sismos del monitor para los comandos sismos, cancelar y borrar; lo conecta el servidor */
+  quakeControl: QuakeControl = {
+    active: () => [],
+    history: () => [],
+    stopSimulation: () => false,
+    cancel: () => ({ cancelled: false, message: 'El servidor no está listo.' }),
+    remove: () => ({ matches: [] }),
+    clearAll: () => 0,
+  };
 
   constructor(dir = defaultWhatsAppDir()) {
     this.dir = dir;
@@ -264,6 +300,15 @@ export class WhatsAppReports {
         return `[WhatsApp] Alerta sísmica sonando en los monitores conectados durante ${seconds} s. No se envía a los grupos. Para detenerla: alerta stop`;
       }
 
+      case 'sismos':
+        return this.quakeList();
+
+      case 'cancelar':
+        return this.cancelQuake(values);
+
+      case 'borrar':
+        return this.removeQuake(values);
+
       case 'admins':
         return this.adminList();
 
@@ -417,6 +462,56 @@ export class WhatsAppReports {
     this.state.testGroup = { id: group.id, name: group.name };
     this.save();
     return `[WhatsApp] Grupo de prueba: ${group.name}. Para enviarle un reporte de prueba escribe: whatsapp prueba`;
+  }
+
+  /** Sismos en curso y los últimos del historial, con el código que usan cancelar y borrar */
+  private quakeList(): string {
+    const active = this.quakeControl.active();
+    const activeIds = new Set(active.map((e) => e.id));
+    const recent = this.quakeControl.history().filter((e) => !activeIds.has(e.id))
+      .sort((a, b) => (b.timeEpoch || 0) - (a.timeEpoch || 0)).slice(0, LIST_RECENT);
+    return [
+      active.length > 0 ? '[WhatsApp] Sismos en curso:' : '[WhatsApp] No hay sismos en curso.',
+      ...active.map(quakeLine),
+      ...(recent.length > 0 ? ['Últimos del historial:', ...recent.map(quakeLine)] : ['El historial está vacío.']),
+      'Para cancelar uno en curso: cancelar [código]. Para quitarlo del historial: borrar [código]',
+    ].join('\n');
+  }
+
+  /** Cancela un sismo en curso como la consola: desconfirmación en los monitores y corrección si ya se reportó */
+  private cancelQuake([code = '']: string[]): string {
+    const active = this.quakeControl.active();
+    const all = /^(todos|todo)$/i.test(code);
+    const note = 'Sonó la desconfirmación en los monitores; si ya se había reportado a los grupos, les llega una corrección.';
+    if (!code || all) {
+      const stopped = this.quakeControl.stopSimulation();
+      if (active.length === 0) return stopped ? '[WhatsApp] Simulación terminada.' : '[WhatsApp] No hay sismos en curso. Para quitar uno del historial: borrar [código] (los códigos los da "sismos").';
+      if (active.length > 1 && !all) return ['[WhatsApp] Hay varios sismos en curso; escribe cuál (o "cancelar todos"):', ...active.map(quakeLine)].join('\n');
+      return `[WhatsApp] ${this.quakeControl.cancel(all ? undefined : active[0].id).message} ${note}`;
+    }
+    const target = active.find(sameQuake(code));
+    if (!target) {
+      return this.quakeControl.history().some(sameQuake(code))
+        ? `[WhatsApp] El sismo ${code} ya no está en curso. Para quitarlo del historial: borrar ${code}`
+        : `[WhatsApp] No encontré el sismo ${code}. Escribe "sismos" para ver los códigos.`;
+    }
+    return `[WhatsApp] ${this.quakeControl.cancel(target.id).message} ${note}`;
+  }
+
+  /** Quita un sismo del historial sin sonido ni mensajes; "borrar todo confirmar" vacía el historial */
+  private removeQuake([code = '', confirm = '']: string[]): string {
+    if (!code) return '[WhatsApp] Escribe el código del sismo, por ejemplo: borrar 7F2K (los códigos los da "sismos"). Para vaciar el historial: borrar todo';
+    if (/^(todo|todos)$/i.test(code)) {
+      const count = this.quakeControl.history().length;
+      if (count === 0) return '[WhatsApp] El historial ya está vacío.';
+      if (confirm.toLowerCase() !== 'confirmar') return `[WhatsApp] Esto borra los ${count} sismos del historial y no se puede deshacer. Para confirmarlo escribe: borrar todo confirmar`;
+      return `[WhatsApp] Historial borrado: ${this.quakeControl.clearAll()} sismos.`;
+    }
+    if (this.quakeControl.active().some(sameQuake(code))) return `[WhatsApp] El sismo ${code} sigue en curso: para retirarlo usa cancelar ${code}`;
+    const { removed, matches } = this.quakeControl.remove(code);
+    if (removed) return `[WhatsApp] Se quitó del historial:\n${quakeLine(removed)}\nNo sonó nada ni se avisó a los grupos.`;
+    if (matches.length > 1) return ['[WhatsApp] Ese código es de varios sismos; escribe el id completo:', ...matches.map((e) => `  ${e.id}`)].join('\n');
+    return `[WhatsApp] No encontré el sismo ${code} en el historial. Escribe "sismos" para ver los códigos.`;
   }
 
   private adminList(): string {

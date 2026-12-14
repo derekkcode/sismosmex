@@ -175,6 +175,19 @@ export class SeedLinkService {
     this.detector.setOnSsnOnly((event) => this.whatsapp.handleEvent({ ...event, confirmationBasis: 'SSN' }));
     // El comando "alerta" de WhatsApp suena en los monitores conectados (nunca se envía a los grupos)
     this.whatsapp.onSeismicAlert = (seconds) => this.broadcastSeismicAlert(seconds);
+    // Los comandos "sismos", "cancelar" y "borrar" de WhatsApp: los mismos que la consola
+    this.whatsapp.quakeControl = {
+      active: () => this.detector.getActiveEarthquakes(),
+      history: () => this.detector.getEarthquakeHistory(),
+      stopSimulation: () => this.simulation.stop(),
+      cancel: (code) => this.cancelActiveEarthquake(code),
+      remove: (code) => this.removeEarthquakeFromHistory(code),
+      clearAll: () => {
+        const count = this.detector.getEarthquakeHistory().length;
+        this.clearEarthquakeHistory();
+        return count;
+      },
+    };
     // Un preliminar que no logra evidencia suficiente se retira con el mismo mensaje que la cancelación manual
     this.detector.setOnEventCancelled((event, reason) => {
       console.log(`[SeedLinkService] Retirando evento preliminar sin evidencia: ${event.id} (${reason})`);
@@ -1277,6 +1290,16 @@ export class SeedLinkService {
       count: res.count,
       message: res.message,
     };
+  }
+
+  /**
+   * Quita un sismo del historial (comando "borrar"), sin el sonido de desconfirmación ni mensajes a WhatsApp: los
+   * monitores lo retiran de su lista
+   */
+  public removeEarthquakeFromHistory(code: string): { removed?: any; matches: any[] } {
+    const result = this.detector.removeFromHistory(code);
+    if (result.removed) this.broadcastWebSocket({ type: 'earthquake_removed', eventId: result.removed.id });
+    return result;
   }
 
   public clearEarthquakeHistory(): void {

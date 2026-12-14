@@ -89,6 +89,35 @@ test('an inconsistent arrival is left out of the correct set without dragging th
   assert.ok(greatCircleKm(SAN_MARCOS.lat, SAN_MARCOS.lon, solution.lat, solution.lon) < 6);
 });
 
+test('a hypocenter stuck at the surface (the edge of the search) takes the shallow default depth', () => {
+  // Sismo de 5 km en Guatemala con llegadas reales (300 ms de error): ajustan mejor en 0 km, el borde de la búsqueda,
+  // que no es una profundidad real. Antes la solución se quedaba ahí en la mitad de los casos
+  const quake = { lat: 14.4, lon: -90.4 };
+  const near = stationsAround(quake.lat, quake.lon, 10, 350);
+  for (const seed of [3, 4, 5, 12]) {
+    const rng = createRng(seed);
+    const picks = near.map(({ info, distKm }) => ({
+      key: `${info.network}.${info.code}`,
+      pWaveMs: START_MS + calculateTravelTime1D(distKm, 5, 'P') * 1000 + gaussian(rng) * 300,
+      lat: info.lat, lon: info.lon, elevationM: 0, maxRatio: 30,
+    }));
+    const solution = locateHypocenter(picks);
+    assert.ok(solution);
+    assert.deepEqual([solution.depthKm, solution.depthFixed, solution.correctEvents], [10, true, 10], `semilla ${seed}`);
+    assert.ok(greatCircleKm(quake.lat, quake.lon, solution.lat, solution.lon) < 10, `semilla ${seed}`);
+  }
+  const picks = near.map(({ info, distKm }) => ({
+    key: `${info.network}.${info.code}`,
+    pWaveMs: START_MS + calculateTravelTime1D(distKm, 5, 'P') * 1000,
+    lat: info.lat, lon: info.lon, elevationM: 0, maxRatio: 30,
+  }));
+
+  // Con pocas llegadas se conserva el hipocentro del asociador, salvo que también haya quedado en la superficie
+  const anchored = locateHypocenter(picks.slice(0, 4), { anchor: { ...quake, depthKm: 0 } });
+  assert.deepEqual([anchored.depthKm, anchored.depthFixed], [10, true]);
+  assert.equal(locateHypocenter(picks.slice(0, 4), { anchor: { ...quake, depthKm: 35 } }).depthKm, 35);
+});
+
 test('with fewer than three arrivals there is nothing to locate, and few stations keep a shallow depth', () => {
   const near = stationsAround(SAN_MARCOS.lat, SAN_MARCOS.lon, 4, 250);
   const picks = near.map(({ info, distKm }) => ({

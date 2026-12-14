@@ -25,6 +25,7 @@ import { SeismicDspEngine, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp.js';
 import { GqCandidateCluster, GqPipeline, PipelineChange } from './gq-pipeline.js';
 import { GqQuake, GqStation, QuakeRemovalReason } from './gq-cluster.js';
 import { GqStationEvent } from './gq-analysis.js';
+import { DEFAULT_FINDER_SETTINGS } from './gq-hypocenter.js';
 import { greatCircleKm } from './gq-geo.js';
 import { estimateMagnitude, eventShaking, independentSites, markSWaveArrivals, sWaveWindowMs, MagnitudeEstimate } from './magnitude.js';
 import { resolveLocationName } from './location-names.js';
@@ -71,6 +72,8 @@ const MIN_NOISE_SAMPLES = 20;
 const ACTIVE_EVENT_WINDOW_MS = 300_000;
 // Nombres genéricos que daba el monitor antes de nombrar el lugar real fuera de México
 const OLD_GENERIC_PLACE = /fuera de (cobertura|territorio|región)|^océano \/|\(océano [^)]*\)/i;
+// Profundidad somera por defecto cuando los datos no la resuelven (la misma del localizador)
+const DEFAULT_SHALLOW_DEPTH_KM = DEFAULT_FINDER_SETTINGS.fixedDepthKm;
 const MAX_STORED_EVENTS = 100;
 const SSN_POLL_MS = 60_000;
 const SSN_MAX_AGE_MS = 2 * 3600_000;
@@ -1128,6 +1131,11 @@ export class SeismicDetectorEngine {
         if (OLD_GENERIC_PLACE.test(eq.location || '') && Number.isFinite(eq.latitude) && Number.isFinite(eq.longitude)) {
           eq.location = resolveLocationName(eq.latitude, eq.longitude);
         }
+        // Los del monitor que quedaron en 0 km (el borde de la búsqueda) llevan la profundidad somera por defecto
+        if (!isSsnReport(eq) && eq.confirmationBasis !== 'USGS' && !eq.isInter && !((Number(eq.depth) || 0) >= 1)) {
+          eq.depth = DEFAULT_SHALLOW_DEPTH_KM;
+          eq.depthFixed = true;
+        }
       });
       this.earthquakes = this.dedupeHistory([...loaded, ...this.earthquakes]);
       this.historyReady = true;
@@ -1347,6 +1355,32 @@ export class SeismicDetectorEngine {
       removed: [],
       message: `Orden de cancelación enviada para el sismo [${identifier}].`,
     };
+  }
+
+  /**
+   * Quita del historial el sismo con ese código (el corto que muestra el monitor) o id completo, sin sonido ni avisos.
+   * Solo coincidencias exactas: si el código no existe o es de más de un sismo no se borra nada (`matches` los lista).
+   */
+  public removeFromHistory(code: string): { removed?: DetectedEarthquake; matches: DetectedEarthquake[] } {
+    const clean = code.trim().toUpperCase().replace(/^#/, '');
+    if (!clean) return { matches: [] };
+    const matches = this.earthquakes.filter(
+      (e) => (e.id || '').toUpperCase() === clean || (e.displayId || generateDisplayId(e.id)).toUpperCase().replace(/^#/, '') === clean
+    );
+    if (matches.length !== 1) return { matches };
+    const [target] = matches;
+    this.earthquakes = this.earthquakes.filter((e) => e !== target);
+    this.activePreliminaryIds.delete(target.id);
+    this.pendingHistoryDeletes.add(target.id);
+    for (const [quakeId, eventId] of this.quakeEventIds) {
+      if (eventId !== target.id) continue;
+      this.quakeEventIds.delete(quakeId);
+      const quake = this.pipeline.quakes.find((q) => q.id === quakeId);
+      if (quake) this.pipeline.rejectQuake(quake);
+    }
+    this.saveEarthquakesToDisk();
+    console.log(`[Detector] Sismo ${target.id} (M ${target.magnitude}, ${target.location}) quitado del historial.`);
+    return { removed: target, matches };
   }
 
   public getEarthquakeHistory(): DetectedEarthquake[] {

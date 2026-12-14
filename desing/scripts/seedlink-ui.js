@@ -615,6 +615,15 @@ export class SeedLinkUIManager {
       this.handleSeismicCandidate(msg.candidate, msg.serverTime);
     } else if (msg.type === 'earthquake_cancelled') {
       this.handleEarthquakeCancelled(msg);
+    } else if (msg.type === 'earthquake_removed') {
+      // Quitado del historial con el comando "borrar": sin sonido
+      const id = String(msg.eventId || '');
+      if (id) {
+        this.earthquakes = this.earthquakes.filter((e) => e.id !== id);
+        if (this.engine?.state?.activeEvents?.some((ev) => ev.id === id)) this.engine.clearActiveEvent(id);
+        if (this.engine?.state?.lastSavedEvent?.id === id) this.engine.setLastSavedEvent(null);
+        this.renderEarthquakeHistory();
+      }
     } else if (msg.type === 'earthquake_history_cleared') {
       if (getHistorySource() !== 'ssn') {
         this.historyRequestSequence++;

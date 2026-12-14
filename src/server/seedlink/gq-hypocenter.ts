@@ -55,6 +55,8 @@ export type QualityClass = 'S' | 'A' | 'B' | 'C' | 'D';
 const QUALITY_CLASSES: QualityClass[] = ['S', 'A', 'B', 'C', 'D'];
 const THRESHOLDS_ORIGIN = [1.2, 3.0, 9.0, 20.0];
 const THRESHOLDS_DEPTH = [8.0, 20.0, 40.0, 100.0];
+// Una profundidad menor a esta es el borde de la búsqueda (la superficie): se fija la profundidad somera por defecto
+const SURFACE_DEPTH_KM = 1;
 const THRESHOLDS_LOCATION = [5.0, 12.0, 24.0, 60.0];
 const THRESHOLDS_STATIONS = [12.0, 10.0, 8.0, 6.0];
 
@@ -338,7 +340,9 @@ export function locateHypocenter(allEvents: PickedEvent[], options: LocateOption
   if (allEvents.length < 3) return null;
 
   if (options.anchor && allEvents.length < settings.freeDepthMinEvents) {
-    const { lat, lon, depthKm } = options.anchor;
+    const { lat, lon } = options.anchor;
+    // El asociador también puede acabar en la superficie: ahí se usa la profundidad somera por defecto
+    const depthKm = options.anchor.depthKm >= SURFACE_DEPTH_KM ? options.anchor.depthKm : settings.fixedDepthKm;
     const state = new SearchState(allEvents, settings.pWaveInaccuracyMs);
     const anchored = newPrelim();
     state.setPoint(lat, lon);
@@ -412,8 +416,14 @@ function postProcess(
       }
     }
     depthUncertaintyKm = lowerBound - upperBound;
-    // Si los datos no restringen la profundidad se usa un valor somero y se recalcula el origen
-    if (depthUncertaintyKm > 200 || (depthUncertaintyKm > 20 && upperBound <= 10 && lowerBound >= 10)) {
+    // Si los datos no restringen la profundidad se usa un valor somero y se recalcula el origen. También si la mejor
+    // queda pegada a la superficie: 0 km es el borde de la búsqueda (un sismo somero visto desde estaciones lejanas
+    // ajusta igual o mejor "arriba" de la superficie), no una profundidad real
+    if (
+      prelim.depth < SURFACE_DEPTH_KM ||
+      depthUncertaintyKm > 200 ||
+      (depthUncertaintyKm > 20 && upperBound <= 10 && lowerBound >= 10)
+    ) {
       fixed = true;
       finalDepth = settings.fixedDepthKm;
       state.evaluate(prelim.lat, prelim.lon, finalDepth, probe);
