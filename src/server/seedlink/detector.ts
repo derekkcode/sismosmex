@@ -28,6 +28,7 @@ import { GqStationEvent } from './gq-analysis.js';
 import { greatCircleKm } from './gq-geo.js';
 import { estimateMagnitude, eventShaking, independentSites, markSWaveArrivals, sWaveWindowMs, MagnitudeEstimate } from './magnitude.js';
 import { resolveLocationName } from './location-names.js';
+import { isSsnReport, ssnIntensity } from '../../../desing/scripts/quake-colors.js';
 import { getSsnHistory } from './ssn-history.js';
 import { ExternalHypocenter, isPickConsistent, matchDetectedEvent, pickResidualSec } from './ssn-confirmation.js';
 import {
@@ -806,11 +807,15 @@ export class SeismicDetectorEngine {
     this.onEventDetectedCallback?.(event);
   }
 
-  /** Aceleración e intensidad máximas del sismo, solo con las lecturas creíbles de sus estaciones (`eventShaking`) */
+  /**
+   * Aceleración e intensidad máximas del sismo, solo con las lecturas creíbles de sus estaciones (`eventShaking`).
+   * En un reporte del SSN la intensidad es la de la tabla por magnitud y profundidad.
+   */
   private refreshShaking(event: DetectedEarthquake): void {
     const shaking = eventShaking(event.stations, event.latitude, event.longitude, event.magnitude);
     event.maxPga = Number(shaking.maxPga.toFixed(2));
-    event.maxIntensity = shaking.maxIntensity;
+    event.maxIntensity = isSsnReport(event) ? ssnIntensity(event) : shaking.maxIntensity;
+    if (isSsnReport(event)) event.intensityKnown = true;
   }
 
   public estimateMagnitude(
@@ -938,10 +943,10 @@ export class SeismicDetectorEngine {
     event.location = ssn.location || resolveLocationName(ssn.latitude, ssn.longitude);
     event.magnitude = ssn.magnitude;
     event.magnitudeType = 'M (SSN)';
-    // Con el epicentro y la magnitud oficiales cambia lo que cada estación pudo sentir
-    this.refreshShaking(event);
     event.status = 'CONFIRMED';
     event.confirmationBasis = 'SSN';
+    // Con el epicentro y la magnitud oficiales cambia lo que cada estación pudo sentir y la intensidad de la tabla
+    this.refreshShaking(event);
     event.source = `Detectado por la red y confirmado por el SSN (${event.stationCount} estaciones)`;
     event.clusterLevel = 3;
     event.saved = true;
@@ -977,8 +982,9 @@ export class SeismicDetectorEngine {
       magnitudeType: 'M (SSN)',
       location: ssn.location,
       maxPga,
-      maxIntensity: shaking.maxIntensity,
-      intensityKnown: maxPga > 0,
+      // Reporte del SSN: intensidad de la tabla por magnitud y profundidad
+      maxIntensity: ssnIntensity(ssn),
+      intensityKnown: true,
       stationCount: records.length,
       stations: records,
       status: 'CONFIRMED',
@@ -1111,6 +1117,11 @@ export class SeismicDetectorEngine {
       // Un preliminar guardado sigue preliminar tras reiniciar: sin su grupo en memoria ya no puede confirmarse por red
       loaded.forEach((eq) => {
         eq.saved = true;
+        // Los reportes del SSN guardados antes de usar la tabla (sin intensidad) la reciben ahora
+        if (isSsnReport(eq)) {
+          eq.maxIntensity = ssnIntensity(eq);
+          eq.intensityKnown = true;
+        }
       });
       this.earthquakes = this.dedupeHistory([...loaded, ...this.earthquakes]);
       this.historyReady = true;

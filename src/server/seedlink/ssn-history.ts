@@ -2,10 +2,11 @@
  * HISTORIAL DEL SERVICIO SISMOLÓGICO NACIONAL (SSN - UNAM)
  * Lee el RSS público de últimos sismos. Se usa como respaldo cuando MongoDB no carga
  * o cuando el usuario elige "cargar historial de SSN" en configuración.
- * El RSS no trae intensidad, así que estos eventos se marcan con intensityKnown = false.
+ * El RSS no trae intensidad: se estima con la tabla de intensidad por magnitud y distancia a la localidad de referencia.
  */
 
 import type { DetectedEarthquake } from './detector';
+import { ssnIntensity } from '../../../desing/scripts/quake-colors.js';
 
 const SSN_RSS_URL = 'http://www.ssn.unam.mx/rss/ultimos-sismos.xml';
 const CACHE_TTL_MS = 5 * 60 * 1000;
@@ -76,8 +77,8 @@ function parseItem(block: string): DetectedEarthquake | null {
     magnitudeType: 'M',
     location,
     maxPga: 0,
-    maxIntensity: 0,
-    intensityKnown: false,
+    maxIntensity: ssnIntensity({ magnitude, depth: Number.isFinite(depth) ? depth : 0, location }),
+    intensityKnown: true,
     stationCount: 0,
     stations: [],
     isInter: false,

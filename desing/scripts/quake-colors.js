@@ -9,6 +9,7 @@
 /**
  * Colores e intensidad de los sismos, compartidos por el monitor y por los reportes que envía el servidor.
  */
+import { tableIntensity } from './intensity-table.js';
 
 const MAGNITUDE_COLORS = [
   [2, '#3b82f6'], [2.8, '#2fb4f0'], [3.4, '#40e0d0'], [4.2, '#7ddc5c'], [5.2, '#ffc928'],
@@ -51,8 +52,28 @@ export function panelTheme(intensity) {
   return { bg: INTENSITY_COLORS[level], text: INTENSITY_TEXT[level] };
 }
 
-/** Intensidad máxima estimada de un sismo en curso: la calculada, sin rebasar la que permite su magnitud */
+/** Reporte del SSN: un sismo de su catálogo o uno del monitor que el SSN confirmó */
+export const isSsnReport = (ev) => ev?.confirmationBasis === 'SSN' || ev?.category === 'ssn';
+
+/** Distancia del epicentro a la localidad de referencia del SSN: "33 km al SUROESTE de CD HIDALGO, CHIS" */
+const referenceDistanceKm = (location) => Number(/^\s*(\d+(?:\.\d+)?)\s*km\b/i.exec(String(location ?? ''))?.[1]) || 0;
+
+/**
+ * Intensidad de un reporte del SSN (que no la publica), de I a X. La tabla da la intensidad a cierta distancia del
+ * foco (justo encima de él, a la profundidad del sismo); se usa la distancia del foco a la localidad de referencia
+ * del SSN, donde se siente el sismo, y no la del punto encima del foco, que muchas veces está en el mar
+ */
+export function ssnIntensity(ev) {
+  const distanceKm = Math.hypot(Number(ev.depth) || 0, referenceDistanceKm(ev.location));
+  return Math.max(1, Math.min(10, tableIntensity(ev.mag ?? ev.magnitude, distanceKm)));
+}
+
+/**
+ * Intensidad máxima estimada de un sismo: en un reporte del SSN, la de la tabla; en los demás, la calculada sin
+ * rebasar la que permite su magnitud
+ */
 export function estimatedIntensity(ev) {
+  if (isSsnReport(ev)) return ssnIntensity(ev);
   const limits = [[7.8, 9], [7.2, 8], [6.5, 7], [5.8, 6], [5, 5], [4.2, 4], [3.4, 3], [2.6, 2]];
   const limit = limits.find(([mag]) => ev.mag >= mag)?.[1] ?? 1;
   return Math.min(limit, Math.max(1, Math.round(Number(ev.maxIntensity || limit))));

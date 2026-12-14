@@ -553,7 +553,8 @@ test('with the SSN update the narrator reads its information once, also when the
   manager.handleEarthquakeDetected(ssn);
   manager.handleEarthquakeDetected(ssn);
   assert.equal(read.length, 1, 'se lee una sola vez');
-  assert.deepEqual([read[0].magnitude, read[0].depth, read[0].region.name, read[0].intensity], [4.8, 16, 'Oaxaca', 4], 'con los datos del SSN');
+  // La intensidad es la de la tabla para M 4.8 a 16 km de profundidad
+  assert.deepEqual([read[0].magnitude, read[0].depth, read[0].region.name, read[0].intensity], [4.8, 16, 'Oaxaca', 5], 'con los datos del SSN');
 
   // De un sismo de hace horas ya no
   const old = { ...own, id: 'eq-old', timeEpoch: Date.now() - 3 * 3600_000 };

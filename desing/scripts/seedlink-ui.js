@@ -1419,7 +1419,8 @@ export class SeedLinkUIManager {
         // El último reporte corrige la magnitud; un preliminar atrasado no cambia la del reporte final
         magnitude: prev.isLocked && !event.isLocked ? prev.magnitude : (event.magnitude || prev.magnitude),
         maxPga: Math.max(prev.maxPga || 0, event.maxPga || 0),
-        maxIntensity: Math.max(prev.maxIntensity || 1, event.maxIntensity || 1),
+        // El reporte del SSN trae la intensidad de la tabla y reemplaza a la del preliminar
+        maxIntensity: fromSsn(event) ? event.maxIntensity : Math.max(prev.maxIntensity || 1, event.maxIntensity || 1),
         stationCount: Math.max(prev.stationCount || 0, event.stationCount || 0),
         reportNumber: Math.max(prev.reportNumber || 1, event.reportNumber || 1),
       };

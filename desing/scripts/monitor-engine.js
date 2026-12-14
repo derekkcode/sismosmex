@@ -17,7 +17,7 @@ import { regionFromPlace } from '/desing/scripts/narrator-client.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
 import { formatIntensity, getAutoZoomEnabled, UI_FONT } from '/desing/scripts/display-settings.js';
 import { estimatedIntensity, STRONG_INTENSITY } from '/desing/scripts/quake-panel.js';
-import { INTENSITY_COLORS, intensityLevel } from '/desing/scripts/quake-colors.js';
+import { INTENSITY_COLORS, intensityLevel, isSsnReport } from '/desing/scripts/quake-colors.js';
 import { intensitySoundId } from '/desing/scripts/audio-manager.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
@@ -1069,7 +1069,7 @@ export class SeismicMonitorEngine {
     );
     const mag = Number(ev.mag || ev.magnitude || 0);
     // Con el mismo tope por magnitud de la tarjeta: el ruido de una estación no vuelve moderado a un sismo pequeño
-    const intensity = observed >= 1 ? estimatedIntensity({ mag, maxIntensity: observed }) : 0;
+    const intensity = observed >= 1 || isSsnReport(ev) ? estimatedIntensity({ ...ev, mag, maxIntensity: observed }) : 0;
     if (intensity < MODERATE.intensity && mag < MODERATE.magnitude) return;
 
     this.playedModerateMeowEvents.add(evId);
@@ -1249,6 +1249,7 @@ export class SeismicMonitorEngine {
       }
       if (trustedServerPayload) activeEv.serverConfirmed = true;
     }
+    this.adoptReportSource(activeEv, eventData);
 
     this.state.activeEvent = this.state.activeEvents[this.state.activeEvents.length - 1];
 
@@ -1430,6 +1431,7 @@ export class SeismicMonitorEngine {
       console.warn('[MonitorEngine] Actualización ignorada: el evento indicado no está activo.', targetId);
       return;
     }
+    this.adoptReportSource(ev, estimate);
 
     let changed = false;
 
@@ -1479,7 +1481,8 @@ export class SeismicMonitorEngine {
       : ev.mag >= 2.6 ? 2 : 1);
 
     const rawInt = estimate.maxIntensity || (ev.maxPga ? pgaToMercalli(ev.maxPga) : maxTheoreticalInt);
-    ev.maxIntensity = Math.min(maxTheoreticalInt, Math.max(1, rawInt));
+    // En un reporte del SSN, la intensidad de la tabla por magnitud y profundidad
+    ev.maxIntensity = isSsnReport(ev) ? estimatedIntensity(ev) : Math.min(maxTheoreticalInt, Math.max(1, rawInt));
     this.state.highestIntensity = ev.maxIntensity;
 
     if (changed) {
@@ -1517,6 +1520,7 @@ export class SeismicMonitorEngine {
       console.warn('[MonitorEngine] Confirmación ignorada: falta confirmación explícita del servidor.', targetId);
       return;
     }
+    this.adoptReportSource(ev, confirmedData);
 
     ev.status = 'CONFIRMED';
     ev.confirmed = true;
@@ -1556,7 +1560,8 @@ export class SeismicMonitorEngine {
       : ev.mag >= 2.6 ? 2 : 1);
 
     const rawInt = (confirmedData && confirmedData.maxIntensity) || ev.maxIntensity || maxTheoreticalInt;
-    ev.maxIntensity = Math.min(maxTheoreticalInt, Math.max(1, rawInt));
+    // En un reporte del SSN, la intensidad de la tabla por magnitud y profundidad
+    ev.maxIntensity = isSsnReport(ev) ? estimatedIntensity(ev) : Math.min(maxTheoreticalInt, Math.max(1, rawInt));
     this.state.highestIntensity = ev.maxIntensity;
 
     this.announceDetection(ev);
@@ -1567,6 +1572,12 @@ export class SeismicMonitorEngine {
     this.state.alertBoxes = [];
     console.log(`[MonitorEngine] ✅ Evento ${ev.id} CONFIRMADO. Cajas delimitadoras retiradas del mapa.`);
     this.onStateChange(this.getStateSnapshot());
+  }
+
+  /** De qué fuente es el reporte que mandó el servidor: con el del SSN la intensidad sale de la tabla */
+  adoptReportSource(ev, data) {
+    if (data?.confirmationBasis) ev.confirmationBasis = data.confirmationBasis;
+    if (data?.category) ev.category = data.category;
   }
 
   clearActiveEvent(eventId = null) {
@@ -3206,11 +3217,14 @@ export class SeismicMonitorEngine {
     }
     const lat = Number(ev.latitude !== undefined ? ev.latitude : ev.lat);
     const lon = Number(ev.longitude !== undefined ? ev.longitude : ev.lon);
-    // Sismos del SSN no traen intensidad por estación: no se estima ni se dibuja intensidad
-    const intensityKnown = ev.intensityKnown !== false;
-    let recordedStations = intensityKnown && ev.recordedStations ? { ...ev.recordedStations } : null;
+    // Los reportes del SSN llevan la intensidad máxima de la tabla, pero los de su catálogo no traen intensidad por
+    // estación: ahí no se estima ni se dibuja intensidad por estación
+    const ssnReport = isSsnReport(ev);
+    const intensityKnown = ev.intensityKnown !== false || ssnReport;
+    const stationIntensities = intensityKnown && ev.category !== 'ssn';
+    let recordedStations = stationIntensities && ev.recordedStations ? { ...ev.recordedStations } : null;
 
-    if (!intensityKnown) {
+    if (!stationIntensities) {
       recordedStations = {};
     } else if (!recordedStations || Object.keys(recordedStations).length === 0) {
       recordedStations = this.computeEventStationIntensities({
@@ -3222,7 +3236,7 @@ export class SeismicMonitorEngine {
       });
     }
 
-    const regionalIntensities = (intensityKnown && ev.regionalIntensities) || this.computeRegionalRecordedIntensities(recordedStations);
+    const regionalIntensities = (stationIntensities && ev.regionalIntensities) || this.computeRegionalRecordedIntensities(recordedStations);
 
     const isInter = Boolean(
       ev.isInter ||
@@ -3239,10 +3253,11 @@ export class SeismicMonitorEngine {
       magnitude: Number(ev.magnitude || ev.mag || 4.5),
       location: ev.location || (isInter ? 'Sismo Internacional' : this.resolveMexicanLocation(lat, lon)),
       time: ev.time || new Date().toISOString(),
-      maxIntensity: intensityKnown ? Number(ev.maxIntensity || 1) : 0,
+      maxIntensity: ssnReport ? estimatedIntensity(ev) : intensityKnown ? Number(ev.maxIntensity || 1) : 0,
       intensityKnown,
       maxPga: Number(ev.maxPga || 0.1),
       isInter,
+      confirmationBasis: ev.confirmationBasis,
       category: ev.category || (isInter ? 'inter' : 'local'),
       source: ev.source || (isInter ? 'Sismo Internacional (USGS)' : 'Red Sísmica Nacional'),
       status: 'CONFIRMED',

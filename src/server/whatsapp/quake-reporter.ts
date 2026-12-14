@@ -7,7 +7,7 @@
  * cientos de personas no se puede retirar.
  */
 
-import { estimatedIntensity } from '../../../desing/scripts/quake-colors.js';
+import { estimatedIntensity, isSsnReport } from '../../../desing/scripts/quake-colors.js';
 import type { DetectedEarthquake } from '../seedlink/earthquake-types';
 import { greatCircleKm } from '../seedlink/gq-geo';
 import { distanceToMexicoKm, renderReportImage } from './report-image';
@@ -128,7 +128,8 @@ export const HOUR_FORMAT = new Intl.DateTimeFormat('es-MX', { timeZone: 'America
 
 export function buildReport(event: DetectedEarthquake, heading: string): OutgoingMessage {
   const fromSsn = event.confirmationBasis === 'SSN';
-  const intensity = event.intensityKnown === false ? 0 : estimatedIntensity({ mag: event.magnitude, maxIntensity: event.maxIntensity });
+  // Los reportes del SSN llevan la intensidad de la tabla por magnitud y profundidad
+  const intensity = event.intensityKnown === false && !isSsnReport(event) ? 0 : estimatedIntensity({ ...event, mag: event.magnitude });
   const timeText = `${DATE_FORMAT.format(event.timeEpoch)} (centro de México)`;
   const lines = [
     `*${heading} M ${event.magnitude.toFixed(1)}*`,
