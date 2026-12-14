@@ -46,7 +46,9 @@ epicentro creíble, el mapa lo anima en amarillo (destello y frentes de onda), i
 Con el sismo confirmado, el mapa se colorea con hexágonos (de 15 km) solo donde se siente: la intensidad esperada según la distancia al
 epicentro (cerca de él, la máxima estimada) o la que registró cada estación, que se extiende a su alrededor y baja un
 grado cada 25 km; manda la mayor. Los estados no se colorean completos. El sonido meow suena una sola vez, cuando el
-sismo se confirma y es moderado o mayor (intensidad IV o M 5).
+sismo se confirma y es moderado o mayor (intensidad IV o M 5). La alerta sísmica tiene su propio sonido,
+wawa-wawa.mp3, y solo suena con ella: con `alerta [segundos]` en la consola del servidor, con el comando `alerta` por
+WhatsApp (solo en los monitores conectados; no se envía a los grupos) o en el simulacro nacional.
 El sonido de detección suena una sola vez, cuando el sismo se confirma (ya con el epicentro ubicado), seguido de la
 locución del boletín; mientras se calcula el epicentro no suena.
 

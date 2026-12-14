@@ -12,9 +12,9 @@
  */
 import { t, formatEventDate } from './i18n.js';
 import { formatIntensity } from './display-settings.js';
-import { depthColor, estimatedIntensity, magnitudeColor, panelTheme } from './quake-colors.js';
+import { depthColor, estimatedIntensity, eventMaxIntensity, magnitudeColor, panelTheme } from './quake-colors.js';
 
-export { depthColor, estimatedIntensity, magnitudeColor, panelTheme };
+export { depthColor, estimatedIntensity, eventMaxIntensity, magnitudeColor, panelTheme };
 
 // Desde esta intensidad Mercalli el encabezado del sismo pasa de amarillo a rojo con franjas
 // Desde aquí la tarjeta dice "Sismo fuerte" y suena meow2.mp3
@@ -35,7 +35,8 @@ export const metricHtml = (label, value, unit, color) => `
 
 /** Tarjeta de un sismo en curso. `number` distingue a los sismos simultáneos. */
 export function quakeCardHtml(ev, number = null) {
-  const intensity = estimatedIntensity(ev);
+  // La estimada, o la que ya registraron las estaciones si es mayor (como el aviso japonés con la intensidad en tiempo real)
+  const intensity = eventMaxIntensity(ev);
   const theme = panelTheme(intensity);
   const isStrong = intensity >= STRONG_INTENSITY;
   const confirmed = ev.status === 'CONFIRMED' || ev.confirmed;

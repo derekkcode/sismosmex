@@ -265,18 +265,12 @@ try {
         case 'alerta-sismica': {
           if (args[0] && args[0].toLowerCase() === 'stop') {
             console.log(`\n[Terminal CLI] 🛑 Deteniendo Alerta Sísmica...`);
-            seedLinkService.broadcastWebSocket({ type: 'stop_alerta_sismica' });
+            seedLinkService.broadcastSeismicAlert(0);
             console.log(`[Terminal CLI] ✅ Alerta detenida en todos los monitores.`);
           } else {
             const duracion = parseInt(args[0], 10) || 45;
-            console.log(`\n[Terminal CLI] 🚨 Emitiendo Alerta Sísmica (${duracion}s)...`);
-            seedLinkService.broadcastWebSocket({
-              type: 'trigger_alerta_sismica',
-              duracion,
-              tipo: 'ALERTA SISMICA',
-              nivel: 'SEVERA',
-              estados: 'all',
-            });
+            console.log(`\n[Terminal CLI] 🚨 Emitiendo Alerta Sísmica (${duracion}s) con wawa-wawa.mp3...`);
+            seedLinkService.broadcastSeismicAlert(duracion);
             console.log(`[Terminal CLI] ✅ Alerta emitida exitosamente.`);
           }
           break;

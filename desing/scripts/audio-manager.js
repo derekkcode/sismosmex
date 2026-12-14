@@ -18,6 +18,8 @@ import { SeismicNarratorClient } from './narrator-client.js';
 const AUDIO_DIR = '/desing/audio';
 // Lo que tarda meow.mp3 en apagarse cuando el sismo pasa a fuerte y entra meow2.mp3
 const MEOW_CUT_MS = 200;
+// Sonido de la Alerta Sísmica (terminal, WhatsApp o simulacro)
+const ALERTA_SISMICA_URL = `${AUDIO_DIR}/alerta/wawa-wawa.mp3`;
 
 /**
  * Sonido de cada intensidad: mm1 (I), mm2 (II), mm_3_4 (III y IV), mm_5_6 (V y VI), mm_7_8 (VII) y mm_9_10
@@ -40,7 +42,7 @@ export class SeismicAudioManager {
     this.initialized = false;
     this.audioCache = new Map();
     this.lastVoiceIntensity = 0;
-    this.alertaSismicaSound = 'meow';
+    this.alertaSismicaSound = 'alerta_sismica';
     this.sirenActive = false;
     this.sirenCtx = null;
     this.sirenTimer = null;
@@ -63,6 +65,7 @@ export class SeismicAudioManager {
       { id: 'mm_9_10', url: `${AUDIO_DIR}/intensidad/mm_9_10.mp3`, vol: 1.0 },
       { id: 'meow', url: `${AUDIO_DIR}/alerta/meow.mp3`, vol: 1.0 },
       { id: 'meow2', url: `${AUDIO_DIR}/alerta/meow2.mp3`, vol: 1.0 },
+      { id: 'alerta_sismica', url: ALERTA_SISMICA_URL, vol: 1.0 },
       { id: 'tsunami', url: `${AUDIO_DIR}/tsunami/tsunami.mp3`, vol: 1.0 },
       { id: 'jp_tsunami', url: `${AUDIO_DIR}/tsunami/jp-tsunami.mp3`, vol: 1.0 },
       { id: 'pip', url: `${AUDIO_DIR}/general/pip.mp3`, vol: 0.75 },
@@ -261,27 +264,44 @@ export class SeismicAudioManager {
   }
 
   /**
-   * Inicia el audio de Alerta Sísmica con meow.mp3 (reproduciendo una sola vez su duración natural)
+   * Inicia el audio de la Alerta Sísmica con wawa-wawa.mp3, una sola vez y con su duración natural. Solo suena con la
+   * alerta (la de la terminal, la de WhatsApp o el simulacro); meow.mp3 es el sonido del sismo moderado
    */
   startAlertaSismicaAudio(config = {}) {
     if (!this.enabled) return;
     this.stopAlertaSismicaAudio();
     this.sirenActive = true;
-    this.playMeowOnce();
+    try {
+      let alertAudio = this.audioCache.get(this.alertaSismicaSound);
+      if (!alertAudio) {
+        alertAudio = new Audio(ALERTA_SISMICA_URL);
+        alertAudio.preload = 'auto';
+        this.audioCache.set(this.alertaSismicaSound, alertAudio);
+      }
+      alertAudio.loop = false;
+      alertAudio.currentTime = 0;
+      alertAudio.volume = 1.0;
+      const playing = alertAudio.play();
+      if (playing && typeof playing.catch === 'function') {
+        playing.catch((err) => console.warn('[AudioManager] La alerta sísmica sonará al tocar la página:', err));
+      }
+    } catch (err) {
+      console.warn('[AudioManager] Error al reproducir la alerta sísmica:', err);
+    }
   }
 
   /**
-   * Detiene el audio de la Alerta Sísmica (meow.mp3)
+   * Detiene el audio de la Alerta Sísmica (wawa-wawa.mp3)
    */
   stopAlertaSismicaAudio() {
     this.sirenActive = false;
 
-    // Detener meow.mp3
-    const meowAudio = this.audioCache.get('meow');
-    if (meowAudio) {
+    // Detener wawa-wawa.mp3
+    const alertAudio = this.audioCache.get(this.alertaSismicaSound);
+    if (alertAudio) {
       try {
-        meowAudio.pause();
-        meowAudio.currentTime = 0;
+        alertAudio.pause();
+        alertAudio.currentTime = 0;
       } catch (_) {}
     }
 

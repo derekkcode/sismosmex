@@ -12,38 +12,43 @@
  */
 import { t } from './i18n.js';
 import { formatIntensity, getIntensityScale } from './display-settings.js';
-import { INTENSITY_COLORS, panelTheme } from './quake-colors.js';
+import { INTENSITY_COLORS, panelTheme, ZERO_INTENSITY_COLOR } from './quake-colors.js';
 
-// La X del epicentro como se dibuja en el mapa: contorno blanco y relleno rojo
+// La X del epicentro como se dibuja en el mapa durante un sismo: roja con contorno blanco, de puntas redondeadas
 const EPICENTER_ICON = `
   <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
-    <path d="M4.5 4.5l11 11M15.5 4.5l-11 11" stroke="#ffffff" stroke-width="5.4" stroke-linecap="round"/>
-    <path d="M4.5 4.5l11 11M15.5 4.5l-11 11" stroke="#ff2222" stroke-width="2.8" stroke-linecap="round"/>
+    <path d="M5 5l10 10M15 5l-10 10" stroke="rgba(52, 44, 18, 0.6)" stroke-width="7" stroke-linecap="round"/>
+    <path d="M5 5l10 10M15 5l-10 10" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+    <path d="M5 5l10 10M15 5l-10 10" stroke="#e6201b" stroke-width="2.6" stroke-linecap="round"/>
   </svg>`;
 
 const escapeHtml = (text) =>
   String(text ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /**
- * Renglones de la escala, de mayor a menor intensidad. En Shindo, los niveles Mercalli con la misma equivalencia
- * (I y II son Shindo 0) comparten renglón y su muestra lleva los dos colores.
+ * Renglones de la escala, de mayor a menor intensidad, hasta el 0 (gris: las estaciones de la zona del sismo sin
+ * intensidad). En Shindo, los niveles Mercalli con la misma equivalencia comparten renglón y su muestra lleva los dos
+ * colores; el 0 de Shindo (Mercalli 0, I y II) va en gris.
  */
 export function legendRows(scale = getIntensityScale()) {
   const groups = [];
-  for (let level = 10; level >= 1; level--) {
+  for (let level = 10; level >= 0; level--) {
     const label = formatIntensity(level, scale);
     const last = groups[groups.length - 1];
-    if (scale === 'shindo' && last?.label === label) last.levels.push(level);
+    if (last?.label === label) last.levels.push(level);
     else groups.push({ label, levels: [level] });
   }
-  return groups.map(({ label, levels }) => ({
-    levels,
-    // El nivel 10 de Mercalli incluye XI y XII
-    label: scale === 'mercalli' && levels[0] === 10 ? `${label}+` : label,
-    colors: levels.map((level) => INTENSITY_COLORS[level]),
-    textColor: levels.length > 1 ? '#ffffff' : panelTheme(levels[0]).text,
-    descriptionKey: scale === 'shindo' ? `legend.shindo.${label}` : `legend.mmi.${levels[0]}`,
-  }));
+  return groups.map(({ label, levels }) => {
+    const zero = label === '0';
+    return {
+      levels,
+      // El nivel 10 de Mercalli incluye XI y XII
+      label: scale === 'mercalli' && levels[0] === 10 ? `${label}+` : label,
+      colors: zero ? [ZERO_INTENSITY_COLOR] : levels.map((level) => INTENSITY_COLORS[level]),
+      textColor: zero || levels.length > 1 ? '#ffffff' : panelTheme(levels[0]).text,
+      descriptionKey: scale === 'shindo' ? `legend.shindo.${label}` : `legend.mmi.${levels[0]}`,
+    };
+  });
 }
 
 function chipHtml(row) {

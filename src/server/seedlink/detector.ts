@@ -69,6 +69,8 @@ const NOISE_WINDOW_END_MS = 8_000;
 const MIN_NOISE_SAMPLES = 20;
 // Tras este tiempo desde el origen la interfaz ya no trata el sismo como activo
 const ACTIVE_EVENT_WINDOW_MS = 300_000;
+// Nombres genéricos que daba el monitor antes de nombrar el lugar real fuera de México
+const OLD_GENERIC_PLACE = /fuera de (cobertura|territorio|región)|^océano \/|\(océano [^)]*\)/i;
 const MAX_STORED_EVENTS = 100;
 const SSN_POLL_MS = 60_000;
 const SSN_MAX_AGE_MS = 2 * 3600_000;
@@ -1121,6 +1123,10 @@ export class SeismicDetectorEngine {
         if (isSsnReport(eq)) {
           eq.maxIntensity = ssnIntensity(eq);
           eq.intensityKnown = true;
+        }
+        // Los sismos del monitor guardados con un nombre genérico ("fuera de cobertura") reciben el lugar real
+        if (OLD_GENERIC_PLACE.test(eq.location || '') && Number.isFinite(eq.latitude) && Number.isFinite(eq.longitude)) {
+          eq.location = resolveLocationName(eq.latitude, eq.longitude);
         }
       });
       this.earthquakes = this.dedupeHistory([...loaded, ...this.earthquakes]);

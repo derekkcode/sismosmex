@@ -15,9 +15,9 @@
 import { SeismicAudioManager } from '/desing/scripts/audio-manager.js';
 import { regionFromPlace } from '/desing/scripts/narrator-client.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
-import { formatIntensity, getAutoZoomEnabled, UI_FONT } from '/desing/scripts/display-settings.js';
+import { formatIntensity, getAutoZoomEnabled, isZeroIntensity, UI_FONT } from '/desing/scripts/display-settings.js';
 import { estimatedIntensity, STRONG_INTENSITY } from '/desing/scripts/quake-panel.js';
-import { INTENSITY_COLORS, intensityLevel, isSsnReport } from '/desing/scripts/quake-colors.js';
+import { eventMaxIntensity, INTENSITY_COLORS, intensityLevel, isSsnReport, ZERO_INTENSITY_COLOR } from '/desing/scripts/quake-colors.js';
 import { intensitySoundId } from '/desing/scripts/audio-manager.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
@@ -26,6 +26,7 @@ import {
   stationArrival, valleyAmplification,
 } from '/desing/scripts/quake-scenario.js';
 import { monitorNow } from '/desing/scripts/sim-clock.js';
+import { describePlace, REFERENCE_PLACES } from '/desing/scripts/place-names.js';
 
 export const MERCALLI_ROMAN = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"];
 
@@ -73,6 +74,9 @@ const MODERATE = { intensity: 4, magnitude: 5 };
 
 // Parpadeo de la X del epicentro de un sismo en curso: 600 ms visible y 400 ms oculta
 const isBlinkVisible = (now = performance.now()) => now % 1000 < 600;
+// Colores de la X del epicentro, como en los monitores japoneses: roja con orilla oscura y contorno blanco en un
+// sismo en curso o crema en uno ya concluido
+const EPICENTER_X = { red: '#e6201b', redEdge: '#b3161a', detection: '#ffffff', saved: '#fff1ad', edge: 'rgba(52, 44, 18, 0.6)' };
 // Las costas con alerta de tsunami se quedan encendidas el doble (1.2 s) y se apagan lo mismo que la X (0.4 s)
 export const TSUNAMI_BLINK = { visibleMs: 1200, hiddenMs: 400 };
 export const isTsunamiBlinkVisible = (now = performance.now()) =>
@@ -169,11 +173,24 @@ function mixRgb(hex, base, weight) {
   return [0, 1, 2].map((i) => Math.round(channel(hex, i) * weight + channel(base, i) * (1 - weight)));
 }
 
-/** Color de una intensidad en el mapa: el de la leyenda (sin intensidad, el de I) */
+/** Contorno de una insignia de intensidad: su mismo color, más oscuro, como en los monitores japoneses */
+const badgeBorder = (hex) => `rgb(${[1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.76)).join(', ')})`;
+
+/** Color de una intensidad en el mapa: el de la leyenda (sin intensidad, el de I) y el contorno de su insignia */
 export function getIntensityTheme(intVal) {
   const level = Number(intVal) > 0 ? Math.max(1, intensityLevel(intVal)) : 1;
   const darkText = level === 2 || level === 5;
-  return { bg: INTENSITY_COLORS[level], text: darkText ? '#0f172a' : '#ffffff' };
+  return { bg: INTENSITY_COLORS[level], text: darkText ? '#0f172a' : '#ffffff', border: badgeBorder(INTENSITY_COLORS[level]) };
+}
+
+const ZERO_BADGE_THEME = { bg: ZERO_INTENSITY_COLOR, text: '#ffffff', border: badgeBorder(ZERO_INTENSITY_COLOR) };
+
+/**
+ * Colores de la insignia de una intensidad en la escala elegida: gris si se escribe 0 (Mercalli por debajo de I;
+ * Shindo 0, que es Mercalli I y II), si no, los de la leyenda
+ */
+export function getBadgeTheme(intVal) {
+  return isZeroIntensity(intVal) ? ZERO_BADGE_THEME : getIntensityTheme(intVal);
 }
 
 // Escala y gradiente de color de estaciones tipo Kyoshin EEW / JQuake (Item 26)
@@ -767,43 +784,8 @@ export class SeismicMonitorEngine {
   // MÁQUINA DE ESTADOS Y CONTROL SÍSMICO (ESTILO JQUAKE)
   // =========================================================================
 
-  static REFERENCE_CITIES = [
-    { name: 'Acapulco', state: 'Gro', lat: 16.85, lon: -99.90 },
-    { name: 'Ometepec', state: 'Gro', lat: 16.68, lon: -98.40 },
-    { name: 'Coyuca de Benítez', state: 'Gro', lat: 17.01, lon: -100.08 },
-    { name: 'San Marcos', state: 'Gro', lat: 16.79, lon: -99.39 },
-    { name: 'Zihuatanejo', state: 'Gro', lat: 17.64, lon: -101.55 },
-    { name: 'Petatlán', state: 'Gro', lat: 17.53, lon: -101.27 },
-    { name: 'Chilpancingo', state: 'Gro', lat: 17.55, lon: -99.50 },
-    { name: 'Pinotepa Nacional', state: 'Oax', lat: 16.34, lon: -98.05 },
-    { name: 'Puerto Escondido', state: 'Oax', lat: 15.86, lon: -97.07 },
-    { name: 'Huatulco', state: 'Oax', lat: 15.76, lon: -96.13 },
-    { name: 'Salina Cruz', state: 'Oax', lat: 16.18, lon: -95.20 },
-    { name: 'Matías Romero', state: 'Oax', lat: 16.87, lon: -95.04 },
-    { name: 'Oaxaca de Juárez', state: 'Oax', lat: 17.06, lon: -96.72 },
-    { name: 'Tonalá', state: 'Chis', lat: 16.09, lon: -93.75 },
-    { name: 'Pijijiapan', state: 'Chis', lat: 15.69, lon: -93.21 },
-    { name: 'Mapastepec', state: 'Chis', lat: 15.43, lon: -92.90 },
-    { name: 'Ciudad Hidalgo', state: 'Chis', lat: 14.68, lon: -92.15 },
-    { name: 'Tuxtla Gutiérrez', state: 'Chis', lat: 16.75, lon: -93.11 },
-    { name: 'Coalcomán', state: 'Mich', lat: 18.78, lon: -103.16 },
-    { name: 'Aquila', state: 'Mich', lat: 18.60, lon: -103.50 },
-    { name: 'Lázaro Cárdenas', state: 'Mich', lat: 17.96, lon: -102.20 },
-    { name: 'Tecomán', state: 'Col', lat: 18.91, lon: -103.87 },
-    { name: 'Manzanillo', state: 'Col', lat: 19.05, lon: -104.31 },
-    { name: 'Colima', state: 'Col', lat: 19.24, lon: -103.72 },
-    { name: 'Cihuatlán', state: 'Jal', lat: 19.23, lon: -104.57 },
-    { name: 'Puerto Vallarta', state: 'Jal', lat: 20.65, lon: -105.23 },
-    { name: 'Chiautla de Tapia', state: 'Pue', lat: 18.30, lon: -98.60 },
-    { name: 'Puebla', state: 'Pue', lat: 19.04, lon: -98.20 },
-    { name: 'Cuernavaca', state: 'Mor', lat: 18.92, lon: -99.23 },
-    { name: 'Ciudad de México', state: 'CDMX', lat: 19.43, lon: -99.13 },
-    { name: 'Toluca', state: 'Edomex', lat: 19.29, lon: -99.65 },
-    { name: 'Coatzacoalcos', state: 'Ver', lat: 18.15, lon: -94.45 },
-    { name: 'Veracruz', state: 'Ver', lat: 19.18, lon: -96.14 },
-    { name: 'Loreto', state: 'BCS', lat: 26.01, lon: -111.35 },
-    { name: 'Mexicali', state: 'BC', lat: 32.65, lon: -115.46 },
-  ];
+  // Localidades de referencia para nombrar lugares (las mismas del servidor: place-names.js)
+  static REFERENCE_CITIES = REFERENCE_PLACES;
 
   /**
    * Helper canónico unificado para identificar estaciones de la red Raspberry Shake (Item 32)
@@ -969,69 +951,9 @@ export class SeismicMonitorEngine {
       return t('geo.tsunami.tohokuEast');
     }
 
-    // =========================================================================
-    // BOUNDING BOX DE SALIDA Y REGIONES INTERNACIONALES (Item 29):
-    // Si la solución cae fuera de México o en países vecinos, reportarla como
-    // fuera de región / internacional en vez de forzarla a una ciudad mexicana.
-    // =========================================================================
-    if (lat < 13.5 && lon > -87.8) {
-      return t('geo.centam.nicaragua');
-    }
-    if (lat < 13.8 && lon >= -90.5 && lon <= -87.5) {
-      return t('geo.centam.elsalvador');
-    }
-    if (lat < 11.5 && lon > -86.0) {
-      return t('geo.centam.costarica');
-    }
-    if (lat < 14.2 && lon < -90.0) {
-      return t('geo.centam.guatemala');
-    }
-    if (lat > 33.2) {
-      return t('geo.northBorder');
-    }
-    if (lon < -119.5 || lon > -85.5) {
-      return 'Océano / Fuera de territorio nacional';
-    }
-
-    let closestCity = SeismicMonitorEngine.REFERENCE_CITIES[0];
-    let minDist = Infinity;
-
-    for (const city of SeismicMonitorEngine.REFERENCE_CITIES) {
-      const dLat = (lat - city.lat) * 111.0;
-      const dLon = (lon - city.lon) * 111.0 * Math.cos((lat * Math.PI) / 180);
-      const d = Math.hypot(dLat, dLon);
-      if (d < minDist) {
-        minDist = d;
-        closestCity = city;
-      }
-    }
-
-    const distKm = Math.round(minDist);
-    if (distKm <= 8) {
-      return `Cerca de ${closestCity.name}, ${closestCity.state}`;
-    }
-
-    const dLat = lat - closestCity.lat;
-    const dLon = (lon - closestCity.lon) * Math.cos((closestCity.lat * Math.PI) / 180);
-    const angle = (Math.atan2(dLon, dLat) * 180) / Math.PI;
-    let dir = 'Sur';
-    if (angle >= -22.5 && angle < 22.5) dir = 'Norte';
-    else if (angle >= 22.5 && angle < 67.5) dir = 'Noreste';
-    else if (angle >= 67.5 && angle < 112.5) dir = 'Este';
-    else if (angle >= 112.5 && angle < 157.5) dir = 'Sureste';
-    else if (angle >= 157.5 || angle < -157.5) dir = 'Sur';
-    else if (angle >= -157.5 && angle < -112.5) dir = 'Suroeste';
-    else if (angle >= -112.5 && angle < -67.5) dir = 'Oeste';
-    else if (angle >= -67.5 && angle < -22.5) dir = 'Noroeste';
-
-    if (distKm > 250) {
-      if (lat < closestCity.lat && (dir.includes('Sur') || dir.includes('Oeste'))) {
-        return `${distKm} km al ${dir} de ${closestCity.name}, ${closestCity.state} (Océano Pacífico)`;
-      }
-      return `Fuera de región nacional (${distKm} km al ${dir} de la frontera mexicana)`;
-    }
-
-    return `${distKm} km al ${dir} de ${closestCity.name}, ${closestCity.state}`;
+    // En el resto, la distancia y el rumbo desde la localidad real más cercana, también fuera de México (el mismo
+    // nombre que da el servidor)
+    return describePlace(lat, lon);
   }
 
   /**
@@ -1053,7 +975,8 @@ export class SeismicMonitorEngine {
 
     const evId = ev.id || `${ev.lat}_${ev.lon}`;
     if (this.playedStrongMeowEvents.has(evId)) return;
-    if (estimatedIntensity({ ...ev, mag: Number(ev.mag ?? ev.magnitude ?? 0) }) >= STRONG_INTENSITY) {
+    // Lo mismo que dice la tarjeta: la estimada o la que ya registraron las estaciones
+    if (eventMaxIntensity({ ...ev, mag: Number(ev.mag ?? ev.magnitude ?? 0) }) >= STRONG_INTENSITY) {
       this.playedStrongMeowEvents.add(evId);
       this.playedModerateMeowEvents.add(evId);
       this.audioManager.playStrongMeow?.();
@@ -1069,7 +992,8 @@ export class SeismicMonitorEngine {
     );
     const mag = Number(ev.mag || ev.magnitude || 0);
     // Con el mismo tope por magnitud de la tarjeta: el ruido de una estación no vuelve moderado a un sismo pequeño
-    const intensity = observed >= 1 || isSsnReport(ev) ? estimatedIntensity({ ...ev, mag, maxIntensity: observed }) : 0;
+    const capped = observed >= 1 || isSsnReport(ev) ? estimatedIntensity({ ...ev, mag, maxIntensity: observed }) : 0;
+    const intensity = Math.max(capped, eventMaxIntensity({ ...ev, mag }));
     if (intensity < MODERATE.intensity && mag < MODERATE.magnitude) return;
 
     this.playedModerateMeowEvents.add(evId);
@@ -1341,7 +1265,7 @@ export class SeismicMonitorEngine {
       // Como la alerta de la televisión japonesa: dónde fue y la intensidad máxima estimada (o, si ya llegó con su
       // reporte final, la información sísmica completa)
       const final = Boolean(ev.isLocked);
-      ev.narratedBulletin = { intensity: estimatedIntensity(ev), at: Date.now(), final };
+      ev.narratedBulletin = { intensity: eventMaxIntensity(ev), at: Date.now(), final };
       setTimeout(() => this.narrateQuake(ev, final ? 'final' : 'eew'), 1100);
     }
   }
@@ -1358,7 +1282,7 @@ export class SeismicMonitorEngine {
       setTimeout(() => this.narrateQuake(ev, 'final'), 800);
       return;
     }
-    const intensity = estimatedIntensity(ev);
+    const intensity = eventMaxIntensity(ev);
     if (intensity <= last.intensity) return;
     ev.narratedBulletin = { ...last, intensity, at: Date.now() };
     setTimeout(() => this.narrateQuake(ev, 'eew-update'), 800);
@@ -1376,7 +1300,7 @@ export class SeismicMonitorEngine {
     if (this.narratedSsn.has(event.id)) return;
     this.narratedSsn.add(event.id);
     const active = this.state.activeEvents?.find((ev) => ev.id === event.id);
-    if (active) active.narratedBulletin = { intensity: estimatedIntensity(active), ...active.narratedBulletin, at: Date.now(), final: true };
+    if (active) active.narratedBulletin = { intensity: eventMaxIntensity(active), ...active.narratedBulletin, at: Date.now(), final: true };
     const quake = { ...event, lat: Number(event.latitude), lon: Number(event.longitude), mag: Number(event.magnitude) };
     this.audioManager?.narrateSsnBulletin?.({
       ...quake,
@@ -1391,7 +1315,7 @@ export class SeismicMonitorEngine {
     this.audioManager.narrateBulletin({
       ...ev,
       region: this.epicenterRegion(ev),
-      intensity: estimatedIntensity(ev),
+      intensity: eventMaxIntensity(ev),
       tsunamiActive: (this.tsunamiAlerts || []).length > 0,
     }, kind);
   }
@@ -2283,6 +2207,8 @@ export class SeismicMonitorEngine {
         });
       }
       peaks.maxInt = Math.max(peaks.maxInt, maxInt);
+      // Lo máximo que registraron sus estaciones: si rebasa la estimada, la tarjeta y el narrador la toman
+      ev.observedMaxInt = peaks.maxInt;
       peaks.maxPga = Math.max(peaks.maxPga, maxPga);
 
       this.state.realtimeMaxPga = peaks.maxPga;
@@ -2630,7 +2556,7 @@ export class SeismicMonitorEngine {
     for (const ev of events) {
       if (!Number.isFinite(ev.lat) || !Number.isFinite(ev.lon) || !Number.isFinite(ev.mag)) continue;
       const depth = ev.depth ?? 10;
-      const maximum = estimatedIntensity(ev);
+      const maximum = eventMaxIntensity(ev);
       const boost = Math.max(0, maximum - SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, 0));
       let reachKm = 0;
       while (reachKm < 2500 && SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, reachKm) + boost * Math.exp(-((reachKm / SHAKE_MAP.epicentralKm) ** 2)) >= visible) reachKm += 10;
@@ -2750,7 +2676,7 @@ export class SeismicMonitorEngine {
     if (this.activeMapRegion === 'japan') return '';
     return (this.state.activeEvents || [])
       .filter((ev) => ev.confirmed === true || ev.status === 'CONFIRMED')
-      .map((ev) => [ev.id, ev.lat, ev.lon, ev.mag, ev.depth, estimatedIntensity(ev),
+      .map((ev) => [ev.id, ev.lat, ev.lon, ev.mag, ev.depth, eventMaxIntensity(ev),
         ...Object.values(ev.recordedStations || {}).map((rec) => `${rec.code}:${rec.int}`)].join('|'))
       .join('#');
   }
@@ -3029,48 +2955,51 @@ export class SeismicMonitorEngine {
 
     ctx.restore();
 
-    // 3. MARCADOR DE EPICENTRO: 'X' idéntica a la imagen de referencia (sin texto debajo)
-    this.drawEpicenterX(ctx, cx, cy, true);
+    // 3. MARCADOR DE EPICENTRO: 'X' roja con blanco mientras el sismo está en curso (sin texto debajo)
+    this.drawEpicenterX(ctx, cx, cy, true, EPICENTER_X.detection);
   }
 
   /**
-   * Dibuja el marcador de epicentro 'X' idéntico a la imagen de referencia:
-   * - Resplandor radial rojo suave detrás.
-   * - Borde exterior grueso blanco brillante con puntas redondeadas.
-   * - Relleno interior rojo brillante con puntas redondeadas.
+   * Dibuja el marcador de epicentro 'X' como en los monitores japoneses: brazos rojos dentro de un contorno grueso,
+   * todo con puntas redondeadas y una orilla oscura fina que lo separa del mapa. El contorno es blanco en un sismo en
+   * curso y crema en uno ya concluido
    */
-  drawEpicenterX(ctx, cx, cy, isBlinking = false) {
+  drawEpicenterX(ctx, cx, cy, isBlinking = false, outline = EPICENTER_X.saved) {
     // Parpadeo: 600 ms visible y 400 ms oculta
     if (isBlinking && !isBlinkVisible()) return;
 
     ctx.save();
     ctx.translate(cx, cy);
 
-    const armLen = Math.max(13, Math.round(16 * Math.pow(this.zoom, 0.14)));
-
-    // 1. Trazo exterior blanco nítido y sólido sin brillo difuso
-    ctx.lineCap = "round";
+    const armLen = Math.max(12, Math.round(15 * Math.pow(this.zoom, 0.14)));
+    const outlineWidth = armLen * 0.8;
+    const redWidth = outlineWidth * 0.42;
+    const arms = () => {
+      ctx.beginPath();
+      ctx.moveTo(-armLen, -armLen);
+      ctx.lineTo(armLen, armLen);
+      ctx.moveTo(armLen, -armLen);
+      ctx.lineTo(-armLen, armLen);
+      ctx.stroke();
+    };
     ctx.lineJoin = "round";
-    ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = Math.max(8.0, Math.round(10.5 * Math.pow(this.zoom, 0.14)));
+    ctx.lineCap = "round";
 
-    ctx.beginPath();
-    ctx.moveTo(-armLen, -armLen);
-    ctx.lineTo(armLen, armLen);
-    ctx.moveTo(armLen, -armLen);
-    ctx.lineTo(-armLen, armLen);
-    ctx.stroke();
+    // 1. Orilla oscura fina y contorno (blanco o crema)
+    ctx.strokeStyle = EPICENTER_X.edge;
+    ctx.lineWidth = outlineWidth + 2;
+    arms();
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = outlineWidth;
+    arms();
 
-    // 2. Relleno interior rojo sólido sin resplandor
-    ctx.strokeStyle = "#ff2222";
-    ctx.lineWidth = Math.max(4.2, Math.round(5.8 * Math.pow(this.zoom, 0.14)));
-
-    ctx.beginPath();
-    ctx.moveTo(-armLen, -armLen);
-    ctx.lineTo(armLen, armLen);
-    ctx.moveTo(armLen, -armLen);
-    ctx.lineTo(-armLen, armLen);
-    ctx.stroke();
+    // 2. Brazos rojos, con una orilla roja oscura apenas visible
+    ctx.strokeStyle = EPICENTER_X.redEdge;
+    ctx.lineWidth = redWidth + 1;
+    arms();
+    ctx.strokeStyle = EPICENTER_X.red;
+    ctx.lineWidth = redWidth;
+    arms();
 
     ctx.restore();
   }
@@ -3109,7 +3038,7 @@ export class SeismicMonitorEngine {
    * unificadas exactamente según la Escala de Intensidad Mercalli Modificada (MMI)
    */
   getRecordedBadgeColor(intVal) {
-    return getIntensityTheme(intVal);
+    return getBadgeTheme(intVal);
   }
 
   /**
@@ -3152,24 +3081,17 @@ export class SeismicMonitorEngine {
       const cornerRadius = 5.0;
       const badgeStyle = this.getRecordedBadgeColor(recInt);
 
-      // 1. Sombra suave de la placa de intensidad
-      ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
-      ctx.shadowBlur = 6;
-      ctx.shadowOffsetX = 0;
-      ctx.shadowOffsetY = 1.5;
-
-      // 2. Cuadrado redondeado (Squircle japonés)
-      this.drawRoundedRect(ctx, rx - half, ry - half, boxSize, boxSize, cornerRadius);
+      // 1. Cuadrado redondeado plano con contorno de su mismo color, más oscuro (como la escala shindo)
+      const outline = Math.max(1.5, boxSize * 0.075);
+      const inset = outline / 2;
+      this.drawRoundedRect(ctx, rx - half + inset, ry - half + inset, boxSize - outline, boxSize - outline, cornerRadius);
       ctx.fillStyle = badgeStyle.bg;
       ctx.fill();
-
-      // 3. Borde fino nítido
-      ctx.shadowBlur = 0;
-      ctx.strokeStyle = "rgba(255, 255, 255, 0.50)";
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = badgeStyle.border;
+      ctx.lineWidth = outline;
       ctx.stroke();
 
-      // 4. Número de intensidad centrado de alta legibilidad (SOLO el número, sin nombres de estados o ciudades)
+      // 2. Número de intensidad centrado de alta legibilidad (SOLO el número, sin nombres de estados o ciudades)
       ctx.fillStyle = badgeStyle.text;
       ctx.font = `900 ${Math.round(boxSize * (String(recInt).length > 1 ? 0.5 : 0.6))}px ${UI_FONT}`;
       ctx.textAlign = "center";
@@ -4014,6 +3936,13 @@ export class SeismicMonitorEngine {
     return Math.min(limit, intensity);
   }
 
+  /** De los sismos en curso, el que la estación tiene más cerca (con uno solo, ese); null si no hay ninguno */
+  nearestActiveEvent(st) {
+    const events = this.state.activeEvents?.length ? this.state.activeEvents : [this.state.activeEvent].filter(Boolean);
+    if (events.length <= 1 || !Number.isFinite(Number(st.lat))) return events[0] ?? null;
+    return events.reduce((best, ev) => (motionDistanceKm(ev, st) < motionDistanceKm(best, st) ? ev : best));
+  }
+
   /** Lanza los pulsos en espera. Si la intensidad sube muy rápido, cada pulso espera a que termine el anterior */
   firePendingPulses(now) {
     for (const motion of this.motions) {
@@ -4029,7 +3958,7 @@ export class SeismicMonitorEngine {
       this.stationPulses.push({
         lat: Number(station.lat),
         lon: Number(station.lon),
-        color: getIntensityTheme(intensity).bg,
+        color: getBadgeTheme(intensity).bg,
         startTime: now,
       });
     }
@@ -4347,8 +4276,9 @@ export class SeismicMonitorEngine {
         let isShowingIntensityNumber = false;
         let displayInt = 0;
 
-        if (this.state.activeEvent) {
-          const ev = this.state.activeEvent;
+        // Con varios sismos a la vez, cada estación se mide con el que tiene más cerca
+        const ev = this.nearestActiveEvent(st);
+        if (ev) {
           const stCode = (st.code || '').trim().toUpperCase();
           const fullCode = (st.fullCode || '').trim().toUpperCase();
 
@@ -4360,8 +4290,11 @@ export class SeismicMonitorEngine {
           // Radio perceptible físico máximo según la magnitud. En la simulación realista la sacudida de cada
           // estación ya es la física del escenario: todas las que la sienten marcan su intensidad
           const scenarioDriven = Boolean(ev.scenarioDriven && this.scenario);
-          const maxPerceptibleRadiusKm = scenarioDriven ? Infinity : Math.min(1500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
-          const waveArrived = scenarioDriven || distKm <= (ev.pRadiusKm || 0) + 15.0;
+          // Zona donde se estima que el sismo se sentirá, según su magnitud
+          const feltRadiusKm = Math.min(1500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
+          const pWaveReached = distKm <= (ev.pRadiusKm || 0) + 15.0;
+          const maxPerceptibleRadiusKm = scenarioDriven ? Infinity : feltRadiusKm;
+          const waveArrived = scenarioDriven || pWaveReached;
 
           // Si la estación está dentro de la zona de afectación y la onda ya arribó:
           if (distKm <= maxPerceptibleRadiusKm && waveArrived) {
@@ -4402,27 +4335,28 @@ export class SeismicMonitorEngine {
               displayInt = Math.min(maxIntAtDist, recInt);
             }
           }
+
+          // 4. Sin intensidad registrada, un 0 gris: solo en las estaciones de la zona donde se estima que se sentirá
+          // el sismo, en cuanto les llega la onda P
+          if (!isShowingIntensityNumber && distKm <= feltRadiusKm && pWaveReached) {
+            isShowingIntensityNumber = true;
+            displayInt = 0;
+          }
         }
 
-        if (isShowingIntensityNumber && displayInt >= 1) {
+        if (isShowingIntensityNumber) {
           // Círculo con número de Intensidad durante el sismo confirmado (como en la foto de referencia)
           const badgeRadius = Math.max(9.0, Math.min(15.0, 11.0 * Math.pow(this.zoom, 0.2)));
-          const theme = getIntensityTheme(displayInt);
+          const theme = getBadgeTheme(displayInt);
 
-          // Sombra suave bajo el círculo de intensidad
-          ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
-          ctx.shadowBlur = 4;
-          ctx.shadowOffsetX = 0;
-          ctx.shadowOffsetY = 1;
-
+          // Círculo plano con contorno de su mismo color, más oscuro (como las insignias de la escala shindo)
+          const outline = Math.max(1.5, badgeRadius * 0.15);
           ctx.beginPath();
-          ctx.arc(sx, sy, badgeRadius, 0, Math.PI * 2);
+          ctx.arc(sx, sy, badgeRadius - outline / 2, 0, Math.PI * 2);
           ctx.fillStyle = theme.bg;
           ctx.fill();
-
-          ctx.shadowBlur = 0;
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = theme.border;
+          ctx.lineWidth = outline;
           ctx.stroke();
 
           const badgeLabel = formatIntensity(displayInt);

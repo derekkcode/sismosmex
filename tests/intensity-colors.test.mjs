@@ -13,7 +13,7 @@ const asModuleUrl = (source) => `data:text/javascript;base64,${Buffer.from(sourc
 const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-engine.js'), 'utf8'))
   .replaceAll("'/desing/scripts/", `'${scriptsUrl}`);
 const { SeismicMonitorEngine, getIntensityTheme, pgaToMercalli, STATION_COLOR_STOPS } = await import(asModuleUrl(engineSource));
-const { INTENSITY_COLORS, panelTheme } = await import(`${scriptsUrl}quake-colors.js`);
+const { INTENSITY_COLORS, panelTheme, ZERO_INTENSITY_COLOR } = await import(`${scriptsUrl}quake-colors.js`);
 const { intensitySoundId } = await import(`${scriptsUrl}audio-manager.js`);
 const { legendRows } = await import(`${scriptsUrl}map-legend.js`);
 
@@ -41,8 +41,12 @@ function createEngine() {
 
 test('el mapa, el panel y los pulsos usan exactamente los colores de la leyenda', () => {
   const rows = legendRows('mercalli');
-  assert.deepEqual(rows.map((row) => row.levels), [[10], [9], [8], [7], [6], [5], [4], [3], [2], [1]], 'intensidades 10+ a 1 en la leyenda');
+  assert.deepEqual(rows.map((row) => row.levels), [[10], [9], [8], [7], [6], [5], [4], [3], [2], [1], [0]], 'intensidades 10+ a 0 en la leyenda');
   assert.equal(rows[0].label, 'X+', 'el nivel 10 incluye XI y XII');
+  // El 0 va en gris
+  const zero = rows.pop();
+  assert.deepEqual([zero.label, zero.colors, zero.textColor], ['0', [ZERO_INTENSITY_COLOR], '#ffffff']);
+  assert.equal(panelTheme(0).bg, ZERO_INTENSITY_COLOR);
   for (const { levels: [level], colors: [color] } of rows) {
     assert.equal(INTENSITY_COLORS[level], color, `intensidad ${level}`);
     assert.equal(getIntensityTheme(level).bg, color, `insignias, hexágonos y pulsos: ${level}`);
@@ -51,12 +55,24 @@ test('el mapa, el panel y los pulsos usan exactamente los colores de la leyenda'
   }
 });
 
+test('el contorno de cada insignia es su mismo color, más oscuro, como en la escala shindo', () => {
+  const channels = (color) => color.match(/\d+/g).map(Number);
+  assert.deepEqual(channels(getIntensityTheme(1).border), [0, 93, 194], 'I: #007aff más oscuro');
+  assert.deepEqual(channels(getIntensityTheme(2).border), [0, 161, 141], 'II: #00d4ba más oscuro');
+  for (let level = 1; level <= 10; level++) {
+    const fill = [1, 3, 5].map((i) => parseInt(INTENSITY_COLORS[level].slice(i, i + 2), 16));
+    const border = channels(getIntensityTheme(level).border);
+    border.forEach((value, i) => assert.ok(value <= fill[i] && value >= fill[i] * 0.7, `intensidad ${level}`));
+  }
+});
+
 test('la leyenda en Shindo usa los mismos colores con su equivalencia, y cada renglón tiene su texto', async () => {
   const rows = legendRows('shindo');
   assert.deepEqual(rows.map((row) => row.label), ['6+', '6-', '5+', '5-', '4', '3', '2', '1', '0']);
-  // I y II son Shindo 0: un solo renglón con los dos colores
-  assert.deepEqual(rows.at(-1).levels, [2, 1]);
-  assert.deepEqual(rows.at(-1).colors, [INTENSITY_COLORS[2], INTENSITY_COLORS[1]]);
+  // Shindo 0 (Mercalli 0, I y II): un solo renglón en gris, y en gris también en el panel
+  assert.deepEqual(rows.at(-1).levels, [2, 1, 0]);
+  assert.deepEqual(rows.at(-1).colors, [ZERO_INTENSITY_COLOR]);
+  assert.deepEqual([panelTheme(1, 'shindo').bg, panelTheme(2, 'shindo').bg, panelTheme(3, 'shindo').bg], [ZERO_INTENSITY_COLOR, ZERO_INTENSITY_COLOR, INTENSITY_COLORS[3]]);
   assert.deepEqual(rows.slice(0, -1).map((row) => row.colors[0]), [10, 9, 8, 7, 6, 5, 4, 3].map((level) => INTENSITY_COLORS[level]));
 
   const dictionaries = await readFile(path.resolve('desing', 'scripts', 'i18n.js'), 'utf8');

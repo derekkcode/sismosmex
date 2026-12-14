@@ -71,7 +71,15 @@ export function setRomanNumeralsEnabled(enabled) {
 }
 
 /** Convierte una intensidad (valor continuo o entero) a la etiqueta de la escala activa o de la indicada. */
+/** true si la intensidad se escribe 0 en la escala: por debajo de I en Mercalli; I y II en Shindo (va en gris) */
+export function isZeroIntensity(mmi, scale = getIntensityScale()) {
+  const value = Math.round(Number(mmi) || 0);
+  return value < 1 || (scale === 'shindo' && MMI_TO_SHINDO[Math.min(10, value)] === '0');
+}
+
 export function formatIntensity(mmi, scale = getIntensityScale()) {
+  // Sin intensidad (por debajo de I) es 0 en las dos escalas
+  if (Math.round(Number(mmi) || 0) < 1) return '0';
   const value = Math.max(1, Math.min(10, Math.round(Number(mmi) || 0)));
   if (scale === 'shindo') {
     return MMI_TO_SHINDO[value] || '0';

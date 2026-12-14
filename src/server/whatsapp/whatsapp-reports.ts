@@ -18,7 +18,9 @@ const DEFAULT_STATE = { enabled: false, minMagnitude: 4.5 };
 const MAX_GROUPS = 3;
 // Servidor en la nube (Railway): ahí no hay consola y es el que debe enviar los reportes
 const HOSTED = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
-const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular'];
+const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular', 'alerta'];
+// Duración de la alerta sísmica que se dispara por WhatsApp (segundos)
+const ALERT_SECONDS = { default: 45, min: 5, max: 300 };
 // Los títulos de los reportes que se envían a los grupos
 const REPORT_TITLE = /^\*(Sismo M|Actualización: (sismo|alerta de tsunami)|Corrección\*|Alerta de tsunami|Fin de la alerta de tsunami)/;
 
@@ -41,6 +43,8 @@ const HELP = `  whatsapp vincular [número] - Vincula el número con un código 
   whatsapp activar      - Empieza a enviar reportes y alertas de tsunami a los grupos
   whatsapp pausar       - Deja de enviar reportes
 ${CHANNEL_HELP}
+  whatsapp alerta [s]   - Hace sonar la alerta sísmica en los monitores conectados (45 s; "alerta stop" la detiene).
+                          No se envía a los grupos ni al canal
   whatsapp admins       - Números que pueden dar comandos por WhatsApp
   whatsapp admin agregar [número] - Agrega un administrador (también: admin quitar [número])
   whatsapp desvincular  - Cierra la sesión de WhatsApp
@@ -92,6 +96,8 @@ export class WhatsAppReports {
   private listedGroups: WhatsAppGroup[] = [];
   private started = false;
   private getHistory: () => DetectedEarthquake[] = () => [];
+  /** Hace sonar (segundos) o detiene (0) la alerta sísmica en los monitores conectados; lo conecta el servidor */
+  onSeismicAlert: (seconds: number) => void = () => {};
 
   constructor(dir = defaultWhatsAppDir()) {
     this.dir = dir;
@@ -244,6 +250,19 @@ export class WhatsAppReports {
 
       case 'canal':
         return this.channelCommand(values, history);
+
+      case 'alerta': {
+        if (['stop', 'detener'].includes(values[0]?.toLowerCase() ?? '')) {
+          this.onSeismicAlert(0);
+          return '[WhatsApp] Alerta sísmica detenida en los monitores.';
+        }
+        const seconds = values[0] ? Math.round(Number(values[0])) : ALERT_SECONDS.default;
+        if (!(seconds >= ALERT_SECONDS.min && seconds <= ALERT_SECONDS.max)) {
+          return `[WhatsApp] Escribe los segundos, de ${ALERT_SECONDS.min} a ${ALERT_SECONDS.max} (ej: alerta 45), o "alerta stop" para detenerla.`;
+        }
+        this.onSeismicAlert(seconds);
+        return `[WhatsApp] Alerta sísmica sonando en los monitores conectados durante ${seconds} s. No se envía a los grupos. Para detenerla: alerta stop`;
+      }
 
       case 'admins':
         return this.adminList();

@@ -16,6 +16,8 @@ const asModuleUrl = (source) => `data:text/javascript;base64,${Buffer.from(sourc
 const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-engine.js'), 'utf8'))
   .replaceAll("'/desing/scripts/", `'${scriptsUrl}`);
 const { SeismicMonitorEngine, isTsunamiBlinkVisible, TSUNAMI_BLINK } = await import(asModuleUrl(engineSource));
+const { eventMaxIntensity, ZERO_INTENSITY_COLOR } = await import(`${scriptsUrl}quake-colors.js`);
+const { quakeCardHtml } = await import(`${scriptsUrl}quake-panel.js`);
 const uiSource = (await readFile(path.resolve('desing', 'scripts', 'seedlink-ui.js'), 'utf8'))
   .replaceAll("from './", `from '${scriptsUrl}`);
 const { SeedLinkUIManager } = await import(asModuleUrl(uiSource));
@@ -322,6 +324,95 @@ test('meow plays once per confirmed moderate earthquake and meow2 once per stron
   assert.equal(soundsFor(growing), 'meow');
   assert.equal(soundsFor({ ...growing, maxIntensity: 6 }), 'meow2');
   assert.equal(soundsFor({ ...growing, mag: 6.6, maxIntensity: 7 }), '');
+});
+
+/** Contexto de canvas que anota cada número que se dibuja con el color de la insignia sobre la que va */
+function recordingContext() {
+  const log = [];
+  const ctx = new Proxy({}, {
+    get(target, name) {
+      if (name === 'fill') return () => log.push({ fill: target.fillStyle });
+      if (name === 'fillText') return (text) => log.push({ text, bg: [...log].reverse().find((entry) => entry.fill)?.fill });
+      return name in target ? target[name] : () => {};
+    },
+    set(target, name, value) {
+      target[name] = value;
+      return true;
+    },
+  });
+  return { ctx, badges: () => log.filter((entry) => entry.text !== undefined).map(({ text, bg }) => `${text} ${bg}`) };
+}
+
+test('during an earthquake, stations of the felt zone without intensity show a gray 0 once the P wave reaches them', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  engine.audioManager.playStationIntensityPulseSound = () => {};
+  engine.zoom = 1;
+  engine.geoToCanvas = (lon, lat) => ({ x: 500 + (lon + 99) * 100, y: 500 - (lat - 17) * 100 });
+  engine.drawStationStatusRing = () => {};
+  const live = { network: 'IG', packetCount: 50, status: 'OK', pga: 0.01, int: 0, triggered: false, staLtaRatio: 1 };
+  engine.stations = [
+    { ...live, code: 'FELT', lat: 17.05, lon: -99.05, int: 3, pga: 6 }, // a 7 km, ya sintió III
+    { ...live, code: 'WEAK', lat: 17.1, lon: -99.0, int: 2, pga: 2 }, // a 11 km, II
+    { ...live, code: 'NEAR', lat: 17.3, lon: -99 }, // a 33 km, dentro de la zona de un M 5 (~116 km) y sin intensidad
+    { ...live, code: 'FAR', lat: 19.5, lon: -99 }, // a 278 km, fuera de la zona
+  ];
+  engine.triggerEvent({ id: 'cero', latitude: 17, longitude: -99, depth: 15, magnitude: 5.0, status: 'CONFIRMED', isAlert: false });
+  const draw = () => {
+    const recorder = recordingContext();
+    engine.renderStations(recorder.ctx, 1000, 1000);
+    return recorder.badges();
+  };
+  const gray = ZERO_INTENSITY_COLOR;
+
+  // La onda P aún no llega a 33 km: ahí todavía no hay 0
+  assert.deepEqual(draw(), ['III #059669', 'II #00d4ba']);
+
+  // A los 10 s ya llegó: el 0 gris aparece; la estación fuera de la zona sigue sin número
+  engine.state.activeEvent.startTime = performance.now() - 10_000;
+  engine.updateSimulation(0.1);
+  assert.deepEqual(draw(), ['III #059669', 'II #00d4ba', `0 ${gray}`]);
+
+  // En Shindo, Mercalli I y II también son 0 y van en gris
+  const { getItem } = globalThis.localStorage;
+  globalThis.localStorage.getItem = (key) => (key === 'sismosmex_intensity_scale' ? 'shindo' : null);
+  try {
+    assert.deepEqual(draw(), ['1 #059669', `0 ${gray}`, `0 ${gray}`]);
+  } finally {
+    globalThis.localStorage.getItem = getItem;
+  }
+
+  // Si llega otro sismo lejos, las estaciones se siguen midiendo con el que tienen más cerca
+  engine.triggerEvent({ id: 'lejos', latitude: 32, longitude: -115.5, depth: 10, magnitude: 4.5, status: 'CONFIRMED', isAlert: false });
+  assert.equal(engine.state.activeEvent.id, 'lejos');
+  assert.deepEqual(draw(), ['III #059669', 'II #00d4ba', `0 ${gray}`]);
+
+  // Sin sismo en curso no hay ceros
+  engine.clearActiveEvent();
+  assert.ok(!draw().some((badge) => badge.startsWith('0 ')));
+});
+
+test('when the stations record more than estimated, the quake card and meow follow them', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const engine = createEngine();
+  const sounds = [];
+  engine.audioManager.playMeowOnce = () => sounds.push('meow');
+  engine.audioManager.playStrongMeow = () => sounds.push('meow2');
+  engine.audioManager.playStationIntensityPulseSound = () => {};
+  // M 7.1 preliminar: por su magnitud la tarjeta estimaría VII, pero una estación a 4 km ya registra VIII
+  engine.stations = [{ code: 'EPI', network: 'IG', lat: 17.03, lon: -99.02, pga: 150, int: 8, triggered: true, staLtaRatio: 30, packetCount: 50, status: 'OK', lastPacketTime: new Date().toISOString() }];
+  engine.triggerEvent({ id: 'fuerte', latitude: 17, longitude: -99, depth: 15, magnitude: 7.1, status: 'PRELIMINARY', isAlert: false });
+  const event = engine.state.activeEvent;
+  assert.equal(eventMaxIntensity(event), 7, 'antes de que llegue la onda, la estimada');
+  event.startTime = performance.now() - 20_000;
+  engine.updateSimulation(0.1);
+  assert.equal(event.observedMaxInt, 8);
+  assert.equal(eventMaxIntensity(event), 8);
+  assert.match(quakeCardHtml(event), /quake-intensity-num">VIII</);
+
+  // Al confirmarse suena como lo que dice la tarjeta: fuerte
+  engine.confirmCurrentEvent({ id: 'fuerte', status: 'CONFIRMED', latitude: 17, longitude: -99, depth: 15, magnitude: 7.1 });
+  assert.deepEqual(sounds, ['meow2']);
 });
 
 test('the noise of a far station does not raise the intensity of a small earthquake nor play meow', (t) => {

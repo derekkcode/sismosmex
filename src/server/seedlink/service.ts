@@ -173,6 +173,8 @@ export class SeedLinkService {
     });
     // El monitor no lo detectó, pero los grupos de WhatsApp también quieren saber de él
     this.detector.setOnSsnOnly((event) => this.whatsapp.handleEvent({ ...event, confirmationBasis: 'SSN' }));
+    // El comando "alerta" de WhatsApp suena en los monitores conectados (nunca se envía a los grupos)
+    this.whatsapp.onSeismicAlert = (seconds) => this.broadcastSeismicAlert(seconds);
     // Un preliminar que no logra evidencia suficiente se retira con el mismo mensaje que la cancelación manual
     this.detector.setOnEventCancelled((event, reason) => {
       console.log(`[SeedLinkService] Retirando evento preliminar sin evidencia: ${event.id} (${reason})`);
@@ -1043,7 +1045,7 @@ export class SeedLinkService {
     // Log inicial del estado del simulacro
     const initialStatus = this.getNationalDrillStatus();
     console.log('\x1b[36m%s\x1b[0m', `[2° Simulacro Nacional 19 Sep] 🗓️ Programador activo para el 19 de Septiembre a las 12:00 PM CDMX.`);
-    console.log(`[2° Simulacro Nacional 19 Sep] ⏰ Hora CDMX: ${initialStatus.currentCdmxTime} | Faltan aprox: ${initialStatus.formattedCountdown} (Audio: meow.mp3 de duración natural)`);
+    console.log(`[2° Simulacro Nacional 19 Sep] ⏰ Hora CDMX: ${initialStatus.currentCdmxTime} | Faltan aprox: ${initialStatus.formattedCountdown} (Audio: wawa-wawa.mp3 de duración natural)`);
 
     this.nationalDrillInterval = setInterval(() => {
       try {
@@ -1079,7 +1081,7 @@ export class SeedLinkService {
             console.log('\x1b[33m%s\x1b[0m', `═══════════════════════════════════════════════════════════════════`);
             console.log('\x1b[1m\x1b[33m%s\x1b[0m', `  ⏳ [2° SIMULACRO NACIONAL 19 SEP] FALTAN ${hoursRemaining} HORA(S)`);
             console.log(`  • Hora actual en CDMX: ${cdmxTimeStr}`);
-            console.log(`  • Hora del Simulacro:  12:00:00 PM CDMX (Alarma meow.mp3)`);
+            console.log(`  • Hora del Simulacro:  12:00:00 PM CDMX (Alarma wawa-wawa.mp3)`);
             console.log('\x1b[33m%s\x1b[0m', `═══════════════════════════════════════════════════════════════════`);
           }
 
@@ -1118,6 +1120,18 @@ export class SeedLinkService {
   }
 
   /**
+   * Alerta Sísmica en todos los monitores conectados, con el sonido wawa-wawa.mp3 (comando de la terminal o de
+   * WhatsApp). Con 0 segundos se detiene
+   */
+  public broadcastSeismicAlert(duracion: number): void {
+    if (!(duracion > 0)) {
+      this.broadcastWebSocket({ type: 'stop_alerta_sismica' });
+      return;
+    }
+    this.broadcastWebSocket({ type: 'trigger_alerta_sismica', duracion, tipo: 'ALERTA SISMICA', nivel: 'SEVERA', estados: 'all' });
+  }
+
+  /**
    * Dispara el 2° Simulacro Nacional hacia todos los navegadores conectados
    */
   public triggerNationalDrill(customDuration: number = 60): any {
@@ -1130,7 +1144,7 @@ export class SeedLinkService {
       'Tlaxcala', 'Edomex'
     ];
 
-    console.log(`[SeedLinkService] 🚨 [SIMULACRO NACIONAL] Emitiendo señal de Simulacro Nacional a todos los clientes (Duración: ${duracion}s, Audio: meow.mp3)`);
+    console.log(`[SeedLinkService] 🚨 [SIMULACRO NACIONAL] Emitiendo señal de Simulacro Nacional a todos los clientes (Duración: ${duracion}s, Audio: wawa-wawa.mp3)`);
 
     const broadcastData = {
       type: 'trigger_alerta_sismica',
@@ -1139,7 +1153,7 @@ export class SeedLinkService {
       nivel,
       estados,
       simulacroNacional: true,
-      audio: 'meow.mp3',
+      audio: 'wawa-wawa.mp3',
       timestamp: new Date().toISOString(),
     };
 
@@ -1191,7 +1205,7 @@ export class SeedLinkService {
       duracion: 60,
       tipo: '2° SIMULACRO NACIONAL 19 SEP',
       nivel: 'MODERADA',
-      audio: 'meow.mp3',
+      audio: 'wawa-wawa.mp3',
       estadosParticipantes: [
         'CDMX', 'Guerrero', 'Oaxaca', 'Puebla', 'Morelos',
         'Michoacán', 'Jalisco', 'Colima', 'Veracruz', 'Chiapas',

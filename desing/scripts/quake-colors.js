@@ -10,6 +10,7 @@
  * Colores e intensidad de los sismos, compartidos por el monitor y por los reportes que envía el servidor.
  */
 import { tableIntensity } from './intensity-table.js';
+import { getIntensityScale, isZeroIntensity } from './display-settings.js';
 
 const MAGNITUDE_COLORS = [
   [2, '#3b82f6'], [2.8, '#2fb4f0'], [3.4, '#40e0d0'], [4.2, '#7ddc5c'], [5.2, '#ffc928'],
@@ -46,8 +47,13 @@ const INTENSITY_TEXT = ['#ffffff', '#ffffff', '#06201c', '#ffffff', '#1a1006', '
 /** Nivel entero 0 - 10 de una intensidad */
 export const intensityLevel = (intensity) => Math.max(0, Math.min(10, Math.round(Number(intensity) || 0)));
 
-/** Colores de cada intensidad Mercalli en el panel (desde I) */
-export function panelTheme(intensity) {
+// La intensidad que se escribe 0 (Mercalli por debajo de I; Shindo 0, que es Mercalli I y II) va en gris, como en los
+// monitores japoneses
+export const ZERO_INTENSITY_COLOR = '#6c6a6d';
+
+/** Colores de cada intensidad en el panel, en la escala elegida: desde I, o gris si se escribe 0 */
+export function panelTheme(intensity, scale = getIntensityScale()) {
+  if (isZeroIntensity(intensity, scale)) return { bg: ZERO_INTENSITY_COLOR, text: '#ffffff' };
   const level = Math.max(1, intensityLevel(intensity));
   return { bg: INTENSITY_COLORS[level], text: INTENSITY_TEXT[level] };
 }
@@ -74,6 +80,19 @@ export function ssnIntensity(ev) {
  */
 export function estimatedIntensity(ev) {
   if (isSsnReport(ev)) return ssnIntensity(ev);
+  return magnitudeLimitedIntensity(ev);
+}
+
+/**
+ * Intensidad máxima de un sismo en curso: la estimada o, si sus estaciones ya registraron más (`observedMaxInt`, solo
+ * lecturas creíbles para su distancia), esa. Como el aviso sísmico japonés, que se corrige con la intensidad en tiempo
+ * real: la tarjeta, el narrador, los sonidos y el mapa dicen siempre lo mismo que las estaciones
+ */
+export function eventMaxIntensity(ev) {
+  return Math.min(10, Math.max(estimatedIntensity(ev), Math.round(Number(ev?.observedMaxInt) || 0)));
+}
+
+function magnitudeLimitedIntensity(ev) {
   const limits = [[7.8, 9], [7.2, 8], [6.5, 7], [5.8, 6], [5, 5], [4.2, 4], [3.4, 3], [2.6, 2]];
   const limit = limits.find(([mag]) => ev.mag >= mag)?.[1] ?? 1;
   return Math.min(limit, Math.max(1, Math.round(Number(ev.maxIntensity || limit))));

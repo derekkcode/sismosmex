@@ -78,6 +78,24 @@ test('meow2 corta a meow si aún suena y entra enseguida', (t) => {
   assert.equal(meow2.paused, false);
 });
 
+test('la alerta sísmica suena con wawa-wawa y meow queda para el sismo moderado', () => {
+  const manager = new SeismicAudioManager();
+  const alert = manager.audioCache.get('alerta_sismica');
+  const meow = manager.audioCache.get('meow');
+  assert.match(alert.src, /\/alerta\/wawa-wawa\.mp3$/);
+
+  manager.startAlertaSismicaAudio();
+  assert.equal(alert.paused, false, 'la alerta suena');
+  assert.equal(alert.loop, false, 'una sola vez, con su duración natural');
+  assert.equal(meow.paused, true, 'meow no suena con la alerta');
+
+  // El meow de un sismo moderado no se corta al detener la alerta
+  manager.playMeowOnce();
+  manager.stopAlertaSismicaAudio();
+  assert.equal(alert.paused, true);
+  assert.equal(meow.paused, false);
+});
+
 test('playThen avisa una sola vez cuando el sonido termina, o de inmediato si no puede sonar', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const manager = new SeismicAudioManager();

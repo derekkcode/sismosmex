@@ -376,6 +376,26 @@ test('los comandos del chat responden en el mismo chat, y la computadora le deja
   assert.match(sent.at(-1)[1], /^\[SismosMex\] Otro servidor/);
 });
 
+test('el comando alerta hace sonar la alerta sísmica en los monitores, sin enviar nada a los grupos', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(console, 'log', () => {});
+  assert.deepEqual(parseChatCommand('Alerta 30'), { action: 'alerta', values: ['30'] });
+
+  const reports = new WhatsAppReports(dir);
+  const sent = [];
+  const alerts = [];
+  reports.client.send = async (jid, { text }) => sent.push([jid, text]);
+  reports.onSeismicAlert = (seconds) => alerts.push(seconds);
+  for (const text of ['alerta', 'alerta 30', 'alerta stop', 'alerta 2', 'alerta mucho']) await reports.chatCommand(text, 'yo@lid');
+
+  assert.deepEqual(alerts, [45, 30, 0], 'por omisión 45 s; "stop" la detiene; fuera de 5 a 300 s no suena');
+  assert.deepEqual([...new Set(sent.map(([jid]) => jid))], ['yo@lid'], 'solo responde a quien lo pidió');
+  assert.match(sent[1][1], /^\[SismosMex\] Alerta sísmica sonando en los monitores conectados durante 30 s/);
+  assert.match(sent[2][1], /detenida/);
+  assert.match(sent[3][1], /de 5 a 300/);
+});
+
 test('solo los administradores dan comandos por WhatsApp, y la prueba puede ir a un grupo de prueba', async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
