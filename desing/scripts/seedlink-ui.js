@@ -249,15 +249,26 @@ export class SeedLinkUIManager {
       console.log('[SeedLinkUI] WebSocket conectado con backend');
       this.setConnectionState('connected');
       this.requestSwarmTrace();
+      this.sendVisibility();
     };
+
+    // En segundo plano el servidor manda lo urgente al instante y el resto más espaciado
+    if (!this.visibilityListener) {
+      this.visibilityListener = () => this.sendVisibility();
+      document.addEventListener('visibilitychange', this.visibilityListener);
+    }
 
     this.ws.onmessage = (event) => {
       try {
         this.lastPacketReceiveTime = Date.now();
         const msg = JSON.parse(event.data);
-        if (msg.type === 'seismic_data' && typeof msg.delaySec === 'number') {
+        // En un envío agrupado cuenta el paquete más fresco
+        const delaySec = msg.type === 'seismic_batch' && Array.isArray(msg.items)
+          ? Math.min(...msg.items.map((item) => (typeof item.delaySec === 'number' ? item.delaySec : Infinity)))
+          : msg.type === 'seismic_data' ? msg.delaySec : undefined;
+        if (typeof delaySec === 'number' && Number.isFinite(delaySec)) {
           // Si el delay promedio de los paquetes supera 4.5 segundos, considerar conexión lenta
-          if (msg.delaySec > 4.5) {
+          if (delaySec > 4.5) {
             this.setConnectionState('slow');
           } else {
             this.setConnectionState('connected');
@@ -280,6 +291,12 @@ export class SeedLinkUIManager {
     this.ws.onerror = () => {
       this.setConnectionState('disconnected');
     };
+  }
+
+  sendVisibility() {
+    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
+      this.ws.send(JSON.stringify({ type: 'visibility', hidden: Boolean(document.hidden) }));
+    }
   }
 
   setConnectionState(state) {
@@ -323,13 +340,14 @@ export class SeedLinkUIManager {
       if (this.swarm.trace.isEmpty) this.requestSwarmTrace();
     }, 5000);
 
-    // Heartbeat suave cada 30s si el WebSocket está conectado para consistencia sin parpadeos
+    // Repaso suave cada 3 min, solo con la página a la vista: los datos ya llegan en vivo por el WebSocket
+    // (la lista completa pesa ~250 KB y pedirla cada 30 s gastaba casi 1 GB al día por página)
     setInterval(() => {
       const isWsConnected = this.ws && this.ws.readyState === WebSocket.OPEN;
-      if (isWsConnected) {
+      if (isWsConnected && !document.hidden) {
         this.reloadStationsAndServers();
       }
-    }, 30000);
+    }, 180000);
 
     // Sondeo de versión del servidor para auto-refresco de clientes cuando el servidor se actualiza
     setInterval(() => {
@@ -524,6 +542,14 @@ export class SeedLinkUIManager {
       return;
     }
 
+    // Paquetes de varias estaciones en un solo mensaje: cada uno se procesa como antes
+    if (msg.type === 'seismic_batch') {
+      if (Array.isArray(msg.items)) {
+        for (const item of msg.items) this.handleWsMessage({ ...item, type: 'seismic_data' });
+      }
+      return;
+    }
+
     // Simulación realista (comando sim del servidor)
     if (msg.type === 'simulation_start') {
       this.startSimulation(msg.simulation, msg.history, msg.serverTime);
@@ -643,6 +669,11 @@ export class SeedLinkUIManager {
         }
       }
     } else if (msg.type === 'seedlink_server_status') {
+      // Ahora llega solo el servidor que cambió (antes, la lista completa cada vez)
+      if (!Array.isArray(msg.servers) && msg.server?.id) {
+        const index = this.servers.findIndex((s) => s.id === msg.server.id);
+        msg.servers = index >= 0 ? this.servers.map((s, i) => (i === index ? msg.server : s)) : [...this.servers, msg.server];
+      }
       if (Array.isArray(msg.servers)) {
         this.servers = msg.servers;
         this.renderSummaryCounters();

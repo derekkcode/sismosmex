@@ -8,6 +8,7 @@ import fs from 'fs';
 import readline from 'readline';
 import './src/server/load-env';
 import express from 'express';
+import compression from 'compression';
 import { WebSocketServer } from 'ws';
 import { SeedLinkService } from './src/server/seedlink/service';
 import { handleSeedLinkApiRequest } from './src/server/seedlink/api-router';
@@ -15,14 +16,33 @@ import { formatMexicoTime, parseSimulationArgs, type SimulationRequest } from '.
 import { planTsunami } from './src/server/tsunami/tsunami-scenario';
 import { catalogRequest, filterCatalog, parseCatalogNumber } from './src/server/seedlink/quake-catalog';
 
+// Un error inesperado se anota en el log en vez de tumbar el monitor (antes bastaba uno para reiniciarlo)
+process.on('uncaughtException', (err) => {
+  console.error('[Server] Error no atrapado (el servidor sigue):', err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('[Server] Promesa rechazada sin manejar (el servidor sigue):', reason);
+});
+
 const app = express();
 const server = http.createServer(app);
+
+// Respuestas comprimidas (gzip): la lista de estaciones pasa de ~250 KB a una fracción
+app.use(compression());
 
 // Inicializar servicio SeedLink
 const seedLinkService = SeedLinkService.getInstance();
 
 // Servidor WebSocket en /ws
-const wss = new WebSocketServer({ server, path: '/ws' });
+// Mensajes comprimidos: el JSON de las estaciones se repite mucho y se reduce varias veces
+const wss = new WebSocketServer({
+  server,
+  path: '/ws',
+  perMessageDeflate: {
+    zlibDeflateOptions: { level: 6 },
+    threshold: 256,
+  },
+});
 seedLinkService.attachWebSocketServer(wss);
 
 // Middleware para API SeedLink

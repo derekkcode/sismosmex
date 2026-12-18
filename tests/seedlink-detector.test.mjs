@@ -187,6 +187,7 @@ test('SeedLink forwards each packet with its samples to the detector, and withdr
   };
   service.publishWaveform = () => {};
   service.broadcastWebSocket = () => {};
+  service.queueStationPacket = service.broadcastWebSocket;
   const record = {
     station: 'TEST',
     network: 'GI',

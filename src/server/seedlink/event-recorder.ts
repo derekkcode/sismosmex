@@ -218,6 +218,9 @@ export class EventRecorder {
   captureWaveform(station: string, channel: string, segment: WaveformSegment, coords?: { lat: number; lon: number }): void {
     const active = this.active;
     if (!active || !coords || greatCircleKm(active.latitude, active.longitude, coords.lat, coords.lon) > WAVEFORM_RADIUS_KM) return;
+    // Solo lo que se guarda al final (origen -20 s a +180 s): antes se juntaban hasta 15 min de todas las estaciones
+    // cercanas y la memoria llegaba al límite del servidor
+    if (segment.startMs < active.originMs - WAVEFORM_BEFORE_MS || segment.startMs > active.originMs + WAVEFORM_AFTER_MS) return;
     let channels = active.waveforms.get(station);
     if (!channels) active.waveforms.set(station, (channels = new Map()));
     const segments = channels.get(channel) ?? [];

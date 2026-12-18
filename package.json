@@ -12,17 +12,19 @@
     "preview": "vite preview",
     "lint": "vite build",
     "test": "node --import tsx --test",
-    "start": "tsx server.ts",
+    "start": "node --max-old-space-size=2048 --import tsx server.ts",
     "alert": "node alert.js",
     "reload": "node reload.js"
   },
   "devDependencies": {
+    "@types/compression": "^1.8.1",
     "@types/express": "^5.0.6",
     "@types/ws": "^8.18.1"
   },
   "dependencies": {
     "@napi-rs/canvas": "1.2.1",
     "baileys": "7.0.2",
+    "compression": "^1.8.2",
     "express": "^5.2.1",
     "mongodb": "^7.8.0",
     "qrcode-terminal": "0.12.0",

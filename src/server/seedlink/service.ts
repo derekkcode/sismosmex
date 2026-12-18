@@ -10,7 +10,8 @@ import path from 'path';
 import { WebSocketServer, WebSocket } from 'ws';
 import { SeedLinkMultiPool, PacketEventPayload } from './multi-pool';
 import { SeedLinkServerStatus, SEEDLINK_SERVERS } from './server-list';
-import { SeismicDspEngine, ProcessedPacketResult, isRaspberryShake, isMexicanIGNetwork, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp';
+import { SeismicDspEngine, ProcessedPacketResult, isRaspberryShake, isMexicanIGNetwork, isGuatemalaStation, DEFAULT_STA_LTA_CONFIG } from './seismic-dsp';
+import { HIDDEN_INTERVALS, StationFeed, StationPacketMessage, VISIBLE_INTERVALS } from './live-feed';
 import { BestChannelTracker, channelQuality, isRealShaking, STRONG_MOTION_GAL } from './channel-choice';
 import { MiniSeedRecord } from './miniseed';
 import { TsunamiService } from '../tsunami/tsunami-service';
@@ -24,6 +25,10 @@ import { loadHistoryBefore, QuakeSimulation, SimStation } from './quake-simulati
 import { QuakeCatalog } from './quake-catalog';
 import { EventRecorder } from './event-recorder';
 import { RecordingStore } from './recording-store';
+
+// Mensajes pendientes por página: arriba de esto se saltan los datos en vivo; arriba del máximo se cierra la conexión
+const SKIP_LIVE_BUFFER_BYTES = 512 * 1024;
+const MAX_CLIENT_BUFFER_BYTES = 16 * 1024 * 1024;
 
 export interface StationMetadata {
   network: string;
@@ -142,6 +147,13 @@ export class SeedLinkService {
   // Señal reciente de las estaciones y la estación que cada monitor tiene abierta en el visor Swarm
   private readonly waveforms = new WaveformStore();
   private readonly swarmViewers: Map<WebSocket, string> = new Map();
+
+  // Datos en vivo de las estaciones, juntados por estación (México y Guatemala primero). Las pestañas en segundo
+  // plano reciben lo urgente al instante y el resto más espaciado
+  private readonly visibleFeed = new StationFeed(VISIBLE_INTERVALS, (code) => this.isPriorityStation(code));
+  private readonly hiddenFeed = new StationFeed(HIDDEN_INTERVALS, (code) => this.isPriorityStation(code));
+  private readonly hiddenClients = new Set<WebSocket>();
+  private readonly priorityStations = new Map<string, boolean>();
 
   // Motor secuencial de detección, triangulación de epicentro y magnitud
   private detector: SeismicDetectorEngine;
@@ -311,10 +323,10 @@ export class SeedLinkService {
     });
 
     this.pool.on('server_status_change', (status: SeedLinkServerStatus) => {
+      // Solo el servidor que cambió: el monitor ya tiene la lista completa
       this.broadcastWebSocket({
         type: 'seedlink_server_status',
         server: status,
-        servers: this.pool.getAllStatuses(),
       });
     });
   }
@@ -733,8 +745,8 @@ export class SeedLinkService {
 
     this.publishWaveform(cleanStation, record.channel, sampleRate, packetTimeMs, processed);
 
-    // Transmitir por WebSocket
-    this.broadcastWebSocket({
+    // A los monitores, agrupado por estación (la grabación de sismos guarda cada paquete completo)
+    this.queueStationPacket({
       type: 'seismic_data',
       station: cleanStation,
       network: record.network,
@@ -756,6 +768,64 @@ export class SeedLinkService {
       status: state.status,
       serverSource: serverName,
     });
+  }
+
+  /** Estaciones de México y Guatemala: salen cada segundo; las demás, cada pocos segundos */
+  private isPriorityStation(code: string): boolean {
+    let priority = this.priorityStations.get(code);
+    if (priority === undefined) {
+      const state = this.liveStates.get(code);
+      priority = Boolean(state) && (
+        this.isStationInMexico(state!) ||
+        isMexicanIGNetwork(state!.network) ||
+        isGuatemalaStation({ network: state!.network, state: state!.state, lat: state!.lat, lon: state!.lon })
+      );
+      this.priorityStations.set(code, priority);
+    }
+    return priority;
+  }
+
+  /** Un paquete de estación hacia los monitores: lo urgente sale ya, lo demás en el siguiente envío agrupado */
+  private queueStationPacket(packet: StationPacketMessage & { type: 'seismic_data' }): void {
+    const now = Date.now();
+    if (this.visibleFeed.push(packet)) this.sendFeed(this.visibleFeed, false, now, true);
+    if (this.hiddenFeed.push(packet)) this.sendFeed(this.hiddenFeed, true, now, true);
+  }
+
+  private sendFeed(feed: StationFeed, hidden: boolean, now: number, onlyUrgent: boolean): void {
+    const items = feed.take(now, onlyUrgent);
+    if (items.length === 0) return;
+    // La grabación de sismos guarda lo mismo que vio una página abierta
+    if (!hidden) for (const item of items) this.recorder?.capture({ ...item, type: 'seismic_data' });
+    if (!this.wss) return;
+    let text: string | null = null;
+    this.wss.clients.forEach((client) => {
+      if (client.readyState !== WebSocket.OPEN || this.hiddenClients.has(client) !== hidden) return;
+      if (!this.hasRoom(client)) return;
+      text ??= JSON.stringify({ type: 'seismic_batch', items });
+      client.send(text);
+    });
+  }
+
+  /**
+   * Una página con conexión lenta no puede acumular mensajes sin fin en la memoria del servidor: los datos en vivo
+   * se saltan mientras se pone al día, y si se atora del todo se cierra (la página se reconecta sola)
+   */
+  private hasRoom(client: WebSocket): boolean {
+    if (client.bufferedAmount > MAX_CLIENT_BUFFER_BYTES) {
+      console.warn(`[SeedLinkService] Conexión atorada (${Math.round(client.bufferedAmount / 1024)} KB pendientes): se cierra`);
+      client.terminate();
+      return false;
+    }
+    return client.bufferedAmount <= SKIP_LIVE_BUFFER_BYTES;
+  }
+
+  private startStationFeed(): void {
+    setInterval(() => {
+      const now = Date.now();
+      this.sendFeed(this.visibleFeed, false, now, false);
+      this.sendFeed(this.hiddenFeed, true, now, false);
+    }, 1000).unref?.();
   }
 
   /** Guarda la señal recibida y la envía a los monitores que tienen esa estación abierta en el visor Swarm */
@@ -787,9 +857,11 @@ export class SeedLinkService {
 
     this.backgroundInterval = setInterval(() => {
       const now = Date.now();
-      let updatedAny = false;
+      // Solo las estaciones que cambiaron (antes viajaban las ~500 cada vez: 250 KB)
+      const changed: LiveStationState[] = [];
 
       this.liveStates.forEach((state) => {
+        let updatedAny = false;
         // Solo evaluar estaciones que hayan recibido paquetes de datos del servidor
         if (state.packetCount > 0 && state.lastPacketTime) {
           const lastMs = new Date(state.lastPacketTime).getTime();
@@ -838,12 +910,13 @@ export class SeedLinkService {
             updatedAny = true;
           }
         }
+        if (updatedAny) changed.push(state);
       });
 
-      if (updatedAny && this.wss && this.wss.clients.size > 0) {
+      if (changed.length > 0 && this.wss && this.wss.clients.size > 0) {
         this.broadcastWebSocket({
           type: 'station_batch_update',
-          stations: this.getAllStationStates(),
+          stations: changed,
         });
       }
 
@@ -862,9 +935,16 @@ export class SeedLinkService {
   public attachWebSocketServer(wss: WebSocketServer): void {
     this.wss = wss;
     this.tsunami.start();
+    this.startStationFeed();
+    // Un error de una conexión no debe tumbar el servidor
+    wss.on('error', (err) => console.warn('[SeedLinkService] Error del servidor WebSocket:', err.message));
 
     wss.on('connection', (ws: WebSocket) => {
-      ws.on('close', () => this.swarmViewers.delete(ws));
+      ws.on('error', (err) => console.warn('[SeedLinkService] Error en una conexión WebSocket:', err.message));
+      ws.on('close', () => {
+        this.swarmViewers.delete(ws);
+        this.hiddenClients.delete(ws);
+      });
 
       // Enviar estado de servidores, estaciones, catálogo histórico y versión de arranque del servidor
       ws.send(JSON.stringify({
@@ -889,6 +969,10 @@ export class SeedLinkService {
             // En una reproducción, la señal grabada de esa estación hasta ese momento
             const replayed = this.simulation?.replayWaveform(station);
             ws.send(JSON.stringify(replayed ?? { type: 'station_waveform', station, ...this.waveforms.get(station) }));
+          } else if (data.type === 'visibility') {
+            // Pestaña en segundo plano: lo urgente llega igual, el resto más espaciado
+            if (data.hidden) this.hiddenClients.add(ws);
+            else this.hiddenClients.delete(ws);
           } else if (data.type === 'clear_active_station') {
             this.swarmViewers.delete(ws);
           } else if (data.type === 'reconnect_server' && data.serverId) {
@@ -907,8 +991,10 @@ export class SeedLinkService {
     if (!this.wss) return;
     const msg = JSON.stringify(data);
     this.wss.clients.forEach((client) => {
-      if (client.readyState === WebSocket.OPEN) {
+      if (client.readyState === WebSocket.OPEN && client.bufferedAmount <= MAX_CLIENT_BUFFER_BYTES) {
         client.send(msg);
+      } else if (client.readyState === WebSocket.OPEN) {
+        this.hasRoom(client);
       }
     });
   }

@@ -98,6 +98,7 @@ test('a packet peak reaches the detector even when the next packet is quieter', 
   };
   service.publishWaveform = () => {};
   service.broadcastWebSocket = () => {};
+  service.queueStationPacket = service.broadcastWebSocket;
 
   for (let packet = 0; packet < 322; packet++) {
     const amplitude = packet === 320 ? 50 : 2;
@@ -139,6 +140,7 @@ test('millisecond rounding does not discard a contiguous packet or admit a real 
   service.detector = { processStationTelemetry: () => {}, clearStationTrigger: () => {} };
   service.publishWaveform = () => {};
   service.broadcastWebSocket = () => {};
+  service.queueStationPacket = service.broadcastWebSocket;
   const record = (start) => ({
     station: 'TEST', network: 'IG', channel: 'HNZ', sampleRate: 30,
     startTime: { isoTime: new Date(start).toISOString() },
@@ -178,6 +180,7 @@ test('a noisy accelerometer that always vibrates shows no shaking or intensity; 
   service.detector = { processStationTelemetry: () => {}, clearStationTrigger: () => {} };
   service.publishWaveform = () => {};
   service.broadcastWebSocket = (message) => sent.push(message);
+  service.queueStationPacket = service.broadcastWebSocket;
   const send = (packet, amplitude) => service.handleIncomingMiniSeedRecord('test', {
     station: 'RUIDO', network: 'GI', channel: 'HNZ', sampleRate: 100,
     startTime: { isoTime: new Date(startMs + packet * 100).toISOString() },

@@ -89,6 +89,7 @@ test('cada monitor recibe la estación que abrió aunque otros vean o cierren la
   const service = Object.create(SeedLinkService.prototype);
   service.waveforms = new WaveformStore();
   service.swarmViewers = new Map();
+  service.hiddenClients = new Set();
   service.tsunami = { start: () => {}, getState: () => null };
   service.pool = { getAllStatuses: () => [] };
   service.liveStates = new Map();
