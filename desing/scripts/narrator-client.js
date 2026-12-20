@@ -20,7 +20,7 @@
  * - Prioridad 2: Síntesis robótica nativa Web Speech API (Voz en español neutra/robótica)
  */
 
-import { t, getLanguage, getLocale } from './i18n.js';
+import { t, getLanguage, getLocale, localizedPlace } from './i18n.js';
 import { getIntensityScale, shindoLevel } from './display-settings.js';
 import { estimatedIntensity } from './quake-colors.js';
 
@@ -884,7 +884,7 @@ export class SeismicNarratorClient {
     } else if (full.includes('puebla') || full.includes('morelos')) {
       phrase = t('narr.trigger.central');
     } else {
-      const regionLabel = station.state || name || t('narr.trigger.defaultRegion');
+      const regionLabel = station.state || name ? localizedPlace(station.state || name) : t('narr.trigger.defaultRegion');
       phrase = t('narr.trigger.unusual', { region: regionLabel });
     }
 
@@ -969,7 +969,8 @@ export class SeismicNarratorClient {
   /** "frente a la costa de Guerrero" (epicentro en el mar) o "en Oaxaca" (en tierra) */
   spokenRegion(event) {
     const region = event.region || { name: regionFromPlace(event.location), offshore: false };
-    const name = region.name || t('narr.bulletin.defaultLoc');
+    // En japonés el estado se dice en japonés (ゲレロ州沖)
+    const name = region.name ? localizedPlace(region.name) : t('narr.bulletin.defaultLoc');
     return t(region.offshore ? 'narr.place.offshore' : 'narr.place.inland', { name });
   }
 
@@ -995,17 +996,39 @@ export class SeismicNarratorClient {
     return { h: String(date.getHours()), m: lang === 'en' ? minutes.padStart(2, '0') : minutes };
   }
 
+  /** Un sismo cancelado: "Este sismo ha sido cancelado." */
+  announceCancellation() {
+    if (!this.enabled) return;
+    this.speak(t('narr.cancelled'), { category: 'cancelacion', urgent: true, shareKey: 'cancelacion', shareWindowMs: 8000 });
+  }
+
   /**
-   * 3.1 Reporte de Sismo Internacional en el Continente Americano
+   * 3.1 Sismo internacional (USGS): "Sismo internacional. Sismo de magnitud 7.4 se detectó a 100 kilómetros al Sureste
+   * de Kokopo, Papúa Nueva Guinea. La profundidad fue de 35 kilómetros."
    */
   announceInternationalEarthquake(event) {
     if (!this.enabled || !event) return;
     const mag = Number(event.magnitude || event.mag || 0).toFixed(1);
-    const loc = event.location || t('narr.inter.defaultLoc');
     const depth = Math.round(event.depth || 10);
+    const lang = getLanguage();
+    // En español el lugar ya viene traducido; en inglés y japonés se usa el original del USGS
+    const place = lang === 'es' ? event.location : (event.placeEn || event.location);
+    let loc = t('narr.inter.defaultLoc');
+    if (place && lang === 'es') {
+      // "a 100 kilómetros al…", "frente a la costa…", "al sur de…" van tal cual; un lugar suelto lleva "en"
+      const phrase = epicenterPhrase(place);
+      if (/^(a|al|frente|cerca|entre)\b/.test(phrase)) loc = phrase;
+      else if (/^región\b/i.test(place)) loc = `en la ${phrase}`;
+      else loc = `en ${place}`;
+    } else if (place && lang === 'en') {
+      loc = /^(\d|off\b|near\b|south\b|north\b|east\b|west\b)/i.test(place) ? place : `in ${place}`;
+    } else if (event.location) {
+      // En japonés, el lugar traducido: パプアニューギニア、ココポの南東100km
+      loc = localizedPlace(event.location);
+    }
 
-    const phrase = t('narr.inter.body', { loc, mag, depth });
-    this.speak(phrase, { category: 'boletin_inter', urgent: false, shareKey: `inter:${loc}:${mag}`, shareWindowMs: 60000 });
+    const text = t('narr.inter.body', { loc, mag, depth });
+    this.speak(text, { category: 'boletin_inter', urgent: false, shareKey: `inter:${event.id || place}:${mag}`, shareWindowMs: 60000 });
   }
 
   /**
@@ -1017,7 +1040,7 @@ export class SeismicNarratorClient {
     // En japonés la frase dice 震度: va el nivel Shindo ("5弱") y no el nombre ("非常に強い")
     const level = getLanguage() === 'ja' && mmi ? this.spokenIntensity(mmi) : intensityName.toLowerCase();
     if (regions && regions.length > 0) {
-      phrase = t('narr.intensity.regions', { level, regions: regions.join(', ') });
+      phrase = t('narr.intensity.regions', { level, regions: regions.map(localizedPlace).join(getLanguage() === 'ja' ? '、' : ', ') });
     } else {
       phrase = t('narr.intensity.plain', { level });
     }

@@ -29,6 +29,32 @@ export interface USGSEarthquakeItem {
   isLocked?: boolean;
 }
 
+/** Nombres en español de países y regiones del mundo que aparecen en los lugares del USGS */
+const WORLD_PLACES: [string, string][] = [
+  ['Papua New Guinea', 'Papúa Nueva Guinea'], ['Solomon Islands', 'Islas Salomón'], ['Kermadec Islands', 'Islas Kermadec'],
+  ['Kuril Islands', 'Islas Kuriles'], ['Aleutian Islands', 'Islas Aleutianas'], ['South Sandwich Islands', 'Islas Sandwich del Sur'],
+  ['Mariana Islands', 'Islas Marianas'], ['Loyalty Islands', 'Islas de la Lealtad'], ['Andaman Islands', 'Islas Andamán'],
+  ['Nicobar Islands', 'Islas Nicobar'], ['Ryukyu Islands', 'Islas Ryukyu'], ['Izu Islands', 'Islas Izu'], ['Bonin Islands', 'Islas Bonin'],
+  ['Fiji Islands', 'Islas Fiyi'], ['New Zealand', 'Nueva Zelanda'], ['New Caledonia', 'Nueva Caledonia'], ['New Britain', 'Nueva Bretaña'],
+  ['New Ireland', 'Nueva Irlanda'], ['Philippine Islands', 'Filipinas'], ['Philippines', 'Filipinas'], ['Japan', 'Japón'],
+  ['Taiwan', 'Taiwán'], ['Russia', 'Rusia'], ['Kamchatka', 'Kamchatka'], ['Turkey', 'Turquía'], ['Turkiye', 'Turquía'],
+  ['Iran', 'Irán'], ['Afghanistan', 'Afganistán'], ['Pakistan', 'Pakistán'], ['Tajikistan', 'Tayikistán'], ['Myanmar', 'Myanmar'],
+  ['Greece', 'Grecia'], ['Italy', 'Italia'], ['Morocco', 'Marruecos'], ['Algeria', 'Argelia'], ['Fiji', 'Fiyi'],
+  ['Vanuatu', 'Vanuatu'], ['Tonga', 'Tonga'], ['Samoa', 'Samoa'], ['Indonesia', 'Indonesia'], ['China', 'China'],
+  ['Nepal', 'Nepal'], ['India', 'India'], ['Alaska', 'Alaska'], ['California', 'California'], ['Hawaii', 'Hawái'],
+  ['Mid-Atlantic Ridge', 'dorsal mesoatlántica'], ['East Pacific Rise', 'dorsal del Pacífico Oriental'],
+  ['Pacific-Antarctic Ridge', 'dorsal Pacífico-Antártica'],
+];
+
+/** Frases con "of" que se traducen antes que el "of" suelto */
+const PLACE_PHRASES: [string, string][] = [
+  ['south of', 'al sur de'], ['north of', 'al norte de'], ['east of', 'al este de'], ['west of', 'al oeste de'],
+];
+
+const COAST_SIDES: Record<string, string> = {
+  north: 'norte', south: 'sur', east: 'este', west: 'oeste', northeast: 'noreste', northwest: 'noroeste', southeast: 'sureste', southwest: 'suroeste',
+};
+
 /**
  * Servicio para consultar sismos en el continente Americano desde el USGS (United States Geological Survey).
  * Filtra automáticamente eventos con magnitud >= 5.5 dentro de América donde no hay estaciones locales.
@@ -82,8 +108,7 @@ export class USGSEarthquakeService {
     if (!place) return 'Región de América';
 
     let loc = place;
-    // Reemplazos de direcciones en inglés
-    loc = loc.replace(/\bof\b/gi, 'de');
+    // Reemplazos de direcciones en inglés (antes de cambiar los demás "of")
     loc = loc.replace(/\bkm\s+([NEWSnews]{1,3})\s+of\b/gi, (_, dir) => {
       const d = dir.toUpperCase();
       const dirMap: Record<string, string> = {
@@ -106,7 +131,11 @@ export class USGSEarthquakeService {
       };
       return `km al ${dirMap[d] || d} de`;
     });
-    loc = loc.replace(/\bnear\s+the\s+coast\s+of\b/gi, 'cerca de la costa de');
+    // "off the east coast of" → "frente a la costa este de"; "near the coast of" → "cerca de la costa de"
+    loc = loc.replace(/\b(off|near)\s+the\s+(?:(north|south|east|west|northeast|northwest|southeast|southwest)\s+)?coast\s+of\b/gi,
+      (_, where, side) => `${where.toLowerCase() === 'off' ? 'frente a' : 'cerca de'} la costa${side ? ` ${COAST_SIDES[side.toLowerCase()]}` : ''} de`);
+    for (const [en, es] of PLACE_PHRASES) loc = loc.replace(new RegExp(`\\b${en}\\b`, 'gi'), es);
+    loc = loc.replace(/\bof\b/gi, 'de').replace(/\bthe\s+/gi, '');
     loc = loc.replace(/\boffshore\b/gi, 'costa afuera de');
     loc = loc.replace(/\bCosta Rica\b/gi, 'Costa Rica');
     loc = loc.replace(/\bGuatemala\b/gi, 'Guatemala');
@@ -126,6 +155,9 @@ export class USGSEarthquakeService {
     loc = loc.replace(/\bCuba\b/gi, 'Cuba');
     loc = loc.replace(/\bHaiti\b/gi, 'Haití');
     loc = loc.replace(/\bMexico\b/gi, 'México');
+    // Países y regiones del resto del mundo (sismos internacionales M7+)
+    for (const [en, es] of WORLD_PLACES) loc = loc.replace(new RegExp(`\\b${en}\\b`, 'gi'), es);
+    loc = loc.replace(/^(.+?)\s+region$/i, 'región de $1');
     loc = loc.replace(/\bSouthern\b/gi, 'Sur de');
     loc = loc.replace(/\bNorthern\b/gi, 'Norte de');
     loc = loc.replace(/\bCentral\b/gi, 'Centro de');
@@ -232,60 +264,11 @@ export class USGSEarthquakeService {
       }
 
       const events: DetectedEarthquake[] = [];
-
       for (const feat of geojson.features) {
-        if (!feat || !feat.properties || !feat.geometry) continue;
-        const coords = feat.geometry.coordinates || [];
-        const lon = Number(coords[0]);
-        const lat = Number(coords[1]);
-        const depth = Math.max(1, Math.round(Number(coords[2] || 10)));
-        const mag = Number(feat.properties.mag || 0);
-
-        // Filtrar exclusivamente sismos en América y con magnitud >= 5.5
-        if (mag < minMag) continue;
-        if (lon < -170 || lon > -30 || lat < -60 || lat > 70) continue;
-
-        const timeMs = Number(feat.properties.time || Date.now());
-        // Filtrar sismos que no sean recientes (máximo 48h)
-        if (timeMs < now - 48 * 3600 * 1000) continue;
-
-        const rawPlace = String(feat.properties.place || 'América');
-
-        // Omitir sismos del USGS dentro de México, Guatemala o El Salvador (éstos los procesan las estaciones locales)
-        if (this.isLocalNetworkCoverage(lat, lon, rawPlace)) {
-          continue;
-        }
-
-        const loc = this.normalizeLocation(rawPlace);
-        const shortId = (feat.id || '').slice(-4).toUpperCase() || 'USGS';
-
-        const eq: DetectedEarthquake = {
-          id: `eq-usgs-${feat.id}`,
-          displayId: shortId,
-          time: new Date(timeMs).toISOString(),
-          timeEpoch: timeMs,
-          detectedAt: new Date(feat.properties.updated || timeMs).toISOString(),
-          latitude: lat,
-          longitude: lon,
-          lat: lat,
-          lon: lon,
-          depth,
-          magnitude: mag,
-          mag: mag,
-          magnitudeType: feat.properties.magType ? feat.properties.magType.toUpperCase() : 'M',
-          location: loc,
-          maxPga: this.estimatePga(mag),
-          maxIntensity: this.estimateIntensity(mag, depth),
-          stationCount: Number(feat.properties.numStations || 0),
-          stations: [],
-          isInter: true,
-          category: 'inter',
-          source: 'USGS (Sismo Internacional)',
-          status: 'CONFIRMED',
-          saved: true,
-          isLocked: true,
-        };
-
+        const eq = this.featureToEarthquake(feat, now, minMag);
+        // Solo América; los de México, Guatemala y El Salvador los procesan las estaciones locales
+        if (!eq || eq.longitude < -170 || eq.longitude > -30 || eq.latitude < -60 || eq.latitude > 70) continue;
+        if (this.isLocalNetworkCoverage(eq.latitude, eq.longitude, eq.placeEn || '')) continue;
         events.push(eq);
       }
 
@@ -297,5 +280,64 @@ export class USGSEarthquakeService {
       console.error('[USGS Service] Error obteniendo sismos desde USGS:', error);
       return this.cachedEvents;
     }
+  }
+
+  /**
+   * Un sismo del GeoJSON del USGS como sismo internacional del historial; nulo si es menor a `minMag` o tiene más
+   * de 48 h
+   */
+  private featureToEarthquake(feat: any, now: number, minMag: number): DetectedEarthquake | null {
+    if (!feat || !feat.properties || !feat.geometry) return null;
+    const coords = feat.geometry.coordinates || [];
+    const lon = Number(coords[0]);
+    const lat = Number(coords[1]);
+    const mag = Number(feat.properties.mag || 0);
+    const timeMs = Number(feat.properties.time || now);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon) || !(mag >= minMag) || timeMs < now - 48 * 3600 * 1000) return null;
+    const depth = Math.max(1, Math.round(Number(coords[2] || 10)));
+    const rawPlace = String(feat.properties.place || '');
+    return {
+      id: `eq-usgs-${feat.id}`,
+      displayId: (feat.id || '').slice(-4).toUpperCase() || 'USGS',
+      time: new Date(timeMs).toISOString(),
+      timeEpoch: timeMs,
+      detectedAt: new Date(feat.properties.updated || timeMs).toISOString(),
+      latitude: lat,
+      longitude: lon,
+      lat,
+      lon,
+      depth,
+      magnitude: mag,
+      mag,
+      magnitudeType: feat.properties.magType ? String(feat.properties.magType).toUpperCase() : 'M',
+      location: this.normalizeLocation(rawPlace || 'América'),
+      placeEn: rawPlace,
+      maxPga: this.estimatePga(mag),
+      maxIntensity: this.estimateIntensity(mag, depth),
+      stationCount: Number(feat.properties.numStations || 0),
+      stations: [],
+      isInter: true,
+      category: 'inter',
+      source: 'USGS (Sismo Internacional)',
+      status: 'CONFIRMED',
+      saved: true,
+      isLocked: true,
+    } as DetectedEarthquake;
+  }
+
+  /**
+   * Sismos de magnitud >= `minMag` (7 por defecto) en todo el mundo durante las últimas 48 h, del resumen del USGS
+   * que se actualiza cada minuto. Los de México, Guatemala y El Salvador los procesan las estaciones locales
+   */
+  public async fetchRecentMajorWorldEarthquakes(minMag: number = 7): Promise<DetectedEarthquake[]> {
+    const now = Date.now();
+    const geojson = await this.fetchJson('https://earthquake.usgs.gov/earthquakes/feed/v1.0/summary/4.5_day.geojson');
+    if (!geojson || !Array.isArray(geojson.features)) return [];
+    const events: DetectedEarthquake[] = [];
+    for (const feat of geojson.features) {
+      const eq = this.featureToEarthquake(feat, now, minMag);
+      if (eq && !this.isLocalNetworkCoverage(eq.latitude, eq.longitude, eq.placeEn || '')) events.push(eq);
+    }
+    return events;
   }
 }

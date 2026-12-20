@@ -75,6 +75,8 @@ const OLD_GENERIC_PLACE = /fuera de (cobertura|territorio|región)|^océano \/|\
 // Profundidad somera por defecto cuando los datos no la resuelven (la misma del localizador)
 const DEFAULT_SHALLOW_DEPTH_KM = DEFAULT_FINDER_SETTINGS.fixedDepthKm;
 const MAX_STORED_EVENTS = 100;
+// Sismos internacionales que se avisan a los monitores: M7+ en todo el mundo, de la última hora
+const INTERNATIONAL = { minMagnitude: 7, announceWithinMs: 3600_000 };
 const SSN_POLL_MS = 60_000;
 const SSN_MAX_AGE_MS = 2 * 3600_000;
 // Cociente mínimo de un evento de estación para atribuirlo a un sismo del SSN
@@ -137,6 +139,10 @@ export class SeismicDetectorEngine {
   /** Sismo publicado por el SSN que la red no detectó */
   private onSsnOnlyCallback: ((event: DetectedEarthquake) => void) | null = null;
   private onCandidateChangedCallback: ((candidate: SeismicCandidate | null) => void) | null = null;
+  /** Sismo internacional M7+ nuevo (USGS) que se avisa a los monitores */
+  private onInternationalQuakeCallback: ((event: DetectedEarthquake) => void) | null = null;
+  /** Sismos internacionales ya avisados; se siembra con el historial para no repetirlos al reiniciar */
+  private announcedInternational: Set<string> = new Set();
   private currentCandidate: SeismicCandidate | null = null;
 
   // Calibrador de ruido por canal: recibe la retroalimentación de los sismos confirmados
@@ -158,6 +164,11 @@ export class SeismicDetectorEngine {
     // Sincronizar sismos de países de América >= 5.5 desde USGS (inmediato y cada 4 minutos)
     setTimeout(() => this.syncUSGSEarthquakes(), 2500);
     setInterval(() => this.syncUSGSEarthquakes(), 4 * 60 * 1000);
+
+    // Sismos M7+ de todo el mundo (USGS): se revisan cada minuto y los nuevos se avisan a los monitores. El primero
+    // espera un poco para que el historial siembre los ya avisados
+    setTimeout(() => this.syncMajorWorldEarthquakes(), 15000);
+    setInterval(() => this.syncMajorWorldEarthquakes(), 60 * 1000);
 
     // Ciclo de detección: agrupamiento, localización y revisión de evidencias una vez por segundo
     setInterval(() => this.tick(Date.now()), 1000);
@@ -188,6 +199,34 @@ export class SeismicDetectorEngine {
     } catch (e) {
       console.warn('[Detector] Error sincronizando sismos USGS:', (e as Error).message);
     }
+  }
+
+  /**
+   * Sismos M7+ de todo el mundo del USGS: entran al historial y los nuevos de la última hora se avisan a los monitores
+   * (en el mapa del mundo y con el narrador). No van a WhatsApp
+   */
+  public async syncMajorWorldEarthquakes(nowMs: number = Date.now()): Promise<void> {
+    try {
+      const fetched = await USGSEarthquakeService.getInstance().fetchRecentMajorWorldEarthquakes(INTERNATIONAL.minMagnitude);
+      const fresh = fetched.filter((eq) => !this.announcedInternational.has(eq.id));
+      if (fresh.length === 0) return;
+      for (const eq of fresh) this.announcedInternational.add(eq.id);
+      const kept = fresh.filter((eq) => eq.timeEpoch > this.clearedAtMs);
+      if (this.historyReady && kept.length > 0) {
+        this.earthquakes = this.dedupeHistory([...this.earthquakes, ...kept]);
+        this.saveEarthquakesToDisk();
+      }
+      // Los de hace horas (al arrancar el servidor) solo quedan en el historial
+      for (const eq of kept) {
+        if (nowMs - eq.timeEpoch <= INTERNATIONAL.announceWithinMs) this.onInternationalQuakeCallback?.(eq);
+      }
+    } catch (e) {
+      console.warn('[Detector] Error revisando sismos M7+ del USGS:', (e as Error).message);
+    }
+  }
+
+  public setOnInternationalQuake(cb: (event: DetectedEarthquake) => void): void {
+    this.onInternationalQuakeCallback = cb;
   }
 
   public setOnEventDetected(cb: (event: DetectedEarthquake) => void): void {
@@ -1138,6 +1177,7 @@ export class SeismicDetectorEngine {
         }
       });
       this.earthquakes = this.dedupeHistory([...loaded, ...this.earthquakes]);
+      for (const eq of loaded) if (eq.isInter) this.announcedInternational.add(eq.id);
       this.historyReady = true;
       console.log(`[Detector] Historial cargado desde MongoDB: ${loaded.length} eventos`);
       this.saveEarthquakesToDisk();

@@ -13,7 +13,9 @@
  * - applyTranslations(raiz) actualiza los elementos con data-i18n, data-i18n-html,
  *   data-i18n-title, data-i18n-aria-label y data-i18n-n (variable {n}).
  * - Al cambiar de idioma se emite el evento 'sismosmex:languagechange'.
+ * - localizedPlace(lugar) escribe los lugares en japonés cuando ese es el idioma activo.
  */
+import { toJapanesePlace } from './place-names-ja.js';
 
 const STORAGE_KEY = 'sismosmex_lang';
 const DEFAULT_LANGUAGE = 'es';
@@ -37,6 +39,8 @@ const DICTIONARIES = {
     'activity.adviceStrong': 'Se espera movimiento fuerte.',
     'activity.report': 'Reporte #{n}',
     'activity.finalReport': 'Reporte final',
+    'activity.cancelledTitle': 'Cancelado',
+    'activity.cancelledText': 'Este sismo ha sido cancelado.',
     'activity.intensity': 'Intensidad',
     'activity.maxEstimated': 'máxima estimada',
     'activity.shakingDetected': 'Sacudida Detectada',
@@ -266,8 +270,9 @@ const DICTIONARIES = {
     'narr.info.time': '{h} horas con {m} minutos',
     'narr.info.tsunami': 'Actualmente se encuentran emitidos avisos de tsunami. ',
     'narr.bulletin.defaultLoc': 'México',
-    'narr.inter.body': 'Boletín internacional. Se registró un sismo en el continente americano. Ubicación: {loc}. Magnitud: {mag}. Profundidad focal: {depth} kilómetros. Sin riesgo para la red nacional.',
-    'narr.inter.defaultLoc': 'el continente americano',
+    'narr.inter.body': 'Sismo internacional. Sismo de magnitud {mag} se detectó {loc}. La profundidad fue de {depth} kilómetros.',
+    'narr.inter.defaultLoc': 'en el extranjero',
+    'narr.cancelled': 'Este sismo ha sido cancelado.',
     'narr.intensity.regions': 'Aviso de intensidad. Se observó intensidad {level} en {regions}.',
     'narr.intensity.plain': 'Aviso de intensidad. Se observó intensidad {level}.',
     'narr.tsunami.issued.major': 'Se ha emitido una alerta de tsunami mayor.',
@@ -349,6 +354,8 @@ const DICTIONARIES = {
     'activity.adviceStrong': 'Strong shaking expected.',
     'activity.report': 'Report #{n}',
     'activity.finalReport': 'Final report',
+    'activity.cancelledTitle': 'Canceled',
+    'activity.cancelledText': 'This earthquake has been canceled.',
     'activity.intensity': 'Intensity',
     'activity.maxEstimated': 'estimated maximum',
     'activity.shakingDetected': 'Shaking Detected',
@@ -579,8 +586,9 @@ const DICTIONARIES = {
     'narr.info.time': '{h}:{m}',
     'narr.info.tsunami': 'Tsunami advisories are currently in effect. ',
     'narr.bulletin.defaultLoc': 'Mexico',
-    'narr.inter.body': 'International bulletin. An earthquake was recorded in the Americas. Location: {loc}. Magnitude: {mag}. Focal depth: {depth} kilometers. No risk to the national network.',
-    'narr.inter.defaultLoc': 'the Americas',
+    'narr.inter.body': 'International earthquake. A magnitude {mag} earthquake was detected {loc}. The depth was {depth} kilometers.',
+    'narr.inter.defaultLoc': 'abroad',
+    'narr.cancelled': 'This earthquake has been canceled.',
     'narr.intensity.regions': 'Intensity notice. Intensity {level} was observed in {regions}.',
     'narr.intensity.plain': 'Intensity notice. Intensity {level} was observed.',
     'narr.tsunami.issued.major': 'A major tsunami warning has been issued.',
@@ -662,6 +670,8 @@ const DICTIONARIES = {
     'activity.adviceStrong': '強い揺れに警戒してください。',
     'activity.report': '第{num}報',
     'activity.finalReport': '最終報',
+    'activity.cancelledTitle': 'キャンセル',
+    'activity.cancelledText': 'この地震は取り消されました',
     'activity.intensity': '推定',
     'activity.maxEstimated': '最大震度',
     'activity.shakingDetected': '揺れを検知',
@@ -892,8 +902,9 @@ const DICTIONARIES = {
     'narr.info.time': '{h}時{m}分',
     'narr.info.tsunami': '現在、津波予報等を発表中です。',
     'narr.bulletin.defaultLoc': 'メキシコ',
-    'narr.inter.body': '海外地震情報です。南北アメリカ大陸で地震を記録しました。場所：{loc}。マグニチュード：{mag}。震源の深さ：{depth}キロメートル。国内観測網へのリスクはありません。',
-    'narr.inter.defaultLoc': '南北アメリカ大陸',
+    'narr.inter.body': '海外の地震です。{loc}でマグニチュード{mag}の地震を検知しました。震源の深さは{depth}キロです。',
+    'narr.inter.defaultLoc': '海外',
+    'narr.cancelled': 'この地震は取り消されました。',
     'narr.intensity.regions': '震度情報です。{regions}で震度{level}を観測しました。',
     'narr.intensity.plain': '震度情報です。震度{level}を観測しました。',
     'narr.tsunami.issued.major': '大津波警報が発表されました。',
@@ -987,6 +998,11 @@ export function getLocale() {
   return LOCALES[currentLanguage];
 }
 
+/** Un lugar ("10 km al Norte de Acapulco, Guerrero") como se escribe en el idioma activo: en japonés, ゲレロ州アカプルコの北10km */
+export function localizedPlace(place) {
+  return currentLanguage === 'ja' && place ? toJapanesePlace(place) : place;
+}
+
 export function t(key, vars = {}) {
   const text = DICTIONARIES[currentLanguage]?.[key] ?? DICTIONARIES[DEFAULT_LANGUAGE][key] ?? key;
   return text.replace(/\{(\w+)\}/g, (match, name) => (vars[name] !== undefined ? String(vars[name]) : match));
@@ -1033,5 +1049,5 @@ export function setLanguage(lang) {
 
 document.documentElement.lang = LOCALES[currentLanguage].split('-')[0];
 
-export const i18n = { t, getLanguage, getLocale, setLanguage, applyTranslations, formatEventDate };
+export const i18n = { t, getLanguage, getLocale, setLanguage, applyTranslations, formatEventDate, localizedPlace };
 window.i18n = i18n;

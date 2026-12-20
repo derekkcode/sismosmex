@@ -686,7 +686,7 @@
     import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
     import { renderMapLegend } from '/desing/scripts/map-legend.js';
     import { UpdatesUIManager } from '/desing/scripts/updates-ui.js';
-    import { applyTranslations, setLanguage, getLanguage, formatEventDate, t } from '/desing/scripts/i18n.js';
+    import { applyTranslations, setLanguage, getLanguage, formatEventDate, t, localizedPlace } from '/desing/scripts/i18n.js';
     import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize } from '/desing/scripts/display-settings.js';
 
     applySizes();
@@ -936,7 +936,9 @@
 
       const hasAbnormal = activeNonAmStations.length > 0;
       const hasActiveEvent = Boolean(snapshot.activeEvent);
-      const isCurrentlyActive = hasAbnormal || hasActiveEvent;
+      // Un sismo recién cancelado deja su tarjeta en gris unos segundos: Actividad sigue abierta mientras se ve
+      const cancelledEvents = snapshot.cancelledEvents || [];
+      const isCurrentlyActive = hasAbnormal || hasActiveEvent || cancelledEvents.length > 0;
 
       // REGLA SOLICITADA POR EL USUARIO:
       // "activa el narrador cuando una estacion detecte 3gal o superior en actividad (estacion independiente)"
@@ -1001,7 +1003,7 @@
       const activityScroll = document.getElementById('activityActiveScroll');
       // Tarjetas de los sismos en curso y de la sacudida detectada (escritorio y móvil). Con varios sismos, cada uno
       // lleva su tarjeta con su número de detección y la más reciente va arriba, como en los avisos japoneses
-      let activityHtml = ongoingEvents
+      let activityHtml = cancelledEvents.map((ev) => quakeCardHtml(ev, null, { cancelled: true })).reverse().join('') + ongoingEvents
         .map((ev, idx) => quakeCardHtml(ev, ongoingEvents.length > 1 ? idx + 1 : null))
         .reverse()
         .join('');
@@ -1039,7 +1041,7 @@
       const jEventSubtitle = document.getElementById('jquakeEventSubtitle');
 
       const savedEv = snapshot.lastSavedEvent;
-      const locationText = savedEv?.location || t('sidebar.noEvents');
+      const locationText = savedEv?.location ? localizedPlace(savedEv.location) : t('sidebar.noEvents');
       if (jLocationTitle) {
         jLocationTitle.innerText = locationText;
         if (savedEv) jLocationTitle.removeAttribute('data-i18n');

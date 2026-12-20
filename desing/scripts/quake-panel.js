@@ -10,7 +10,7 @@
  * Tarjetas del panel lateral al estilo de los monitores japoneses:
  * sismo en curso, sacudida detectada e historial.
  */
-import { t, formatEventDate } from './i18n.js';
+import { t, formatEventDate, localizedPlace } from './i18n.js';
 import { formatIntensity } from './display-settings.js';
 import { depthColor, estimatedIntensity, eventMaxIntensity, magnitudeColor, panelTheme } from './quake-colors.js';
 
@@ -33,8 +33,11 @@ export const metricHtml = (label, value, unit, color) => `
     <i class="quake-bar" style="background: ${color};"></i>
   </div>`;
 
-/** Tarjeta de un sismo en curso. `number` distingue a los sismos simultáneos. */
-export function quakeCardHtml(ev, number = null) {
+/**
+ * Tarjeta de un sismo en curso. `number` distingue a los sismos simultáneos. Con `cancelled` la tarjeta se apaga en
+ * gris y encima dice "Cancelado / Este sismo ha sido cancelado.", como los avisos japoneses que se retiran
+ */
+export function quakeCardHtml(ev, number = null, { cancelled = false } = {}) {
   // La estimada, o la que ya registraron las estaciones si es mayor (como el aviso japonés con la intensidad en tiempo real)
   const intensity = eventMaxIntensity(ev);
   const theme = panelTheme(intensity);
@@ -49,14 +52,19 @@ export function quakeCardHtml(ev, number = null) {
   const reportNumber = ev.reportNumber || 1;
   const report = ev.isLocked || ev.finalized ? t('activity.finalReport') : t('activity.report', { n: pad(reportNumber), num: reportNumber });
 
+  const overlay = cancelled
+    ? `<div class="quake-cancel-overlay" role="status"><b>${t('activity.cancelledTitle')}</b><span>${t('activity.cancelledText')}</span></div>`
+    : '';
+
   return `
-    <section class="quake-card${isStrong ? ' is-strong' : ''}">
+    <section class="quake-card${isStrong ? ' is-strong' : ''}${cancelled ? ' is-cancelled' : ''}">
+      ${overlay}
       <header class="quake-card-head">
         <span class="quake-head-title">${t(isStrong ? 'activity.quakeStrong' : 'activity.quakeDetected')}${number ? ` ${number}` : ''}</span>
         <span class="quake-head-report">${report}</span>
       </header>
       <div class="quake-card-body">
-        <div class="quake-place">${escapeHtml(ev.location || t('activity.defaultLocation'))}</div>
+        <div class="quake-place">${escapeHtml(ev.location ? localizedPlace(ev.location) : t('activity.defaultLocation'))}</div>
         <div class="quake-time">${time} <small>${t('activity.localTime')}</small></div>
         <div class="quake-intensity" style="background: ${theme.bg}; color: ${theme.text};">
           <div class="quake-intensity-label"><b>${t('activity.intensity')}</b><span>${t('activity.maxEstimated')}</span></div>
@@ -111,7 +119,7 @@ export function shakingCardHtml(regions, maxIntensity) {
     return `
       <div class="shaking-row">
         <span class="shaking-chip" style="background: ${rowTheme.bg}; color: ${rowTheme.text};">${formatIntensity(region.int)}</span>
-        <span class="shaking-name" title="${escapeHtml(region.name)}">${escapeHtml(region.name)}</span>
+        <span class="shaking-name" title="${escapeHtml(localizedPlace(region.name))}">${escapeHtml(localizedPlace(region.name))}</span>
         <span class="shaking-pga">${formatGal(region.pga)} gal</span>
       </div>`;
   });
@@ -149,7 +157,7 @@ export function historyItemHtml(ev, isInternational) {
         <span class="history-badge-num">${isKnown ? formatIntensity(intensity) : '—'}</span>
       </div>
       <div class="history-details">
-        <div class="history-place">${escapeHtml(ev.location)}</div>
+        <div class="history-place">${escapeHtml(localizedPlace(ev.location))}</div>
         <div class="history-time">${formatEventDate(ev.time ? new Date(ev.time) : new Date())}${chips}</div>
         <div class="history-metrics">
           <span class="history-depth-label">${t('history.depth')}</span>

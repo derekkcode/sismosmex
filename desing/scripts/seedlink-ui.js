@@ -637,6 +637,8 @@ export class SeedLinkUIManager {
         this.handleEarthquakeDetected(msg.event);
         this.keepStationArrivals(msg.event);
       }
+    } else if (msg.type === 'international_earthquake') {
+      if (msg.event) this.handleInternationalEarthquake(msg.event);
     } else if (msg.type === 'seismic_candidate') {
       this.handleSeismicCandidate(msg.candidate, msg.serverTime);
     } else if (msg.type === 'earthquake_cancelled') {
@@ -1424,6 +1426,27 @@ export class SeedLinkUIManager {
   // GESTIÓN DEL HISTORIAL Y DETECCIÓN DE SISMOS (3 ETAPAS)
   // =========================================================================
 
+  /**
+   * Sismo internacional M7+ que el servidor tomó del USGS: entra al historial, el mapa del mundo va a su epicentro
+   * (salvo que haya un sismo en curso aquí) y el narrador lo lee
+   */
+  handleInternationalEarthquake(event) {
+    const lat = Number(event?.latitude ?? event?.lat);
+    const lon = Number(event?.longitude ?? event?.lon);
+    if (!event?.id || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+    const ev = { ...event, latitude: lat, longitude: lon, lat, lon, isInter: true, category: 'inter' };
+    if (getHistorySource() !== 'ssn' && !this.earthquakes.some((e) => e.id === ev.id)) {
+      this.earthquakes.unshift(ev);
+      this.renderEarthquakeHistory();
+    }
+    if (!(this.engine.state.activeEvents?.length > 0)) {
+      this.engine.setLastSavedEvent({ ...ev });
+      this.engine.focusInternational(lat, lon);
+      if (typeof window.switchSidebarTab === 'function') window.switchSidebarTab('intensities');
+    }
+    this.engine.audioManager?.narrateInternational?.(ev);
+  }
+
   handleEarthquakeDetected(event, initialElapsedMs = 0) {
     if (!event) return;
 
@@ -1498,7 +1521,8 @@ export class SeedLinkUIManager {
     if (isConfirmed && this.engine.state.activeEvents?.some((active) => active.id === event.id)) {
       this.engine.confirmCurrentEvent(event);
       this.engine.checkAndPlayModerateMeow?.(event);
-      this.engine.focusOnCoordinates(event.latitude, event.longitude, 1.4);
+      // Encuadra toda la zona donde se siente (solo se mueve si cambió)
+      if (!this.engine.frameActiveEvents?.({ onlyIfChanged: true })) this.engine.focusOnCoordinates(event.latitude, event.longitude, 1.4);
       if (typeof window.switchSidebarTab === 'function') {
         window.switchSidebarTab('activity');
       }
@@ -1508,7 +1532,8 @@ export class SeedLinkUIManager {
     // Activar en el motor de mapa con el desfase temporal real
     this.engine.triggerEvent(event, elapsedMs);
     this.engine.checkAndPlayModerateMeow?.(event);
-    this.engine.focusOnCoordinates(event.latitude, event.longitude, 1.4);
+    // triggerEvent ya encuadró la zona donde se siente; un sismo viejo que solo se guardó se centra en su epicentro
+    if (!this.engine.frameActiveEvents?.({ onlyIfChanged: true })) this.engine.focusOnCoordinates(event.latitude, event.longitude, 1.4);
     // deteccion.mp3 lo hace sonar el motor cuando el sismo se confirma (ya con el epicentro ubicado)
 
     // Conmutar rápidamente a la sección de Actividad si está en otra vista
@@ -1526,10 +1551,9 @@ export class SeedLinkUIManager {
 
     console.log(`[SeedLinkUI] 🛑 SISMO CANCELADO: ID=${eventId} [${displayId}]. Reproduciendo desconfirmacion.mp3`);
 
-    // 1. Descartar del motor de mapa y reproducir desconfirmacion.mp3
-    if (this.engine) {
-      this.engine.dismissActiveEvent(eventId);
-    }
+    // 1. Descartar del motor de mapa y reproducir desconfirmacion.mp3. Si el sismo estaba en pantalla, su tarjeta se
+    // queda en gris con "Cancelado" y no hace falta el aviso de abajo
+    const shownAsCard = this.engine ? this.engine.dismissActiveEvent(eventId) > 0 : false;
 
     // 2. Retirar de la lista histórica si coincidía
     if (eventId) {
@@ -1543,7 +1567,7 @@ export class SeedLinkUIManager {
     }
 
     // 3. Notificación sutil en pantalla
-    this.showCancellationNotification(message, displayId);
+    if (!shownAsCard) this.showCancellationNotification(message, displayId);
   }
 
   showCancellationNotification(message, displayId) {
@@ -1765,9 +1789,9 @@ export class SeedLinkUIManager {
           // Al seleccionar un sismo del historial, desplegarlo como sismo guardado en Vista de Intensidades
           this.engine.clearActiveEvent();
           this.engine.setLastSavedEvent({ ...ev, isManualClick: true });
-          // Si es internacional, permitir mayor nivel de zoom al encuadrar el epicentro
-          const targetZoom = isInter ? 2.8 : 1.4;
-          this.engine.focusOnCoordinates(ev.latitude || ev.lat, ev.longitude || ev.lon, targetZoom);
+          // Un sismo internacional se ve en el mapa del mundo, más de cerca
+          if (isInter) this.engine.focusInternational(ev.latitude || ev.lat, ev.longitude || ev.lon, 2.8);
+          else this.engine.focusOnCoordinates(ev.latitude || ev.lat, ev.longitude || ev.lon, 1.4);
           if (typeof window.switchSidebarTab === 'function') {
             window.switchSidebarTab('intensities');
           }
@@ -1847,8 +1871,8 @@ export class SeedLinkUIManager {
               );
               this.engine.clearActiveEvent();
               this.engine.setLastSavedEvent({ ...ev, isManualClick: true });
-              const targetZoom = isInter ? 2.8 : 1.4;
-              this.engine.focusOnCoordinates(ev.latitude || ev.lat, ev.longitude || ev.lon, targetZoom);
+              if (isInter) this.engine.focusInternational(ev.latitude || ev.lat, ev.longitude || ev.lon, 2.8);
+              else this.engine.focusOnCoordinates(ev.latitude || ev.lat, ev.longitude || ev.lon, 1.4);
               this.renderEarthquakeHistory();
             }
           });

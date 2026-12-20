@@ -450,6 +450,28 @@ export class SeismicAudioManager {
     this.narrator.announceBulletin(event, 'ssn');
   }
 
+  /**
+   * Sismo cancelado: el narrador deja lo que decía de ese sismo, suena desconfirmacion.mp3 y al terminar dice
+   * "Este sismo ha sido cancelado."
+   */
+  narrateCancellation() {
+    if (!this.enabled) return;
+    this.narrator?.stop();
+    this.playThen('desconfirmacion', () => this.narrator?.announceCancellation(), 8000);
+  }
+
+  /** Sismo internacional M7+ del USGS: suena info_origen_terremoto.mp3 y al terminar el narrador lo lee */
+  narrateInternational(event) {
+    if (!this.enabled || !this.narrator) return;
+    this.playSsnUpdate();
+    const speak = () => {
+      const waitMs = this.speakAfterMs - Date.now();
+      if (waitMs > 0) setTimeout(speak, waitMs);
+      else this.narrator.announceInternationalEarthquake(event);
+    };
+    speak();
+  }
+
   narrateIntensity(intensityName, regions, mmi = null) {
     if (!this.canNarrateSeismicEvent()) return;
     this.narrator.announceIntensity(intensityName, regions, mmi);

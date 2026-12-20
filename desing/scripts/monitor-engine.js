@@ -166,6 +166,32 @@ const SHAKE_MAP = {
   countries: new Set(['Guatemala', 'Belize', 'El Salvador', 'Honduras', 'Nicaragua', 'Costa Rica', 'Panama']),
 };
 const KM_PER_DEG = 111.32;
+// Encuadre de un sismo en curso, como los monitores japoneses: al declararse, la cámara se aleja hasta ver toda la
+// zona donde se siente (intensidad II), centrada en ella, y solo se vuelve a mover si esa zona cambia
+const EVENT_FRAME = {
+  minReachKm: 120, // un sismo pequeño no acerca la cámara más de esto
+  stationMarginKm: 30, // margen alrededor de las estaciones que ya lo registraron
+  maxZoom: 2.6, // siempre más lejos que la vista de la detección: al declararse el sismo la cámara se aleja
+  fill: 0.8, // parte del mapa que ocupa la zona
+  durationMs: 700,
+  refit: 0.12, // se reencuadra si el zoom o el centro cambian más que esto (fracción)
+};
+// Antes de declararse el sismo la cámara se acerca a la actividad y no brinca de estación en estación: solo se mueve
+// si la actividad sale de la parte central del mapa
+const AUTO_ZOOM_DETECTION = 3.4;
+const AUTO_ZOOM_STEADY = 0.25;
+// Un sismo cancelado deja su tarjeta en gris con el aviso "Cancelado" este tiempo, como en los avisos japoneses
+const CANCELLED_CARD_MS = 12000;
+// Mapa del mundo centrado en América: lo que está al este de 80° E (Asia y Oceanía) se dibuja al oeste, del otro lado
+// del Pacífico. El mapa de los demás países (Natural Earth 110m, dominio público) se carga solo al alejarse de América
+const WORLD = {
+  seamLon: 80,
+  bounds: { minLon: -280, maxLon: 80, minLat: -62, maxLat: 82 },
+  americas: { minLon: -170, maxLon: -30, minLat: -56, maxLat: 72 }, // lo que ya cubre america.json
+  minZoom: 0.12, // todo el mundo a la vista
+  quakeZoom: 1.4, // sismo internacional: el epicentro con la región alrededor
+  path: '/desing/map/world.json',
+};
 
 /** Mezcla de dos colores hexadecimales, como [r, g, b] */
 function mixRgb(hex, base, weight) {
@@ -448,8 +474,10 @@ export class SeismicMonitorEngine {
    * Conversión de Coordenadas Geográficas (Lon, Lat) a Coordenadas de Canvas
    * Soporta proyección calibrada para México / Centroamérica y Japón (Tohoku/Kanto)
    */
-  geoToCanvas(lon, lat, w, h) {
-    const isJapan = lon > 50 || this.activeMapRegion === 'japan';
+  geoToCanvas(lon, lat, w, h, rawLon = false) {
+    const isJapan = this.activeMapRegion === 'japan';
+    // En el mapa de América y el mundo, Asia y Oceanía quedan al oeste, del otro lado del Pacífico
+    if (!isJapan && !rawLon && lon > WORLD.seamLon) lon -= 360;
     const minLon = isJapan ? 128.0 : -118.5;
     const maxLon = isJapan ? 146.5 : -82.0;
     const minLat = isJapan ? 30.0 : 12.5;
@@ -500,20 +528,13 @@ export class SeismicMonitorEngine {
     const cx = this.width / 2;
     const cy = this.height / 2;
 
-    // Detectar si el evento actualmente seleccionado es internacional ('inter')
-    const isInterEvent = Boolean(
-      this.state.lastSavedEvent &&
-      (this.state.lastSavedEvent.isInter ||
-       this.state.lastSavedEvent.category === 'inter' ||
-       (this.state.lastSavedEvent.source && (this.state.lastSavedEvent.source.toLowerCase().includes('inter') || this.state.lastSavedEvent.source.toLowerCase().includes('usgs'))))
-    );
-
-    // Si es sismo internacional, permitir navegar por todo el continente Americano.
-    // Si es sismo nacional / regional (México, El Salvador, Guatemala), bloquear al área de cobertura de estaciones locales.
-    const boundMinLon = isJapan ? 124.0 : (isInterEvent ? -175.0 : -118.5);
-    const boundMaxLon = isJapan ? 150.0 : (isInterEvent ? -30.0 : -84.0);
-    const boundMinLat = isJapan ? 24.0 : (isInterEvent ? -62.0 : 12.5);
-    const boundMaxLat = isJapan ? 48.0 : (isInterEvent ? 75.0 : 33.0);
+    // El mapa se queda en México (y el de Japón en Japón); solo con un sismo de otro país se navega por todo el mundo.
+    // Mientras la cámara vuela no se limita, para que regrese del otro lado del mundo sin brincos
+    const world = !isJapan && (this.isInternationalView() || Boolean(this.cameraAnim));
+    const boundMinLon = isJapan ? 124.0 : (world ? WORLD.bounds.minLon : -118.5);
+    const boundMaxLon = isJapan ? 150.0 : (world ? WORLD.bounds.maxLon : -84.0);
+    const boundMinLat = isJapan ? 24.0 : (world ? WORLD.bounds.minLat : 12.5);
+    const boundMaxLat = isJapan ? 48.0 : (world ? WORLD.bounds.maxLat : 33.0);
 
     const maxPanX = -(boundMinLon - refLon) * cosFactor * baseScale * this.zoom + (cx * 0.85);
     const minPanX = -(boundMaxLon - refLon) * cosFactor * baseScale * this.zoom - (cx * 0.85);
@@ -544,7 +565,9 @@ export class SeismicMonitorEngine {
     // Zoom máximo 4x para eventos nacionales/regionales y 10x para sismos internacionales
     const maxZoomLimit = isInterEvent ? 10.0 : 4.0;
     const oldZoom = this.zoom;
-    const newZoom = Math.max(0.95, Math.min(maxZoomLimit, oldZoom * factor));
+    // Con un sismo de otro país se puede alejar hasta ver todo el mundo; si no, la vista llega hasta México
+    const minZoom = this.activeMapRegion !== 'japan' && this.isInternationalView() ? WORLD.minZoom : 0.95;
+    const newZoom = Math.max(minZoom, Math.min(maxZoomLimit, oldZoom * factor));
     if (newZoom === oldZoom) return;
 
     const cx = this.width / 2;
@@ -588,10 +611,33 @@ export class SeismicMonitorEngine {
   }
 
   /**
-   * Animación de cámara tipo flyTo para encuadrar el epicentro suavemente (60 FPS)
+   * true si el mapa muestra un sismo de otro país (fuera de los países con estaciones) y ningún sismo en curso aquí:
+   * solo entonces se ve el mapa del mundo y se puede navegar por él
    */
-  smoothFlyTo(targetLat, targetLon, targetZoom = 1.4, durationMs = 1100) {
-    if (targetLon > 50 && this.activeMapRegion !== 'japan') {
+  isInternationalView() {
+    const ev = this.state?.lastSavedEvent;
+    if (!ev || (this.state.activeEvents || []).length > 0) return false;
+    return Boolean(ev.isInter || ev.category === 'inter' || /inter|usgs/i.test(ev.source || ''));
+  }
+
+  /** Un sismo de otro país en el mapa del mundo: la cámara va a su epicentro sin cambiar al mapa de Japón */
+  focusInternational(lat, lon, targetZoom = WORLD.quakeZoom) {
+    this.loadWorldMap();
+    this.smoothFlyTo(lat, lon, targetZoom, 1400, { world: true });
+  }
+
+  /**
+   * Animación de cámara tipo flyTo para encuadrar el epicentro suavemente (60 FPS). Con `world` se queda en el mapa
+   * de América y el mundo aunque el punto esté en Asia
+   */
+  smoothFlyTo(targetLat, targetLon, targetZoom = 1.4, durationMs = 1100, { world = false } = {}) {
+    if (world) {
+      if (this.activeMapRegion === 'japan') {
+        this.activeMapRegion = 'mexico';
+        this.mapCacheDirty = true;
+      }
+      if (targetLon > WORLD.seamLon) targetLon -= 360;
+    } else if (targetLon > 50 && this.activeMapRegion !== 'japan') {
       this.activeMapRegion = 'japan';
       this.mapCacheDirty = true;
     } else if (targetLon <= 50 && this.activeMapRegion === 'japan') {
@@ -599,7 +645,7 @@ export class SeismicMonitorEngine {
       this.mapCacheDirty = true;
     }
 
-    const isJapan = targetLon > 50 || this.activeMapRegion === 'japan';
+    const isJapan = this.activeMapRegion === 'japan';
     const minLon = isJapan ? 128.0 : -118.5;
     const maxLon = isJapan ? 146.5 : -82.0;
     const minLat = isJapan ? 30.0 : 12.5;
@@ -634,6 +680,173 @@ export class SeismicMonitorEngine {
       startTime,
       durationMs,
     };
+  }
+
+  /** Centro y escala base de la proyección (zoom 1) del mapa de México o del de Japón */
+  mapProjection(isJapan) {
+    const minLon = isJapan ? 128.0 : -118.5;
+    const maxLon = isJapan ? 146.5 : -82.0;
+    const minLat = isJapan ? 30.0 : 12.5;
+    const maxLat = isJapan ? 45.8 : 33.0;
+    const refLat = (minLat + maxLat) / 2;
+    const cosFactor = Math.cos((refLat * Math.PI) / 180);
+    const baseScale = Math.min((this.width * 0.92) / ((maxLon - minLon) * cosFactor), (this.height * 0.92) / (maxLat - minLat));
+    return { refLon: (minLon + maxLon) / 2, refLat, cosFactor, baseScale };
+  }
+
+  /** Carga una sola vez el mapa de los países fuera de América */
+  loadWorldMap() {
+    if (this.maps.world || this.worldMapLoading) return;
+    this.worldMapLoading = fetch(WORLD.path)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((world) => {
+        if (!world?.features) return;
+        this.maps.world = SeismicMonitorEngine.continuousRings(world);
+        this.mapCacheDirty = true;
+      })
+      .catch(() => {})
+      .finally(() => { this.worldMapLoading = null; });
+  }
+
+  /**
+   * Los países que cruzan la línea de cambio de fecha (Fiyi, el extremo de Rusia) traen anillos que saltan de 180° a
+   * -180°: dibujados así, cruzan todo el mapa con una franja. Cada anillo se vuelve continuo (puede pasar de 180°)
+   */
+  static continuousRings(world) {
+    const unwrap = (ring) => {
+      let shift = 0;
+      return ring.map(([lon, lat], i) => {
+        if (i > 0) {
+          const step = lon - ring[i - 1][0];
+          if (step > 180) shift -= 360;
+          else if (step < -180) shift += 360;
+        }
+        return [lon + shift, lat];
+      });
+    };
+    for (const feature of world.features || []) {
+      const geom = feature.geometry;
+      const polygons = geom?.type === 'Polygon' ? [geom.coordinates] : geom?.type === 'MultiPolygon' ? geom.coordinates : [];
+      for (const rings of polygons) {
+        for (let i = 0; i < rings.length; i++) rings[i] = unwrap(rings[i]);
+      }
+    }
+    return world;
+  }
+
+  /** true si la vista sale de lo que cubre el mapa de América: hace falta el mapa del mundo */
+  showsBeyondAmericas(w, h) {
+    const { refLon, refLat, cosFactor, baseScale } = this.mapProjection(false);
+    const scale = baseScale * this.zoom;
+    const west = refLon + (-w / 2 - this.panX) / (scale * cosFactor);
+    const east = refLon + (w / 2 - this.panX) / (scale * cosFactor);
+    const north = refLat + (h / 2 + this.panY) / scale;
+    const south = refLat - (h / 2 - this.panY) / scale;
+    const { americas } = WORLD;
+    return west < americas.minLon || east > americas.maxLon || north > americas.maxLat || south < americas.minLat;
+  }
+
+  /**
+   * Países fuera de América, debajo de los mapas de América. Cada uno se dibuja también una vuelta al oeste: así Asia
+   * y Oceanía se ven del otro lado del Pacífico sin cortes en la línea donde se unen
+   */
+  renderWorldLayer(ctx, w, h) {
+    for (const offset of [0, -360]) {
+      for (const feature of this.maps.world.features) {
+        const geom = feature.geometry;
+        const polygons = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
+        for (const rings of polygons) {
+          for (const ring of rings) {
+            ctx.beginPath();
+            ring.forEach(([lon, lat], i) => {
+              const { x, y } = this.geoToCanvas(lon + offset, lat, w, h, true);
+              if (i === 0) ctx.moveTo(x, y);
+              else ctx.lineTo(x, y);
+            });
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+      }
+    }
+  }
+
+  /** Hasta dónde se siente un sismo (intensidad II), en km. `boost` sube la intensidad cerca del epicentro */
+  static feltReachKm(mag, depthKm, boost = 0) {
+    const visible = SHAKE_MAP.minIntensity - 0.5; // desde aquí se redondea a la mínima que se colorea
+    let reachKm = 0;
+    while (reachKm < 2500 && SeismicMonitorEngine.expectedIntensityValue(mag, depthKm, reachKm) + boost * Math.exp(-((reachKm / SHAKE_MAP.epicentralKm) ** 2)) >= visible) reachKm += 10;
+    return reachKm;
+  }
+
+  /**
+   * Centro y zoom que encuadran los sismos en curso: la zona donde se siente cada uno y las estaciones que ya lo
+   * registraron. Nulo si no hay sismo en curso
+   */
+  eventFrame() {
+    const events = (this.state.activeEvents || []).filter((ev) => Number.isFinite(ev.lat) && Number.isFinite(ev.lon) && Number.isFinite(ev.mag));
+    if (events.length === 0 || !(this.width > 0 && this.height > 0)) return null;
+    let west = Infinity; let east = -Infinity; let south = Infinity; let north = -Infinity;
+    const include = (lat, lon, km) => {
+      const dLat = km / KM_PER_DEG;
+      const dLon = km / (KM_PER_DEG * Math.max(0.2, Math.cos((lat * Math.PI) / 180)));
+      west = Math.min(west, lon - dLon); east = Math.max(east, lon + dLon);
+      south = Math.min(south, lat - dLat); north = Math.max(north, lat + dLat);
+    };
+    for (const ev of events) {
+      const depth = ev.depth ?? 10;
+      const boost = Math.max(0, eventMaxIntensity(ev) - SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, 0));
+      include(ev.lat, ev.lon, Math.max(EVENT_FRAME.minReachKm, SeismicMonitorEngine.feltReachKm(ev.mag, depth, boost)));
+      for (const rec of Object.values(ev.recordedStations || {})) {
+        if (Number.isFinite(rec.lat) && Number.isFinite(rec.lon) && Number(rec.int) >= SHAKE_MAP.minIntensity) include(rec.lat, rec.lon, EVENT_FRAME.stationMarginKm);
+      }
+    }
+    // Los hexágonos ya coloreados, que también cubren el Valle de México y lo que registraron las estaciones
+    for (const hex of this.shakeHexes?.hexes || []) include(hex.lat, hex.lon, SHAKE_MAP.hexKm);
+    const lat = (south + north) / 2;
+    const lon = (west + east) / 2;
+    const { cosFactor, baseScale } = this.mapProjection(lon > 50);
+    const fitZoom = Math.min(
+      (this.width * EVENT_FRAME.fill) / ((east - west) * cosFactor * baseScale),
+      (this.height * EVENT_FRAME.fill) / ((north - south) * baseScale),
+    );
+    return { lat, lon, zoom: Math.max(this.getDefaultZoom(), Math.min(EVENT_FRAME.maxZoom, fitZoom)) };
+  }
+
+  /** true si el encuadre nuevo se ve distinto del anterior: otro zoom o el centro movido */
+  eventFrameChanged(previous, next) {
+    if (!previous) return true;
+    if (Math.abs(Math.log(next.zoom / previous.zoom)) > EVENT_FRAME.refit) return true;
+    const { cosFactor, baseScale } = this.mapProjection(next.lon > 50);
+    const movedPx = Math.hypot((next.lon - previous.lon) * cosFactor, next.lat - previous.lat) * baseScale * next.zoom;
+    return movedPx > EVENT_FRAME.refit * Math.min(this.width, this.height);
+  }
+
+  /**
+   * Aleja o acerca la cámara, con una animación corta, hasta ver toda la zona donde se sienten los sismos en curso.
+   * Con `onlyIfChanged` no se mueve si el encuadre se ve igual. Devuelve false si no hay sismo que encuadrar
+   */
+  frameActiveEvents({ onlyIfChanged = false } = {}) {
+    const frame = this.eventFrame();
+    if (!frame) return false;
+    const az = this.autoZoom;
+    if (onlyIfChanged && az && !this.eventFrameChanged(az.eventFrame, frame)) return true;
+    this.smoothFlyTo(frame.lat, frame.lon, frame.zoom, EVENT_FRAME.durationMs);
+    if (this.cameraAnim) this.cameraAnim.source = 'event';
+    if (az) {
+      az.eventFrame = frame;
+      // Con el zoom automático, al terminar el sismo la cámara regresa a la vista general
+      if (getAutoZoomEnabled()) az.engaged = true;
+    }
+    return true;
+  }
+
+  /** true si el punto ya se ve en la parte central del mapa con el zoom indicado: la cámara no necesita moverse */
+  isSteadyOn(lat, lon, zoom) {
+    if (this.cameraAnim || Math.abs(this.zoom - zoom) > 0.2) return false;
+    const { x, y } = this.geoToCanvas(lon, lat, this.width, this.height);
+    return Math.abs(x - this.width / 2) < this.width * AUTO_ZOOM_STEADY && Math.abs(y - this.height / 2) < this.height * AUTO_ZOOM_STEADY;
   }
 
   findStationAt(clientX, clientY) {
@@ -1090,6 +1303,8 @@ export class SeismicMonitorEngine {
     const simulated = isSim || this.simulatedEventIds.has(targetId);
     const trustedServerPayload = !simulated && !eventData.synthetic && SeismicMonitorEngine.isServerConfirmedPayload(eventData);
     let activeEv = this.state.activeEvents.find((e) => e.id === targetId);
+    const wasActive = Boolean(activeEv);
+    if (this.state.cancelledEvents?.length) this.state.cancelledEvents = this.state.cancelledEvents.filter((e) => e.id !== targetId);
 
     const targetLat = Number(lat.toFixed(3));
     const targetLon = Number(lon.toFixed(3));
@@ -1226,8 +1441,8 @@ export class SeismicMonitorEngine {
 
     this.checkAndPlayModerateMeow(activeEv, intVal);
 
-    // Centrar automáticamente con animación suave sobre el epicentro
-    this.smoothFlyTo(lat, lon, 1.45, 1200);
+    // Encuadrar toda la zona donde se siente; en un reporte nuevo solo si esa zona cambió
+    if (!this.frameActiveEvents({ onlyIfChanged: wasActive })) this.smoothFlyTo(lat, lon, 1.45, 1200);
 
     // Reiniciar marcas de estaciones. Un sismo real continúa el movimiento que lo reveló: sus pulsos no se repiten.
     // La simulación realista tampoco: sus estaciones ya se están moviendo desde antes de declarar el sismo
@@ -1563,19 +1778,24 @@ export class SeismicMonitorEngine {
   dismissActiveEvent(identifier = null) {
     console.log(`[MonitorEngine] 🛑 Descartando/Cancelando sismo activo: ${identifier || 'todos'}. Reproduciendo desconfirmacion.mp3`);
 
-    // 1. Reproducir sonido de desconfirmación
-    this.audioManager.playDisconfirmation();
+    // 1. Retirar el sismo de la lista activa
+    const clean = identifier ? String(identifier).trim().toUpperCase() : '';
+    const isTarget = (e) => {
+      if (!clean) return true;
+      const fullId = (e.id || '').toUpperCase();
+      const dispId = (e.displayId || (e.id ? e.id.split('-').pop().toUpperCase() : '')).toUpperCase();
+      return fullId === clean || dispId === clean || fullId.includes(clean);
+    };
+    const cancelled = (this.state.activeEvents || []).filter(isTarget);
+    this.state.activeEvents = (this.state.activeEvents || []).filter((e) => !isTarget(e));
 
-    // 2. Retirar el sismo de la lista activa
-    if (identifier) {
-      const clean = String(identifier).trim().toUpperCase();
-      this.state.activeEvents = this.state.activeEvents.filter((e) => {
-        const fullId = (e.id || '').toUpperCase();
-        const dispId = (e.displayId || (e.id ? e.id.split('-').pop().toUpperCase() : '')).toUpperCase();
-        return fullId !== clean && dispId !== clean && !fullId.includes(clean);
-      });
+    // 2. Su tarjeta se queda unos segundos en gris con "Cancelado", y suena desconfirmacion.mp3; si estaba en
+    // pantalla, el narrador se calla y al terminar el sonido dice "Este sismo ha sido cancelado."
+    if (cancelled.length > 0) {
+      this.showCancelledCards(cancelled);
+      this.audioManager.narrateCancellation?.();
     } else {
-      this.state.activeEvents = [];
+      this.audioManager.playDisconfirmation();
     }
 
     this.state.activeEvent = this.state.activeEvents.length > 0 ? this.state.activeEvents[this.state.activeEvents.length - 1] : null;
@@ -1606,6 +1826,19 @@ export class SeismicMonitorEngine {
     }
 
     this.onStateChange(this.getStateSnapshot());
+    return cancelled.length;
+  }
+
+  /** Tarjetas en gris de los sismos cancelados; se quitan solas a los CANCELLED_CARD_MS */
+  showCancelledCards(events) {
+    const now = Date.now();
+    const kept = (this.state.cancelledEvents || []).filter((ev) => now - ev.cancelledAt < CANCELLED_CARD_MS);
+    this.state.cancelledEvents = [...kept, ...events.map((ev) => ({ ...ev, cancelledAt: now }))];
+    clearTimeout(this.cancelledCardsTimer);
+    this.cancelledCardsTimer = setTimeout(() => {
+      this.state.cancelledEvents = [];
+      this.onStateChange(this.getStateSnapshot());
+    }, CANCELLED_CARD_MS);
   }
 
   archiveEventToSaved(ev) {
@@ -1696,9 +1929,9 @@ export class SeismicMonitorEngine {
   }
 
   /**
-   * Zoom automático: sigue la estación con aceleración anormal más fuerte (zoom parcial).
-   * Con sismo activo solo sigue estaciones donde ya llegó la onda; Costa Rica solo con detección real.
-   * Si no hay actividad durante 20 s y no hay sismo activo, regresa a la vista por defecto.
+   * Zoom automático, como los monitores japoneses: antes del sismo va a la actividad más fuerte (zoom parcial) y se
+   * queda quieto mientras siga en la parte central del mapa; Costa Rica solo con detección real. Con sismo en curso
+   * encuadra toda la zona donde se siente. Si no hay actividad durante 20 s y no hay sismo, regresa a la vista general.
    */
   updateAutoZoom(now) {
     const az = this.autoZoom;
@@ -1712,12 +1945,21 @@ export class SeismicMonitorEngine {
     // No interrumpir un encuadre de evento en curso
     if (this.cameraAnim && this.cameraAnim.source !== 'auto') return;
 
+    // Con un sismo en curso la cámara ve toda la zona donde se siente y solo se mueve si esa zona cambia
+    // (no sigue a las estaciones una por una)
+    if ((this.state.activeEvents || []).length > 0) {
+      az.lastCandidateAt = now;
+      this.frameActiveEvents({ onlyIfChanged: true });
+      return;
+    }
+    az.eventFrame = null;
+
     const estimate = this.getCandidateEstimate(now);
     if (estimate) {
       az.lastCandidateAt = now;
       const code = `estimate:${estimate.lat.toFixed(1)},${estimate.lon.toFixed(1)}`;
-      if (code !== az.targetCode && now - az.lastRetarget >= 3000) {
-        this.smoothFlyTo(estimate.lat, estimate.lon, 1.6, 900);
+      if (code !== az.targetCode && now - az.lastRetarget >= 3000 && !this.isSteadyOn(estimate.lat, estimate.lon, AUTO_ZOOM_DETECTION)) {
+        this.smoothFlyTo(estimate.lat, estimate.lon, AUTO_ZOOM_DETECTION, 900);
         if (this.cameraAnim) this.cameraAnim.source = 'auto';
         az.targetCode = code;
         az.lastRetarget = now;
@@ -1736,8 +1978,8 @@ export class SeismicMonitorEngine {
 
     if (best) {
       az.lastCandidateAt = now;
-      if (best.code !== az.targetCode && now - az.lastRetarget >= 3000) {
-        this.smoothFlyTo(best.lat, best.lon, 1.6, 900);
+      if (best.code !== az.targetCode && now - az.lastRetarget >= 3000 && !this.isSteadyOn(best.lat, best.lon, AUTO_ZOOM_DETECTION)) {
+        this.smoothFlyTo(best.lat, best.lon, AUTO_ZOOM_DETECTION, 900);
         if (this.cameraAnim) this.cameraAnim.source = 'auto';
         az.targetCode = best.code;
         az.lastRetarget = now;
@@ -2392,6 +2634,18 @@ export class SeismicMonitorEngine {
         this.renderFeatureCollection(ctx, this.maps.japan, w, h);
       }
     } else {
+      // -1. Resto del mundo: solo con un sismo de otro país; se descarga la primera vez que la vista sale de América
+      if (this.isInternationalView()) {
+        if (this.maps.world) {
+          ctx.fillStyle = "#222c24";
+          ctx.strokeStyle = "rgba(150, 180, 165, 0.25)";
+          ctx.lineWidth = 0.75;
+          this.renderWorldLayer(ctx, w, h);
+        } else if (this.showsBeyondAmericas(w, h)) {
+          this.loadWorldMap();
+        }
+      }
+
       // 0. Continente Americano Completo (Norte, Centro, Sudamérica y Caribe)
       if (this.maps.america && this.maps.america.features) {
         ctx.fillStyle = "#222c24";
@@ -2558,8 +2812,7 @@ export class SeismicMonitorEngine {
       const depth = ev.depth ?? 10;
       const maximum = eventMaxIntensity(ev);
       const boost = Math.max(0, maximum - SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, 0));
-      let reachKm = 0;
-      while (reachKm < 2500 && SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, reachKm) + boost * Math.exp(-((reachKm / SHAKE_MAP.epicentralKm) ** 2)) >= visible) reachKm += 10;
+      const reachKm = SeismicMonitorEngine.feltReachKm(ev.mag, depth, boost);
       const src = { lat: ev.lat, lon: ev.lon, mag: ev.mag, depth, maximum, boost, reachKm };
       if (reachKm > 0) sources.push(src);
       // El valle se colorea aunque quede fuera del alcance general del sismo
@@ -3130,6 +3383,8 @@ export class SeismicMonitorEngine {
    * Actualiza y guarda el último evento sísmico para Vista de Intensidades
    */
   setLastSavedEvent(ev) {
+    // Con un sismo de otro país el mapa del mundo aparece o se quita
+    this.mapCacheDirty = true;
     if (!ev) {
       this.state.lastSavedEvent = null;
       this.onStateChange(this.getStateSnapshot());
@@ -4740,6 +4995,8 @@ export class SeismicMonitorEngine {
       activeEvent: this.state.activeEvent ? { ...this.state.activeEvent } : null,
       // Todos los sismos en curso, del más antiguo al más reciente: cada uno lleva su tarjeta en Actividad
       activeEvents: (this.state.activeEvents || []).map((ev) => ({ ...ev })),
+      // Sismos recién cancelados: su tarjeta sigue unos segundos en gris con el aviso
+      cancelledEvents: (this.state.cancelledEvents || []).map((ev) => ({ ...ev })),
       lastSavedEvent: this.state.lastSavedEvent ? { ...this.state.lastSavedEvent } : null,
       activeAlert: this.state.activeAlert ? { ...this.state.activeAlert } : null,
       alertBoxes: [...(this.state.alertBoxes || [])],

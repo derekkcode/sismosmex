@@ -91,6 +91,7 @@ export interface DetectedEarthquake {
   isMicro?: boolean;
   isAlert?: boolean;
   isInter?: boolean;
+  placeEn?: string; // lugar original en inglés de un sismo internacional (USGS)
   category?: string;
   saved?: boolean;
   reportNumber?: number;

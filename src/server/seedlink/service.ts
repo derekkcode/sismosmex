@@ -185,6 +185,11 @@ export class SeedLinkService {
     });
     // El monitor no lo detectó, pero los grupos de WhatsApp también quieren saber de él
     this.detector.setOnSsnOnly((event) => this.whatsapp.handleEvent({ ...event, confirmationBasis: 'SSN' }));
+    // Sismo M7+ en otro país (USGS): solo a los monitores, que lo muestran en el mapa del mundo y lo narran
+    this.detector.setOnInternationalQuake((event) => {
+      console.log(`[SeedLinkService] Sismo internacional M${event.magnitude}: ${event.location}`);
+      this.broadcastWebSocket({ type: 'international_earthquake', event });
+    });
     // El comando "alerta" de WhatsApp suena en los monitores conectados (nunca se envía a los grupos)
     this.whatsapp.onSeismicAlert = (seconds) => this.broadcastSeismicAlert(seconds);
     // Los comandos "sismos", "cancelar" y "borrar" de WhatsApp: los mismos que la consola
