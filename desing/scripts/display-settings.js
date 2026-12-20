@@ -8,6 +8,7 @@
  */
 // Preferencias de visualización: tamaños, escala de intensidad y zoom automático.
 // Se guardan en localStorage y emiten 'sismosmex:displaysettingschange' al cambiar.
+// No importa i18n.js: el servidor también carga este archivo (por quake-colors.js) y ahí no hay document.
 
 const INTENSITY_SCALE_KEY = 'sismosmex_intensity_scale';
 const ROMAN_NUMERALS_KEY = 'sismosmex_roman_numerals';
@@ -77,12 +78,31 @@ export function isZeroIntensity(mmi, scale = getIntensityScale()) {
   return value < 1 || (scale === 'shindo' && MMI_TO_SHINDO[Math.min(10, value)] === '0');
 }
 
+/** Nivel Shindo de una intensidad Mercalli, sin traducir: '0' … '4', '5-', '5+', '6-', '6+' */
+export function shindoLevel(mmi) {
+  if (Math.round(Number(mmi) || 0) < 1) return '0';
+  return MMI_TO_SHINDO[Math.max(1, Math.min(10, Math.round(Number(mmi) || 0)))] || '0';
+}
+
+// En japonés el Shindo se escribe como en Japón: 5弱, 5強, 6弱, 6強
+const JA_SHINDO_SUFFIX = { '-': '弱', '+': '強' };
+
+/** true si la página está en japonés (i18n.js pone el idioma en <html lang>) */
+function isJapanesePage() {
+  try {
+    return document.documentElement.lang === 'ja';
+  } catch (_) {
+    return false;
+  }
+}
+
 export function formatIntensity(mmi, scale = getIntensityScale()) {
   // Sin intensidad (por debajo de I) es 0 en las dos escalas
   if (Math.round(Number(mmi) || 0) < 1) return '0';
   const value = Math.max(1, Math.min(10, Math.round(Number(mmi) || 0)));
   if (scale === 'shindo') {
-    return MMI_TO_SHINDO[value] || '0';
+    const level = shindoLevel(value);
+    return isJapanesePage() ? level.replace(/[+-]$/, (sign) => JA_SHINDO_SUFFIX[sign]) : level;
   }
   if (!getRomanNumeralsEnabled()) {
     return String(value);

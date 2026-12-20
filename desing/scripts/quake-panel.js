@@ -45,7 +45,9 @@ export function quakeCardHtml(ev, number = null) {
   const mag = Number(ev.mag || 0);
   const depth = Math.round(ev.depth ?? 10);
   // El reporte que ya no cambia (el final del monitor o el del SSN) se marca como final, sin número
-  const report = ev.isLocked || ev.finalized ? t('activity.finalReport') : `${t('activity.report')} #${pad(ev.reportNumber || 1)}`;
+  // "Reporte #02" en español e inglés; "第2報" en japonés
+  const reportNumber = ev.reportNumber || 1;
+  const report = ev.isLocked || ev.finalized ? t('activity.finalReport') : t('activity.report', { n: pad(reportNumber), num: reportNumber });
 
   return `
     <section class="quake-card${isStrong ? ' is-strong' : ''}">

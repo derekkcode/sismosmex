@@ -64,3 +64,26 @@ test('en una simulación la sacudida detectada escribe la aceleración simulada 
 test('la aceleración se escribe con las cifras que se alcanzan a leer', () => {
   assert.deepEqual([0, 0.004, 0.75, 3.456, 9.998, 12.34, 99.96, 245.6, 1234.5].map(formatGal), ['0.01', '0.01', '0.75', '3.46', '10.0', '12.3', '100', '246', '1235']);
 });
+
+test('in Japanese: 第2報, 5弱 / 5強, 揺れを検知 and 到達予想時刻 …頃', async () => {
+  const { setLanguage, t } = await import('../desing/scripts/i18n.js');
+  const { formatIntensity } = await import('../desing/scripts/display-settings.js');
+  const { legendRows } = await import('../desing/scripts/map-legend.js');
+  globalThis.document.querySelectorAll = () => [];
+  globalThis.window.dispatchEvent = () => {};
+  setLanguage('ja');
+  try {
+    assert.match(quakeCardHtml(quake), /第2報/);
+    assert.match(quakeCardHtml(quake), /地震を検知しました（レベル 3）。/);
+    assert.match(shakingCardHtml([], 7), /揺れを検知/);
+    assert.equal(t('tsunami.arrival', { time: '05:16' }), '到達予想時刻 05:16頃');
+    assert.deepEqual([6, 7, 8, 9, 10].map((mmi) => formatIntensity(mmi, 'shindo')), ['4', '5弱', '5強', '6弱', '6強']);
+    // The legend shows 5強 but keeps reading its description from the same key
+    const row = legendRows('shindo').find((r) => r.label === '5強');
+    assert.equal(row.descriptionKey, 'legend.shindo.5+');
+  } finally {
+    setLanguage('es');
+  }
+  assert.match(quakeCardHtml(quake), /Reporte #02/);
+  assert.equal(formatIntensity(7, 'shindo'), '5-');
+});

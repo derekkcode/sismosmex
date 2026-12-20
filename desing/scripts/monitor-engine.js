@@ -2236,7 +2236,7 @@ export class SeismicMonitorEngine {
           // Solo los estados que alcanzaron esa intensidad, para que el aviso sea corto
           const regNames = this.state.topRegions.filter((r) => r.int === topReg.int).slice(0, NARRATION.intensityRegions).map((r) => r.name);
           setTimeout(() => {
-            this.audioManager.narrateIntensity(intName, regNames);
+            this.audioManager.narrateIntensity(intName, regNames, topReg.int);
           }, 1200);
         }
 
@@ -3093,10 +3093,12 @@ export class SeismicMonitorEngine {
 
       // 2. Número de intensidad centrado de alta legibilidad (SOLO el número, sin nombres de estados o ciudades)
       ctx.fillStyle = badgeStyle.text;
-      ctx.font = `900 ${Math.round(boxSize * (String(recInt).length > 1 ? 0.5 : 0.6))}px ${UI_FONT}`;
+      const recLabel = formatIntensity(recInt);
+      // 5弱 / 5強 (japonés) llevan un carácter ancho: un poco más chico para que quepa
+      ctx.font = `900 ${Math.round(boxSize * (/[弱強]/.test(recLabel) ? 0.42 : String(recInt).length > 1 ? 0.5 : 0.6))}px ${UI_FONT}`;
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
-      ctx.fillText(formatIntensity(recInt), rx, ry + 0.5);
+      ctx.fillText(recLabel, rx, ry + 0.5);
     }
 
     ctx.restore();
@@ -4361,7 +4363,7 @@ export class SeismicMonitorEngine {
 
           const badgeLabel = formatIntensity(displayInt);
           ctx.fillStyle = theme.text;
-          ctx.font = `900 ${Math.round(badgeRadius * (badgeLabel.length > 2 ? 0.85 : badgeLabel.length > 1 ? 0.95 : 1.15))}px ${UI_FONT}`;
+          ctx.font = `900 ${Math.round(badgeRadius * (/[弱強]/.test(badgeLabel) ? 0.8 : badgeLabel.length > 2 ? 0.85 : badgeLabel.length > 1 ? 0.95 : 1.15))}px ${UI_FONT}`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
           ctx.fillText(badgeLabel, sx, sy + 0.5);

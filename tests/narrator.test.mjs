@@ -256,3 +256,30 @@ test('con la actualización del SSN, el narrador lee la información del Servici
       + 'Oaxaca, la profundidad es de 16 kilómetros, y la magnitud, que indica el tamaño del sismo, es de 4.8.',
   ]);
 });
+
+test('en japonés la narración siempre dice el Shindo, aunque la pantalla esté en Mercalli', async () => {
+  const { setLanguage } = await import('../desing/scripts/i18n.js');
+  globalThis.window.dispatchEvent ??= () => {};
+  const client = new SeismicNarratorClient();
+  const said = [];
+  client.speak = (text) => said.push(text);
+  setLanguage('ja');
+  try {
+    client.announceBulletin({ id: 'eq-ja', intensity: 7, region: { name: 'ゲレーロ', offshore: false } }, 'eew');
+    client.announceBulletin({ id: 'eq-ja', intensity: 6 }, 'eew-update');
+    client.announceIntensity('非常に強い', ['オアハカ'], 8);
+  } finally {
+    setLanguage('es');
+  }
+  assert.match(said[0], /推定最大震度5弱。$/);
+  assert.equal(said[1], '推定最大震度4。');
+  assert.equal(said[2], '震度情報です。オアハカで震度5強を観測しました。');
+  // En español sigue la escala elegida (Mercalli por defecto) y el nombre de la intensidad
+  said.length = 0;
+  client.announceIntensity('Muy fuerte', ['Oaxaca'], 7);
+  assert.match(said[0], /muy fuerte/);
+});
+
+test('la voz japonesa en uso es Kyoko', { skip: Boolean(process.env.FISH_AUDIO_REFERENCE_ID_JA) }, () => {
+  assert.equal(SeismicNarratorService.getInstance().getReferenceIds().ja, 'b2d9d8db057042688a5e318b8f405bc2');
+});

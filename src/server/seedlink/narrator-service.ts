@@ -25,7 +25,7 @@ export type NarratorLanguage = 'es' | 'en' | 'ja';
 const DEFAULT_VOICES: Record<NarratorLanguage, string[]> = {
   es: ['056729cc546e48c4aebea75172b21bef', '414c688e981741f8bf8f593c4b75851c', '3f45a7fd7a614655a61eb7027b955783'],
   en: ['906b8b47c30d4ba2a7f1287773e8a3ed'],
-  ja: ['3b4f79d37f99488b89d8c1c81212f51c', 'cf3ff5142d35408bb66a9965b3d7d04e'],
+  ja: ['b2d9d8db057042688a5e318b8f405bc2', '3b4f79d37f99488b89d8c1c81212f51c', 'cf3ff5142d35408bb66a9965b3d7d04e'],
 };
 
 // Un boletín completo tarda unos 8 s en generarse, pero empieza a llegar en menos de 1 s

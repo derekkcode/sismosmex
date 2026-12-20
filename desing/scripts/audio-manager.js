@@ -450,9 +450,9 @@ export class SeismicAudioManager {
     this.narrator.announceBulletin(event, 'ssn');
   }
 
-  narrateIntensity(intensityName, regions) {
+  narrateIntensity(intensityName, regions, mmi = null) {
     if (!this.canNarrateSeismicEvent()) return;
-    this.narrator.announceIntensity(intensityName, regions);
+    this.narrator.announceIntensity(intensityName, regions, mmi);
   }
 
   /** `key` evita que varias pestañas abiertas lean el mismo aviso */

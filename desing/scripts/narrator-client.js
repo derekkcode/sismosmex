@@ -21,7 +21,7 @@
  */
 
 import { t, getLanguage, getLocale } from './i18n.js';
-import { formatIntensity, getIntensityScale } from './display-settings.js';
+import { getIntensityScale, shindoLevel } from './display-settings.js';
 import { estimatedIntensity } from './quake-colors.js';
 
 // Idiomas con voz Fish Audio en el servidor; el resto usa la voz del navegador
@@ -973,12 +973,15 @@ export class SeismicNarratorClient {
     return t(region.offshore ? 'narr.place.offshore' : 'narr.place.inland', { name });
   }
 
-  /** Intensidad en la escala que eligió el usuario: Mercalli ("cuatro") o Shindo ("cinco débil") */
+  /**
+   * Intensidad en la escala que eligió el usuario: Mercalli ("cuatro") o Shindo ("cinco débil"). En japonés siempre
+   * en Shindo ("5弱"): las frases dicen 震度, como los avisos de Japón
+   */
   spokenIntensity(level) {
     const value = Math.max(1, Math.min(10, Math.round(Number(level) || 1)));
     const word = (n) => (getLanguage() === 'es' ? (n === 1 ? 'uno' : this.numberToWord(n)) : String(n));
-    if (getIntensityScale() !== 'shindo') return word(value);
-    const label = formatIntensity(value, 'shindo');
+    if (getIntensityScale() !== 'shindo' && getLanguage() !== 'ja') return word(value);
+    const label = shindoLevel(value);
     const split = /^(\d)([+-])$/.exec(label);
     if (!split) return word(Number(label) || 0);
     return t(split[2] === '-' ? 'narr.shindo.lower' : 'narr.shindo.upper', { n: word(Number(split[1])) });
@@ -1008,10 +1011,11 @@ export class SeismicNarratorClient {
   /**
    * 4. Reportes de Intensidad y Alertas Secundarias
    */
-  announceIntensity(intensityName, regions = []) {
+  announceIntensity(intensityName, regions = [], mmi = null) {
     if (!this.enabled) return;
     let phrase = '';
-    const level = intensityName.toLowerCase();
+    // En japonés la frase dice 震度: va el nivel Shindo ("5弱") y no el nombre ("非常に強い")
+    const level = getLanguage() === 'ja' && mmi ? this.spokenIntensity(mmi) : intensityName.toLowerCase();
     if (regions && regions.length > 0) {
       phrase = t('narr.intensity.regions', { level, regions: regions.join(', ') });
     } else {

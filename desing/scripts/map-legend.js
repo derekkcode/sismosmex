@@ -11,7 +11,7 @@
  * o Shindo (JMA). Los colores son los mismos del mapa, del panel y de los pulsos.
  */
 import { t } from './i18n.js';
-import { formatIntensity, getIntensityScale } from './display-settings.js';
+import { formatIntensity, getIntensityScale, shindoLevel } from './display-settings.js';
 import { INTENSITY_COLORS, panelTheme, ZERO_INTENSITY_COLOR } from './quake-colors.js';
 
 // La X del epicentro como se dibuja en el mapa durante un sismo: roja con contorno blanco, de puntas redondeadas
@@ -46,7 +46,7 @@ export function legendRows(scale = getIntensityScale()) {
       label: scale === 'mercalli' && levels[0] === 10 ? `${label}+` : label,
       colors: zero ? [ZERO_INTENSITY_COLOR] : levels.map((level) => INTENSITY_COLORS[level]),
       textColor: zero || levels.length > 1 ? '#ffffff' : panelTheme(levels[0]).text,
-      descriptionKey: scale === 'shindo' ? `legend.shindo.${label}` : `legend.mmi.${levels[0]}`,
+      descriptionKey: scale === 'shindo' ? `legend.shindo.${shindoLevel(levels[0])}` : `legend.mmi.${levels[0]}`,
     };
   });
 }
