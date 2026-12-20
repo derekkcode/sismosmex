@@ -55,7 +55,8 @@ export class TsunamiService {
   private readonly lastAnswer = { CAT: 0, PTWC: 0 };
   private drill: TsunamiAlert | null = null;
   private drillTimer: NodeJS.Timeout | null = null;
-  private simulation: TsunamiAlert | null = null;
+  /** Alertas de las simulaciones de tsunami en curso, una por simulación */
+  private readonly simulations = new Map<string, TsunamiAlert>();
   private started = false;
   private published = '';
 
@@ -77,7 +78,7 @@ export class TsunamiService {
     const recent = cat.filter((b) => now - b.issuedMs < CAT_HISTORY_MS);
     const alerts = buildAlerts(catEvents(recent), this.ptwcMessages, now);
     return {
-      alerts: [this.simulation, this.drill, ...alerts].filter((alert): alert is TsunamiAlert => alert !== null),
+      alerts: [...this.simulations.values(), this.drill, ...alerts].filter((alert): alert is TsunamiAlert => alert !== null),
       sources: [
         { id: 'CAT', ok: isAnswering('CAT'), url: `${CAT_URL}centroAlertasTsunamis.html`, bulletin: summary(newest(cat.filter((b) => !b.drill))) },
         { id: 'PTWC', ok: isAnswering('PTWC'), url: 'https://www.tsunami.gov/', bulletin: summary(newest(this.ptwcMessages)) },
@@ -93,10 +94,11 @@ export class TsunamiService {
     return this.drill;
   }
 
-  /** Alerta del simulador de tsunamis (null para quitarla); solo se difunde si cambió */
-  public setSimulation(alert: TsunamiAlert | null): void {
-    if (JSON.stringify(alert) === JSON.stringify(this.simulation)) return;
-    this.simulation = alert;
+  /** Alerta de una simulación de tsunami (null para quitarla); solo se difunde si cambió */
+  public setSimulation(alert: TsunamiAlert | null, simulationId = 'simulación'): void {
+    if (JSON.stringify(alert) === JSON.stringify(this.simulations.get(simulationId) ?? null)) return;
+    if (alert) this.simulations.set(simulationId, alert);
+    else this.simulations.delete(simulationId);
     this.publish();
   }
 

@@ -158,6 +158,13 @@
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5) !important;
   }
 
+  /* El aviso bajo el reloj, un poco más chico que la hora */
+  .info-message {
+    max-width: 260px;
+    font-size: 1.05rem;
+    font-weight: 600;
+  }
+
   #clockText {
     font-size: 1.2rem !important;
     font-weight: 700 !important;

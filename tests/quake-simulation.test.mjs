@@ -389,3 +389,123 @@ test('cancelar una simulación avisa a los monitores que fue cancelada', async (
   assert.match(logs.at(-1), /Cancelada/);
   assert.equal(simulation.stop('cancelled'), false, 'sin simulación no hay nada que cancelar');
 });
+
+/** Simulador de prueba con reloj propio: guarda lo que se difunde y lo que se escribe en la consola */
+function multiSimulator(initial = NOW, history = async () => []) {
+  const state = { clock: initial, sent: [], logs: [] };
+  state.simulation = new QuakeSimulation({
+    broadcast: (message) => state.sent.push(structuredClone(message)),
+    stations: () => ringStations(16.85, -99.9),
+    historyBefore: history,
+    now: () => state.clock,
+    log: (line) => state.logs.push(line),
+  });
+  return state;
+}
+
+const NOW_REQUEST = (magnitude, latitude = 16.85, longitude = -99.9) => ({ magnitude, latitude, longitude, depth: 15, originMs: null });
+
+test('varias simulaciones corren a la vez: la nueva se suma con el mismo reloj y cada una sigue su sismo', async () => {
+  const run = multiSimulator();
+  const { simulation, sent } = run;
+  const first = await simulation.start(NOW_REQUEST(6), { autoRun: false, seed: 0.1 });
+  run.clock += 10_000;
+  const second = await simulation.start(NOW_REQUEST(5.5, 17.5, -101), { autoRun: false, seed: 0.2 });
+
+  assert.equal(first.number, 1);
+  assert.equal(second.number, 2);
+  assert.equal(second.code, second.id.split('-').at(-1).toUpperCase(), 'el código es el de su sismo en los monitores');
+  assert.equal(second.originMs, NOW + 12_000, 'su sismo ocurre 2 s después, con el mismo reloj');
+  assert.deepEqual(sent.map((m) => m.type), ['simulation_start', 'simulation_start'], 'la primera no se termina');
+  assert.equal(sent[1].joined, true);
+  assert.equal(sent[1].history, null, 'el historial ya lo tienen los monitores');
+  assert.deepEqual(simulation.list().map((info) => info.id), [first.id, second.id]);
+  assert.equal(simulation.info.id, second.id, 'la más reciente');
+
+  // Cada una manda sus propios reportes
+  for (let s = 0; s < 70; s++) {
+    run.clock += 1000;
+    simulation.tick();
+  }
+  const reported = new Set(sent.filter((m) => m.type === 'earthquake_detected').map((m) => m.event.simulationId));
+  assert.deepEqual([...reported].sort(), [first.id, second.id].sort());
+
+  // Un monitor que se conecta ve las dos, con el reloj compartido
+  const snapshot = simulation.snapshot();
+  assert.deepEqual(snapshot.simulations.map((item) => item.simulation.id), [first.id, second.id]);
+  assert.equal(snapshot.simulation.id, first.id, 'la primera, como cuando solo había una');
+  assert.ok(snapshot.simulations.every((item) => item.event), 'con lo último de cada sismo');
+
+  // "sim stop 2" termina solo la segunda
+  assert.equal(simulation.find('2').id, second.id);
+  assert.equal(simulation.find(`#${second.number}`).id, second.id);
+  assert.equal(simulation.find(second.code.toLowerCase()).id, second.id);
+  assert.equal(simulation.stop('stopped', second.id), true);
+  assert.deepEqual(sent.at(-1), { type: 'simulation_end', id: second.id, reason: 'stopped', serverTime: run.clock });
+  assert.match(run.logs.at(-1), /#2\] Detenida\. Sigue 1 simulación/);
+  assert.deepEqual(simulation.list().map((info) => info.id), [first.id]);
+  assert.ok(simulation.virtualNow(), 'el reloj sigue');
+});
+
+test('cancelar con código cancela solo esa simulación; sin código, todas', async () => {
+  const run = multiSimulator();
+  const { simulation, sent } = run;
+  const a = await simulation.start(NOW_REQUEST(6), { autoRun: false });
+  const b = await simulation.start(NOW_REQUEST(5), { autoRun: false });
+  const c = await simulation.start(NOW_REQUEST(4.5), { autoRun: false });
+  assert.equal(simulation.cancel('ZZZZ'), 0, 'un código que no es de ninguna');
+  assert.equal(simulation.cancel(b.code), 1);
+  assert.deepEqual(sent.at(-1), { type: 'simulation_end', id: b.id, reason: 'cancelled', serverTime: NOW });
+  assert.equal(simulation.cancel(), 2);
+  assert.deepEqual(sent.slice(-2).map((m) => [m.id, m.reason]), [[a.id, 'cancelled'], [c.id, 'cancelled']]);
+  assert.match(run.logs.at(-1), /Cancelada.*Los monitores regresan a la hora real/);
+  assert.equal(simulation.virtualNow(), null);
+  // Al terminar todas, la numeración vuelve a empezar
+  assert.equal((await simulation.start(NOW_REQUEST(5), { autoRun: false })).number, 1);
+});
+
+test('con fecha pasada la que se suma usa el reloj de esa fecha; otra fecha empieza de cero', async () => {
+  const run = multiSimulator(NOW, async () => [{ id: 'old', timeEpoch: ORIGIN - 3_600_000, status: 'CONFIRMED' }]);
+  const { simulation, sent } = run;
+  const past = await simulation.start({ magnitude: 7.1, latitude: 18.4, longitude: -98.72, depth: 57, originMs: ORIGIN }, { autoRun: false });
+  run.clock += 20_000; // 5 s después del sismo, en la fecha simulada
+  const aftershock = await simulation.start(NOW_REQUEST(5.4, 18.2, -98.9), { autoRun: false });
+  assert.equal(aftershock.originMs, ORIGIN + 7_000);
+  assert.equal(aftershock.past, true);
+  // Con fecha, si cae cerca de la hora simulada, también se suma
+  const close = await simulation.start({ magnitude: 5, latitude: 18, longitude: -98, depth: 30, originMs: ORIGIN + 60_000 }, { autoRun: false });
+  assert.equal(close.number, 3);
+  assert.equal(simulation.list().length, 3);
+
+  // Otra fecha: las tres terminan y empieza de cero con su historial
+  const other = await simulation.start({ magnitude: 7.4, latitude: 16.2, longitude: -98, depth: 20, originMs: Date.UTC(2018, 1, 16, 23, 39, 39) }, { autoRun: false });
+  assert.deepEqual(sent.filter((m) => m.type === 'simulation_end').map((m) => [m.id, m.reason]), [[past.id, 'replaced'], [aftershock.id, 'replaced'], [close.id, 'replaced']]);
+  assert.equal(other.number, 1);
+  assert.deepEqual(simulation.list().map((info) => info.id), [other.id]);
+  assert.equal(sent.at(-1).history[0].id, 'old');
+});
+
+test('no corren más de 5 simulaciones a la vez', async () => {
+  const run = multiSimulator();
+  for (let i = 0; i < 5; i++) assert.ok(await run.simulation.start(NOW_REQUEST(5 + i * 0.1), { autoRun: false }));
+  assert.equal(await run.simulation.start(NOW_REQUEST(6), { autoRun: false }), null);
+  assert.match(run.logs.at(-1), /Ya hay 5 simulaciones a la vez/);
+  assert.equal(run.simulation.list().length, 5);
+});
+
+test('una reproducción va sola: termina las simulaciones y una simulación nueva la termina a ella', async () => {
+  const run = multiSimulator();
+  const { simulation } = run;
+  await simulation.start(NOW_REQUEST(6), { autoRun: false });
+  await simulation.start(NOW_REQUEST(5), { autoRun: false });
+  const recording = {
+    summary: { id: 'eq-1', displayId: 'MON001', magnitude: 5.8, latitude: 16.8, longitude: -99.9, depth: 20, location: 'Guerrero', originMs: ORIGIN },
+    endMs: ORIGIN + 60_000, messages: [], stations: [], waveforms: [], tsunami: [],
+  };
+  const replay = await simulation.startReplay(recording, { autoRun: false });
+  assert.deepEqual(simulation.list().map((info) => info.id), [replay.id]);
+  assert.equal(simulation.joinsRunning(NOW_REQUEST(5)), false);
+  await simulation.start(NOW_REQUEST(5), { autoRun: false });
+  assert.equal(simulation.list().length, 1);
+  assert.equal(simulation.list()[0].replay, undefined);
+});

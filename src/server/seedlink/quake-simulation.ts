@@ -9,6 +9,7 @@
  * - La magnitud crece mientras las estaciones ven más ruptura y llega la onda S, como en un sistema de alerta real.
  * Con fecha pasada, los monitores cargan el historial de ese día y arrancan 15 s antes del sismo, con el reloj en esa
  * fecha. Nada de esto toca el detector real, el historial guardado ni los reportes de WhatsApp.
+ * Pueden correr varias a la vez (hasta 5): un `sim` sin fecha se suma a las que ya corren, con el mismo reloj.
  */
 
 import {
@@ -576,11 +577,21 @@ export async function loadHistoryBefore(
 }
 
 // ===========================================================================
-// SIMULACIÓN EN CURSO
+// SIMULACIONES EN CURSO (VARIAS A LA VEZ)
 // ===========================================================================
+
+/** Simulaciones a la vez: cada una calcula su propia red */
+export const MAX_SIMULATIONS = 5;
+/** Una simulación con fecha se suma a las que ya corren si su sismo cae entre 1 min antes y 30 min después de la hora simulada */
+const JOIN_BEFORE_MS = 60_000;
+const JOIN_AFTER_MS = 30 * 60_000;
 
 export interface SimulationInfo {
   id: string;
+  /** Número entre las simulaciones que corren a la vez (1, 2, ...): "sim stop 2" termina solo esa */
+  number: number;
+  /** Código de su sismo en los monitores: "cancel <código>" la cancela */
+  code: string;
   magnitude: number;
   latitude: number;
   longitude: number;
@@ -602,12 +613,14 @@ export interface SimulationInfo {
   replay?: { recordingId: string; displayId: string | null };
 }
 
+export type SimulationStopReason = 'stopped' | 'finished' | 'replaced' | 'real' | 'not-detected' | 'cancelled';
+
 export interface SimulationDeps {
   broadcast: (message: object) => void;
   stations: () => SimStation[];
   historyBefore: (beforeMs: number) => Promise<DetectedEarthquake[]>;
-  /** Alerta de tsunami de la simulación (null para quitarla) */
-  tsunami?: (alert: TsunamiAlert | null) => void;
+  /** Alerta de tsunami de una simulación (null para quitarla); cada simulación tiene la suya */
+  tsunami?: (alert: TsunamiAlert | null, simulationId: string) => void;
   /** Estaciones abiertas en el visor Swarm de algún monitor, y cómo enviarles su señal (reproducciones) */
   viewedStations?: () => Iterable<string>;
   sendSwarm?: (station: string, message: object) => void;
@@ -621,19 +634,31 @@ interface ActiveSimulation {
   player: ReplayPlayer | null;
   /** Hasta qué hora ya se envió la señal de cada estación abierta en el visor (reproducciones) */
   swarmSentMs: Map<string, number>;
-  history: DetectedEarthquake[] | null;
-  timer: NodeJS.Timeout | null;
   tsunami: TsunamiPlan | null;
   tsunamiShown: boolean;
-  /** Lo que se adelantó el reloj simulado (salto a la alerta de tsunami) */
-  clockOffsetMs: number;
+  /** true cuando ya pasó (o no hace falta) el salto del reloj a su alerta de tsunami */
   jumped: boolean;
   /** Hora simulada en que termina: 5 min después del sismo o, si hay tsunami, al cancelarse su alerta */
   endMs: number;
 }
 
+/** El reloj y el historial que comparten las simulaciones que corren a la vez */
+interface Timeline {
+  startMs: number;
+  realStartMs: number;
+  /** Lo que se adelantó el reloj simulado (salto a la alerta de tsunami) */
+  offsetMs: number;
+  past: boolean;
+  history: DetectedEarthquake[] | null;
+}
+
+const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
+
 export class QuakeSimulation {
-  private active: ActiveSimulation | null = null;
+  private readonly active = new Map<string, ActiveSimulation>();
+  private timeline: Timeline | null = null;
+  private timer: NodeJS.Timeout | null = null;
+  private nextNumber = 1;
   private startToken = 0;
 
   constructor(private readonly deps: SimulationDeps) {}
@@ -642,39 +667,87 @@ export class QuakeSimulation {
     return this.deps.now ? this.deps.now() : Date.now();
   }
 
-  private log(text: string): void {
-    (this.deps.log ?? console.log)(`[Simulación] ${text}`);
+  /** Con varias a la vez, cada línea lleva el número de su simulación */
+  private labelOf(active: ActiveSimulation): string {
+    return this.active.size > 1 || active.info.number > 1 ? ` #${active.info.number}` : '';
   }
 
+  private log(text: string, label = ''): void {
+    (this.deps.log ?? console.log)(`[Simulación${label}] ${text}`);
+  }
+
+  /** La simulación más reciente, o null */
   get info(): SimulationInfo | null {
-    return this.active?.info ?? null;
+    let latest: SimulationInfo | null = null;
+    for (const active of this.active.values()) latest = active.info;
+    return latest;
+  }
+
+  /** Las simulaciones en curso, en el orden en que empezaron */
+  list(): SimulationInfo[] {
+    return [...this.active.values()].map((active) => active.info);
+  }
+
+  /** Una simulación en curso por su número (2 o #2), el código de su sismo o su id */
+  find(key: string): SimulationInfo | null {
+    const clean = key.trim().toUpperCase().replace(/^#/, '');
+    if (!clean) return null;
+    return this.list().find((info) => String(info.number) === clean || info.code === clean || info.id.toUpperCase() === clean) ?? null;
   }
 
   /** Hora simulada del momento actual */
   virtualNow(): number | null {
-    const active = this.active;
-    return active ? active.info.startMs + (this.now() - active.info.realStartMs) + active.clockOffsetMs : null;
+    const timeline = this.timeline;
+    return timeline ? timeline.startMs + (this.now() - timeline.realStartMs) + timeline.offsetMs : null;
   }
 
   /** Adelanta el reloj simulado de todos los monitores hasta `targetMs` */
-  private jumpTo(active: ActiveSimulation, targetMs: number): number {
-    active.clockOffsetMs += targetMs - this.virtualNow()!;
-    this.deps.broadcast({ type: 'simulation_clock', id: active.info.id, virtualTime: targetMs, serverTime: this.now() });
+  private jumpTo(targetMs: number, id: string): number {
+    this.timeline!.offsetMs += targetMs - this.virtualNow()!;
+    this.deps.broadcast({ type: 'simulation_clock', id, virtualTime: targetMs, serverTime: this.now() });
     return targetMs;
   }
 
-  /** Inicia una simulación (termina la que estuviera en curso). Con fecha pasada, primero carga el historial */
+  /**
+   * true si la orden se suma a las simulaciones en curso, con el mismo reloj e historial: sin fecha, o con una
+   * cercana a la hora simulada. Las reproducciones van solas
+   */
+  joinsRunning(request: SimulationRequest): boolean {
+    if (this.active.size === 0 || this.list().some((info) => info.replay)) return false;
+    if (request.originMs === null) return true;
+    const now = this.virtualNow()!;
+    return request.originMs >= now - JOIN_BEFORE_MS && request.originMs <= now + JOIN_AFTER_MS;
+  }
+
+  /**
+   * Inicia una simulación. Sin fecha se suma a las que ya corren: su sismo ocurre a la hora simulada de ese momento.
+   * Con otra fecha termina las demás y, primero, carga el historial de esa fecha
+   */
   async start(request: SimulationRequest, options: { seed?: number; autoRun?: boolean } = {}): Promise<SimulationInfo | null> {
-    this.stop('replaced');
-    const token = ++this.startToken;
-    const past = request.originMs !== null;
-    const history = past ? await this.deps.historyBefore(request.originMs! - PAST_LEAD_MS) : null;
+    const joined = this.joinsRunning(request);
+    if (joined && this.active.size >= MAX_SIMULATIONS) {
+      this.log(`Ya hay ${MAX_SIMULATIONS} simulaciones a la vez: termina alguna con "sim stop <número>" antes de iniciar otra.`);
+      return null;
+    }
+    if (!joined) this.stop('replaced');
+    const token = joined ? this.startToken : ++this.startToken;
+    const past = joined ? this.timeline!.past : request.originMs !== null;
+    const history = !joined && past ? await this.deps.historyBefore(request.originMs! - PAST_LEAD_MS) : null;
     // Otra orden llegó mientras se cargaba el historial
     if (token !== this.startToken) return null;
 
     const realStartMs = this.now();
-    const originMs = past ? request.originMs! : realStartMs + NOW_LEAD_MS;
-    const startMs = past ? originMs - PAST_LEAD_MS : realStartMs;
+    let originMs: number;
+    let startMs: number;
+    if (joined) {
+      startMs = this.virtualNow()!;
+      originMs = request.originMs ?? startMs + NOW_LEAD_MS;
+    } else {
+      originMs = past ? request.originMs! : realStartMs + NOW_LEAD_MS;
+      startMs = past ? originMs - PAST_LEAD_MS : realStartMs;
+      this.timeline = { startMs, realStartMs, offsetMs: 0, past, history };
+      this.nextNumber = 1;
+    }
     const stamp = iso(originMs).replace(/[-:T.Z]/g, '').slice(0, 14);
     const id = `sim-${stamp}-${Math.random().toString(36).slice(2, 6)}`;
     const scenario: SimScenario = { id, magnitude: request.magnitude, latitude: request.latitude, longitude: request.longitude, depth: request.depth, originMs };
@@ -685,6 +758,8 @@ export class QuakeSimulation {
     const tsunami = 'plan' in tsunamiResult ? tsunamiResult.plan : null;
     const info: SimulationInfo = {
       id,
+      number: this.nextNumber++,
+      code: generateDisplayId(id),
       magnitude: request.magnitude,
       latitude: request.latitude,
       longitude: request.longitude,
@@ -699,23 +774,23 @@ export class QuakeSimulation {
       tsunami: tsunami !== null,
     };
     const endMs = Math.max(originMs + SIMULATION_LENGTH_MS, tsunami?.endMs ?? 0);
-    this.active = { info, planner, player: null, swarmSentMs: new Map(), history, timer: null, tsunami, tsunamiShown: false, clockOffsetMs: 0, jumped: false, endMs };
-    this.deps.broadcast({ type: 'simulation_start', simulation: info, history, serverTime: realStartMs });
-    this.log(`M ${info.magnitude} en ${info.location} (${info.latitude}, ${info.longitude}), ${info.depth} km, ${formatMexicoTime(originMs)} hora de México. ${planner.picks.length} estaciones lo registrarán.`);
+    const active: ActiveSimulation = { info, planner, player: null, swarmSentMs: new Map(), tsunami, tsunamiShown: false, jumped: false, endMs };
+    this.active.set(id, active);
+    this.deps.broadcast({ type: 'simulation_start', simulation: info, history, serverTime: realStartMs, ...(joined ? { joined: true } : {}) });
+    const label = this.labelOf(active);
+    const together = joined ? ` Van ${this.active.size} simulaciones a la vez.` : '';
+    this.log(`M ${info.magnitude} en ${info.location} (${info.latitude}, ${info.longitude}), ${info.depth} km, ${formatMexicoTime(originMs)} hora de México. ${planner.picks.length} estaciones lo registrarán.${together}`, label);
     if (tsunami) {
       const top = [...tsunami.mexico].sort((a, b) => b.heightM - a.heightM)[0];
-      this.log(`Generaría un tsunami: olas de hasta ${top.heightM.toFixed(2)} m en ${top.name}. La alerta sale a los ${Math.round((tsunami.ptwcFirstMs - originMs) / 60000)} min y se cancela a las ${formatMexicoTime(tsunami.endMs)}.`);
+      this.log(`Generaría un tsunami: olas de hasta ${top.heightM.toFixed(2)} m en ${top.name}. La alerta sale a los ${Math.round((tsunami.ptwcFirstMs - originMs) / 60000)} min y se cancela a las ${formatMexicoTime(tsunami.endMs)}.`, label);
     }
-    if (options.autoRun !== false) {
-      this.active.timer = setInterval(() => this.tick(), 250);
-      this.tick();
-    }
+    this.run(options.autoRun);
     return info;
   }
 
   /**
    * Reproduce un sismo real grabado: el reloj y el historial de esa fecha, 15 s antes del origen, y los mismos
-   * mensajes que recibieron los monitores, a la misma hora
+   * mensajes que recibieron los monitores, a la misma hora. Va sola: termina las simulaciones en curso
    */
   async startReplay(recording: EventRecording, options: { autoRun?: boolean } = {}): Promise<SimulationInfo | null> {
     this.stop('replaced');
@@ -729,8 +804,12 @@ export class QuakeSimulation {
     const stamp = iso(summary.originMs).replace(/[-:T.Z]/g, '').slice(0, 14);
     const id = `replay-${stamp}-${Math.random().toString(36).slice(2, 6)}`;
     const player = new ReplayPlayer(recording, id);
+    this.timeline = { startMs, realStartMs, offsetMs: 0, past: true, history };
+    this.nextNumber = 1;
     const info: SimulationInfo = {
       id,
+      number: this.nextNumber++,
+      code: generateDisplayId(id),
       magnitude: summary.magnitude,
       latitude: summary.latitude,
       longitude: summary.longitude,
@@ -745,24 +824,28 @@ export class QuakeSimulation {
       tsunami: recording.tsunami.some((entry) => entry.alert !== null),
       replay: { recordingId: summary.id, displayId: summary.displayId },
     };
-    this.active = {
-      info, planner: null, player, swarmSentMs: new Map(), history, timer: null, tsunami: null, tsunamiShown: false,
-      clockOffsetMs: 0, jumped: true, endMs: Math.max(recording.endMs, startMs) + 2000,
-    };
+    this.active.set(id, {
+      info, planner: null, player, swarmSentMs: new Map(), tsunami: null, tsunamiShown: false,
+      jumped: true, endMs: Math.max(recording.endMs, startMs) + 2000,
+    });
     this.deps.broadcast({ type: 'simulation_start', simulation: info, history, serverTime: realStartMs });
     // Las estaciones como estaban 15 s antes del sismo
     this.deps.broadcast({ type: 'station_batch_update', stations: player.initialStations(startMs), simulationId: id });
     this.log(`Reproduciendo el sismo grabado ${summary.displayId ?? summary.id}: M ${summary.magnitude}, ${summary.location}, ${formatMexicoTime(summary.originMs)} hora de México (${recording.messages.length} mensajes).`);
-    if (options.autoRun !== false) {
-      this.active.timer = setInterval(() => this.tick(), 250);
-      this.tick();
-    }
+    this.run(options.autoRun);
     return info;
+  }
+
+  /** Un solo reloj de 250 ms avanza todas las simulaciones */
+  private run(autoRun?: boolean): void {
+    if (autoRun === false) return;
+    if (!this.timer) this.timer = setInterval(() => this.tick(), 250);
+    this.tick();
   }
 
   /** Señal grabada para un monitor que abre una estación en el visor Swarm durante una reproducción */
   replayWaveform(station: string): object | null {
-    const active = this.active;
+    const active = [...this.active.values()].find((item) => item.player);
     if (!active?.player) return null;
     const t = this.virtualNow()!;
     return { type: 'station_waveform', station, ...active.player.waveformAt(station, t), simulationId: active.info.id };
@@ -781,81 +864,127 @@ export class QuakeSimulation {
         }
       }
     }
-    this.deps.tsunami?.(player.tsunamiAt(t));
-    if (t >= active.endMs) this.stop('finished');
+    this.deps.tsunami?.(player.tsunamiAt(t), active.info.id);
+    if (t >= active.endMs) this.stop('finished', active.info.id);
   }
 
-  /** Difunde lo que la red vio hasta ahora. Las pruebas lo llaman directamente */
+  /** Difunde lo que la red de cada simulación vio hasta ahora. Las pruebas lo llaman directamente */
   tick(): void {
-    const active = this.active;
-    if (!active) return;
-    let t = this.virtualNow()!;
-    if (active.player) {
-      this.tickReplay(active, active.player, t);
-      return;
+    if (this.active.size === 0) return;
+    const t = this.jumpToTsunami(this.virtualNow()!);
+    for (const active of [...this.active.values()]) {
+      // Pudo terminar mientras avanzaban las anteriores
+      if (!this.active.has(active.info.id)) continue;
+      if (active.player) this.tickReplay(active, active.player, t);
+      else this.tickScenario(active, active.planner!, t);
     }
-    const planner = active.planner!;
-    // Al terminar el sismo no se espera en blanco: el reloj salta a 10 s antes de la alerta de tsunami
-    if (active.tsunami && !active.jumped && t >= active.info.originMs + SIMULATION_LENGTH_MS) {
-      active.jumped = true;
-      const targetMs = active.tsunami.ptwcFirstMs - TSUNAMI_LEAD_MS;
-      if (targetMs > t) {
-        t = this.jumpTo(active, targetMs);
-        this.log(`Terminó el sismo: el reloj salta a las ${formatMexicoTime(t)}, 10 s antes de la alerta de tsunami.`);
-      }
-    }
+  }
+
+  /**
+   * Al terminar los sismos no se espera en blanco: el reloj salta a 10 s antes de la siguiente alerta de tsunami.
+   * Mientras el sismo de alguna simulación siga en curso, el reloj no salta
+   */
+  private jumpToTsunami(t: number): number {
+    const scenarios = [...this.active.values()].filter((active) => active.planner);
+    if (scenarios.some((active) => t < active.info.originMs + SIMULATION_LENGTH_MS)) return t;
+    const waiting = scenarios.filter((active) => active.tsunami && !active.jumped);
+    if (waiting.length === 0) return t;
+    for (const active of waiting) active.jumped = true;
+    const next = waiting
+      .map((active) => ({ active, targetMs: active.tsunami!.ptwcFirstMs - TSUNAMI_LEAD_MS }))
+      .filter((item) => item.targetMs > t)
+      .sort((a, b) => a.targetMs - b.targetMs)[0];
+    if (!next) return t;
+    const jumped = this.jumpTo(next.targetMs, next.active.info.id);
+    this.log(`Terminó el sismo: el reloj salta a las ${formatMexicoTime(jumped)}, 10 s antes de la alerta de tsunami.`, this.labelOf(next.active));
+    return jumped;
+  }
+
+  private tickScenario(active: ActiveSimulation, planner: SimulationPlanner, t: number): void {
+    const label = this.labelOf(active);
     for (const message of planner.advance(t)) {
       if (message.type === 'candidate') {
         this.deps.broadcast({ type: 'seismic_candidate', candidate: message.candidate, serverTime: t, simulationId: active.info.id });
       } else {
         const { event } = message;
         this.deps.broadcast({ type: 'earthquake_detected', event });
-        this.log(`Reporte ${event.reportNumber}${event.status === 'CONFIRMED' ? ' (confirmado)' : ''}: M ${event.magnitude}, ${event.location}, ${event.depth} km, ${event.stationCount} estaciones.`);
+        this.log(`Reporte ${event.reportNumber}${event.status === 'CONFIRMED' ? ' (confirmado)' : ''}: M ${event.magnitude}, ${event.location}, ${event.depth} km, ${event.stationCount} estaciones.`, label);
       }
     }
     if (active.tsunami && this.deps.tsunami) {
       const alert = tsunamiAlertAt(active.tsunami, t);
       if (alert && !active.tsunamiShown) {
         active.tsunamiShown = true;
-        this.log(`Alerta de tsunami en los monitores (${alert.areas.filter((area) => area.country === 'MX').length} estados de México).`);
+        this.log(`Alerta de tsunami en los monitores (${alert.areas.filter((area) => area.country === 'MX').length} estados de México).`, label);
       }
-      this.deps.tsunami(alert);
+      this.deps.tsunami(alert, active.info.id);
     }
     if (planner.undetected && !active.tsunami) {
-      this.log('La red no reunió suficientes estaciones: el sismo no se habría detectado.');
-      this.stop('not-detected');
+      this.log('La red no reunió suficientes estaciones: el sismo no se habría detectado.', label);
+      this.stop('not-detected', active.info.id);
     } else if (t >= active.endMs) {
-      this.stop('finished');
+      this.stop('finished', active.info.id);
     }
   }
 
-  /** Termina la simulación y regresa los monitores a su reloj e historial reales */
-  /** `cancelled`: la cancelaron con "cancel" (consola) o "cancelar" (WhatsApp); los monitores la muestran como cancelada */
-  stop(reason: 'stopped' | 'finished' | 'replaced' | 'real' | 'not-detected' | 'cancelled' = 'stopped'): boolean {
-    if (reason === 'stopped' || reason === 'cancelled') this.startToken++;
-    const active = this.active;
-    if (!active) return false;
-    if (active.timer) clearInterval(active.timer);
-    this.active = null;
-    if (active.tsunami || active.info.tsunami) this.deps.tsunami?.(null);
-    this.deps.broadcast({ type: 'simulation_end', id: active.info.id, reason, serverTime: this.now() });
-    const ended = reason === 'finished' ? 'Terminó' : reason === 'cancelled' ? 'Cancelada: los monitores muestran su sismo como cancelado' : 'Detenida';
-    if (reason !== 'replaced') this.log(`${ended}. Los monitores regresan a la hora real.`);
+  /**
+   * Termina las simulaciones, o solo la de `id`. Al terminar la última, los monitores regresan a su reloj e
+   * historial reales. `cancelled`: la cancelaron con "cancel" (consola) o "cancelar" (WhatsApp); los monitores
+   * muestran su sismo como cancelado
+   */
+  stop(reason: SimulationStopReason = 'stopped', id?: string): boolean {
+    // Sin id también se descarta la que aún cargaba su historial
+    if (id === undefined && (reason === 'stopped' || reason === 'cancelled')) this.startToken++;
+    const targets = id === undefined ? [...this.active.values()] : [this.active.get(id)].filter((item): item is ActiveSimulation => Boolean(item));
+    if (targets.length === 0) return false;
+    for (const active of targets) {
+      const label = this.labelOf(active);
+      this.active.delete(active.info.id);
+      if (active.tsunami || active.info.tsunami) this.deps.tsunami?.(null, active.info.id);
+      this.deps.broadcast({ type: 'simulation_end', id: active.info.id, reason, serverTime: this.now() });
+      const ended = reason === 'finished' ? 'Terminó' : reason === 'cancelled' ? 'Cancelada: los monitores muestran su sismo como cancelado' : 'Detenida';
+      const after = this.active.size === 0
+        ? 'Los monitores regresan a la hora real.'
+        : `${this.active.size === 1 ? 'Sigue' : 'Siguen'} ${plural(this.active.size, 'simulación', 'simulaciones')}.`;
+      if (reason !== 'replaced') this.log(`${ended}. ${after}`, label);
+    }
+    if (this.active.size === 0) {
+      if (this.timer) clearInterval(this.timer);
+      this.timer = null;
+      this.timeline = null;
+      this.nextNumber = 1;
+    }
     return true;
   }
 
-  /** Estado para un monitor que se conecta a media simulación */
+  /**
+   * Cancela como un sismo real (su sismo queda en los monitores como cancelado): todas, o la del número o código
+   * indicado. Devuelve cuántas canceló
+   */
+  cancel(key?: string): number {
+    if (key) {
+      const info = this.find(key);
+      return info && this.stop('cancelled', info.id) ? 1 : 0;
+    }
+    const count = this.active.size;
+    return this.stop('cancelled') ? count : 0;
+  }
+
+  /** Estado para un monitor que se conecta a media simulación: todas las que corren, con su reloj e historial */
   snapshot(): object | null {
-    const active = this.active;
-    if (!active) return null;
-    const source = active.player ?? active.planner!;
+    if (this.active.size === 0) return null;
+    const simulations = [...this.active.values()].map((active) => {
+      const source = active.player ?? active.planner!;
+      return { simulation: active.info, event: source.lastReport, candidate: source.lastCandidate };
+    });
+    const replay = [...this.active.values()].find((active) => active.player);
     return {
-      simulation: active.info,
-      history: active.history,
-      event: source.lastReport,
-      candidate: source.lastCandidate,
+      // La primera, como cuando solo había una; las demás se suman con el mismo reloj
+      ...simulations[0],
+      simulations,
+      history: this.timeline?.history ?? null,
       // En una reproducción, las estaciones como están en ese momento de lo grabado
-      stations: active.player?.currentStations() ?? null,
+      stations: replay?.player?.currentStations() ?? null,
       serverTime: this.now(),
       virtualTime: this.virtualNow(),
     };

@@ -9,6 +9,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { generateDisplayId, type DetectedEarthquake } from '../seedlink/earthquake-types';
+import { infoCommand, InfoMessages } from '../seedlink/info-messages';
 import { buildDrill, type TsunamiState } from '../tsunami/tsunami-service';
 import { buildReport, channelAudience, QuakeReporter, type ReporterState } from './quake-reporter';
 import { buildTsunamiMessage, channelTsunamiAudience, TsunamiReporter } from './tsunami-reporter';
@@ -18,7 +19,7 @@ const DEFAULT_STATE = { enabled: false, minMagnitude: 4.5 };
 const MAX_GROUPS = 3;
 // Servidor en la nube (Railway): ahí no hay consola y es el que debe enviar los reportes
 const HOSTED = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
-const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular', 'alerta', 'sismos', 'cancelar', 'borrar'];
+const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular', 'alerta', 'info', 'sismos', 'cancelar', 'borrar'];
 // Duración de la alerta sísmica que se dispara por WhatsApp (segundos)
 const ALERT_SECONDS = { default: 45, min: 5, max: 300 };
 // Sismos del historial que lista el comando "sismos"
@@ -48,9 +49,11 @@ const HELP = `  whatsapp vincular [número] - Vincula el número con un código 
 ${CHANNEL_HELP}
   whatsapp alerta [s]   - Hace sonar la alerta sísmica en los monitores conectados (45 s; "alerta stop" la detiene).
                           No se envía a los grupos ni al canal
+  whatsapp info [mensaje] [duración] [color] - Pone un mensaje bajo el reloj de los monitores y el narrador lo lee
+                          (ej: info Mantenimiento a las 10 pm 5m azul; "info stop" lo quita). No se envía a los grupos
   whatsapp sismos       - Sismos en curso y los últimos del historial, con su código
-  whatsapp cancelar [código] - Cancela un sismo en curso (sin código, el único en curso o la simulación; "cancelar
-                          todos"): suena la desconfirmación y, si ya se reportó a los grupos, les llega una corrección
+  whatsapp cancelar [código] - Cancela un sismo en curso (sin código, el único en curso o las simulaciones;
+                          "cancelar todos"): suena la desconfirmación y, si ya se reportó a los grupos, les llega una corrección
   whatsapp borrar [código] - Quita un sismo del historial, sin sonido ni mensajes ("borrar todo" vacía el historial)
   whatsapp admins       - Números que pueden dar comandos por WhatsApp
   whatsapp admin agregar [número] - Agrega un administrador (también: admin quitar [número])
@@ -62,9 +65,10 @@ const CHAT_HELP = `*Comandos* (escríbelos tal cual)
 
 *Sismos*
 • \`sismos\` — los sismos en curso y los últimos, con su código
-• \`cancelar [código]\` — cancela un sismo en curso; sin código, el único en curso o la simulación (\`cancelar todos\` cancela todos). Suena la desconfirmación y, si ya se reportó, los grupos reciben una corrección
+• \`cancelar [código]\` — cancela un sismo en curso; sin código, el único en curso o las simulaciones (\`cancelar todos\` cancela todos). Suena la desconfirmación y, si ya se reportó, los grupos reciben una corrección
 • \`borrar [código]\` — lo quita del historial, sin sonido ni mensajes (\`borrar todo\` vacía el historial)
 • \`alerta [segundos]\` — hace sonar la alerta sísmica en los monitores conectados (45 s si no pones cuántos); \`alerta stop\` la detiene. No llega a los grupos ni al canal
+• \`info [mensaje] [duración] [color]\` — pone un mensaje bajo el reloj de los monitores y el narrador lo lee (ej. \`info Mantenimiento a las 10 pm 5m azul\`; 30 s y amarillo si no los pones). Colores: amarillo, naranja, rojo, verde, azul, celeste, morado, rosa, blanco, gris o negro. \`info stop\` lo quita
 
 *Reportes en los grupos*
 • \`activar\` / \`pausar\` — empieza o deja de enviar los reportes y las alertas de tsunami
@@ -124,11 +128,21 @@ function testQuake(history: DetectedEarthquake[]): DetectedEarthquake {
   return history.find(({ status, isInter }) => status === 'CONFIRMED' && !isInter) ?? { ...EXAMPLE_QUAKE, timeEpoch: Date.now() } as DetectedEarthquake;
 }
 
+export interface RunningSimulation {
+  number: number;
+  code: string;
+  magnitude: number;
+  location: string;
+}
+
 /** Lo que necesitan los comandos sismos, cancelar y borrar; lo conecta el servidor */
 export interface QuakeControl {
   active(): DetectedEarthquake[];
   history(): DetectedEarthquake[];
-  stopSimulation(): boolean;
+  /** Cancela las simulaciones (sin código, todas; con el código de su sismo o su número, solo esa). Devuelve cuántas */
+  stopSimulation(code?: string): number | boolean;
+  /** Simulaciones en curso, para listarlas en "sismos" */
+  simulations?(): RunningSimulation[];
   cancel(code?: string): { cancelled: boolean; message: string };
   remove(code: string): { removed?: DetectedEarthquake; matches: DetectedEarthquake[] };
   clearAll(): number;
@@ -157,6 +171,8 @@ export class WhatsAppReports {
   private getHistory: () => DetectedEarthquake[] = () => [];
   /** Hace sonar (segundos) o detiene (0) la alerta sísmica en los monitores conectados; lo conecta el servidor */
   onSeismicAlert: (seconds: number) => void = () => {};
+  /** El mensaje informativo de los monitores (comando info); lo conecta el servidor */
+  infoMessages = new InfoMessages(() => {});
   /** Sismos del monitor para los comandos sismos, cancelar y borrar; lo conecta el servidor */
   quakeControl: QuakeControl = {
     active: () => [],
@@ -332,6 +348,9 @@ export class WhatsAppReports {
         return `[WhatsApp] Alerta sísmica sonando en los monitores conectados durante ${seconds} s. No se envía a los grupos. Para detenerla: alerta stop`;
       }
 
+      case 'info':
+        return `[WhatsApp] ${infoCommand(values, this.infoMessages)}`;
+
       case 'sismos':
         return this.quakeList();
 
@@ -505,9 +524,13 @@ export class WhatsAppReports {
     const activeIds = new Set(active.map((e) => e.id));
     const recent = this.quakeControl.history().filter((e) => !activeIds.has(e.id))
       .sort((a, b) => (b.timeEpoch || 0) - (a.timeEpoch || 0)).slice(0, LIST_RECENT);
+    const simulations = this.quakeControl.simulations?.() ?? [];
     return [
       active.length > 0 ? '[WhatsApp] Sismos en curso:' : '[WhatsApp] No hay sismos en curso.',
       ...active.map(quakeLine),
+      ...(simulations.length > 0
+        ? ['Simulaciones en curso:', ...simulations.map((s) => `  ${s.code} · M ${s.magnitude.toFixed(1)}, ${s.location} (simulación ${s.number})`)]
+        : []),
       ...(recent.length > 0 ? ['Últimos del historial:', ...recent.map(quakeLine)] : ['El historial está vacío.']),
       'Para cancelar uno en curso: cancelar [código]. Para quitarlo del historial: borrar [código]',
     ].join('\n');
@@ -518,12 +541,18 @@ export class WhatsAppReports {
     const active = this.quakeControl.active();
     const all = /^(todos|todo)$/i.test(code);
     const note = 'Sonó la desconfirmación en los monitores; si ya se había reportado a los grupos, les llega una corrección.';
+    const simulationsCancelled = (count: number) => count === 1
+      ? '[WhatsApp] Simulación cancelada: en los monitores su sismo aparece como cancelado.'
+      : `[WhatsApp] ${count} simulaciones canceladas: en los monitores sus sismos aparecen como cancelados.`;
     if (!code || all) {
-      const stopped = this.quakeControl.stopSimulation();
-      if (active.length === 0) return stopped ? '[WhatsApp] Simulación cancelada: en los monitores su sismo aparece como cancelado.' : '[WhatsApp] No hay sismos en curso. Para quitar uno del historial: borrar [código] (los códigos los da "sismos").';
+      const stopped = Number(this.quakeControl.stopSimulation());
+      if (active.length === 0) return stopped ? simulationsCancelled(stopped) : '[WhatsApp] No hay sismos en curso. Para quitar uno del historial: borrar [código] (los códigos los da "sismos").';
       if (active.length > 1 && !all) return ['[WhatsApp] Hay varios sismos en curso; escribe cuál (o "cancelar todos"):', ...active.map(quakeLine)].join('\n');
       return `[WhatsApp] ${this.quakeControl.cancel(all ? undefined : active[0].id).message} ${note}`;
     }
+    // Con el código de su sismo (o su número), solo esa simulación
+    const simulation = Number(this.quakeControl.stopSimulation(code));
+    if (simulation) return simulationsCancelled(simulation);
     const target = active.find(sameQuake(code));
     if (!target) {
       return this.quakeControl.history().some(sameQuake(code))

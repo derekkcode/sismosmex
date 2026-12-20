@@ -266,6 +266,49 @@ body {
   color: #ef4444 !important;
 }
 
+/* Mensajes informativos bajo el reloj: comando info (consola o WhatsApp) y aviso de versión nueva */
+.info-message-stack {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.info-message {
+  width: max-content;
+  max-width: 340px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  font-size: 1.3rem;
+  font-weight: 500;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+  animation: info-message-in 0.25s ease-out;
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+
+.info-message.leaving {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@keyframes info-message-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
 /* Banner de Alerta Sísmica con fondo rojo parpadeando al lado del reloj */
 .alerta-sismica-top-banner {
   display: none !important;

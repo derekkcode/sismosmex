@@ -528,3 +528,123 @@ test('una simulación cancelada deja su sismo como cancelado, igual que uno real
   assert.deepEqual(cleared, ['sim-2']);
   assert.deepEqual(dismissed, ['sim-1']);
 });
+
+test('con dos simulaciones a la vez el monitor muestra los dos sismos; al cancelar una, la otra sigue', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  const first = { ...SCENARIO, id: 'sim-20261209180002-aaaa', originMs: NOW + 2000, startMs: NOW, realStartMs: NOW, past: false, stations: [] };
+  const second = { id: 'sim-20261209180012-bbbb', latitude: 16.9, longitude: -99.8, depth: 20, magnitude: 6.2, originMs: NOW + 12_000, startMs: NOW + 10_000, realStartMs: NOW + 10_000, past: false, stations: [] };
+  manager.handleWsMessage({ type: 'simulation_start', simulation: first, history: null, serverTime: NOW });
+  clock = NOW + 10_000;
+  manager.handleWsMessage({ type: 'simulation_start', simulation: second, history: null, serverTime: clock, joined: true });
+  assert.equal(manager.engine.scenarios.size, 2, 'los dos sismos mueven estaciones');
+  assert.equal(manager.simulation.id, second.id);
+  assert.equal(monitorNow(), clock, 'el mismo reloj');
+
+  // El posible sismo de una no lo borra la otra
+  const candidate = { stationCount: 3, estimate: { latitude: 18.4, longitude: -98.7, originTime: new Date(NOW + 2000).toISOString() } };
+  manager.handleWsMessage({ type: 'seismic_candidate', candidate, serverTime: clock, simulationId: first.id });
+  manager.handleWsMessage({ type: 'seismic_candidate', candidate: null, serverTime: clock, simulationId: second.id });
+  assert.ok(manager.engine.candidateEstimate, 'sigue el posible sismo de la primera');
+  manager.handleWsMessage({ type: 'seismic_candidate', candidate: null, serverTime: clock, simulationId: first.id });
+  assert.equal(manager.engine.candidateEstimate ?? null, null);
+
+  clock = NOW + 30_000;
+  const report = (simulation, magnitude) => manager.handleWsMessage({
+    type: 'earthquake_detected',
+    event: { id: simulation.id, simulationId: simulation.id, isSimulation: true, source: 'Simulación', status: 'PRELIMINARY', reportNumber: 1, latitude: simulation.latitude, longitude: simulation.longitude, depth: 20, magnitude, timeEpoch: simulation.originMs, isAlert: false },
+  });
+  report(first, 6.8);
+  report(second, 6.0);
+  assert.deepEqual(manager.engine.state.activeEvents.map((event) => event.id).sort(), [first.id, second.id].sort());
+
+  const dismissed = [];
+  manager.engine.dismissActiveEvent = (id) => {
+    dismissed.push(id);
+    manager.engine.state.activeEvents = manager.engine.state.activeEvents.filter((event) => event.id !== id);
+  };
+  manager.handleWsMessage({ type: 'simulation_end', id: second.id, reason: 'cancelled' });
+  assert.deepEqual(dismissed, [second.id], 'solo su sismo queda como cancelado');
+  assert.deepEqual(manager.engine.state.activeEvents.map((event) => event.id), [first.id]);
+  assert.deepEqual([...manager.engine.scenarios.keys()], [first.id]);
+  assert.equal(activeSimulation().id, first.id);
+  assert.equal(manager.historyReloads, 0, 'sigue en la simulación');
+
+  // Al terminar la última, regresa a lo real
+  manager.handleWsMessage({ type: 'simulation_end', id: first.id, reason: 'stopped' });
+  assert.equal(manager.simulation, null);
+  assert.equal(manager.engine.scenario, null);
+  assert.equal(activeSimulation(), null);
+  assert.equal(manager.historyReloads, 1);
+});
+
+test('con dos sismos simulados, cada estación marca el que más la sacude y cada sismo registra lo suyo', (t) => {
+  let clock = NOW;
+  t.mock.method(Date, 'now', () => clock);
+  const engine = createEngine();
+  const near = station('NEAR', 30);
+  engine.stations = [near];
+  engine.setScenario({ ...SCENARIO, originMs: NOW, stations: ['NEAR'] });
+  const farId = 'sim-20261209180000-cccc';
+  const [lat, lon] = moveOnGlobe(SCENARIO.latitude, SCENARIO.longitude, 250, 225);
+  engine.setScenario({ id: farId, latitude: lat, longitude: lon, depth: 20, magnitude: 5.0, originMs: NOW, stations: ['NEAR'] });
+
+  clock = NOW + 40_000;
+  engine.updateSimulation(0.016);
+  const strong = engine.scenarios.get(SCENARIO.id).levels.get('NEAR');
+  const weak = engine.scenarios.get(farId).levels.get('NEAR');
+  assert.equal(near.simScenarioId, SCENARIO.id);
+  assert.ok(strong.int > weak.int, `${strong.int} > ${weak.int}`);
+  assert.equal(near.simInt, strong.int);
+  assert.equal(engine.waveAt(near, 0).id, SCENARIO.id, 'sus pulsos son de ese sismo');
+
+  // El sismo lejano registra lo que le tocó a la estación con él, no lo del otro
+  const farQuake = { id: farId, scenarioDriven: true };
+  engine.recordScenarioStations(farQuake, new Map());
+  assert.equal(farQuake.recordedStations.NEAR?.int, weak.int >= 1 ? weak.int : undefined);
+
+  engine.removeScenario(SCENARIO.id);
+  engine.updateSimulation(0.016);
+  assert.equal(near.simScenarioId, farId, 'sin el fuerte, marca el otro');
+  engine.removeScenario(farId);
+  assert.equal(engine.isSimulatedMotion(), false);
+});
+
+test('un monitor que se conecta con dos simulaciones en curso entra en las dos', (t) => {
+  t.mock.method(Date, 'now', () => NOW);
+  t.mock.method(console, 'log', () => {});
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const manager = createManager();
+  const a = { ...SCENARIO, id: 'sim-20170919181440-aaaa', originMs: ORIGIN, startMs: ORIGIN - 15_000, realStartMs: NOW - 60_000, past: true, stations: [] };
+  const b = { ...SCENARIO, id: 'sim-20170919181500-bbbb', latitude: 17.2, longitude: -99.5, magnitude: 5.6, originMs: ORIGIN + 20_000, startMs: ORIGIN + 18_000, realStartMs: NOW - 27_000, past: true, stations: [] };
+  const eventA = { id: a.id, simulationId: a.id, isSimulation: true, source: 'Simulación', status: 'CONFIRMED', reportNumber: 6, latitude: 18.39, longitude: -98.72, depth: 41, magnitude: 6.9, timeEpoch: ORIGIN, isAlert: false };
+  const candidateB = { stationCount: 4, estimate: { latitude: 17.2, longitude: -99.5, originTime: new Date(ORIGIN + 20_000).toISOString() } };
+  manager.resumeSimulation({
+    simulation: a, event: eventA, candidate: null,
+    simulations: [{ simulation: a, event: eventA, candidate: null }, { simulation: b, event: null, candidate: candidateB }],
+    history: [{ id: 'hist-1', timeEpoch: ORIGIN - 60_000, status: 'CONFIRMED' }],
+    serverTime: NOW, virtualTime: ORIGIN + 45_000,
+  });
+  assert.deepEqual([...manager.simulations.keys()], [a.id, b.id]);
+  assert.equal(manager.engine.scenarios.size, 2);
+  assert.equal(monitorNow(), ORIGIN + 45_000);
+  assert.ok(manager.earthquakes.some((event) => event.id === 'hist-1'), 'con el historial de esa fecha');
+  assert.equal(manager.engine.state.activeEvent.id, a.id);
+  assert.ok(manager.engine.candidateEstimate, 'y el posible sismo de la segunda');
+
+  // Al reconectar, la que terminó se quita y la que sigue continúa
+  manager.renderSummaryCounters = () => {};
+  manager.renderStationsTable = () => {};
+  manager.renderServersTable = () => {};
+  manager.handleWsMessage({
+    type: 'initial_state', stations: [], servers: [], events: [], serverTime: NOW,
+    simulation: { simulation: b, event: null, candidate: candidateB, simulations: [{ simulation: b, event: null, candidate: candidateB }], history: null, serverTime: NOW, virtualTime: ORIGIN + 50_000 },
+  });
+  assert.deepEqual([...manager.simulations.keys()], [b.id]);
+  assert.deepEqual([...manager.engine.scenarios.keys()], [b.id]);
+  assert.equal(monitorNow(), ORIGIN + 50_000);
+  manager.endSimulation();
+});

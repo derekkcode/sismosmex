@@ -20,6 +20,7 @@ import { stationPhases } from './swarm-phases.js';
 import { clockTime, PHASE_COLORS, SwarmView, SWARM_WINDOW_SEC } from './swarm-view.js';
 import { clearSimulationClock, monitorNow, setSimulationClock } from './sim-clock.js';
 import { stationArrival, synthTrace } from './quake-scenario.js';
+import { hideInfoMessage, showInfoMessage } from './info-messages.js';
 
 const SWARM_MOBILE_QUERY = window.matchMedia('(max-width: 768px)');
 
@@ -50,10 +51,18 @@ function serverStatusLabel(status) {
 
 // Mensajes que trae la reproducción de un sismo grabado (con el id de la simulación). Mientras dura, los mismos
 // tipos que llegan en vivo se ignoran: el monitor muestra solo lo grabado
+// Tiempo para leer el aviso de versión nueva antes de recargar la página
+const RELOAD_NOTICE_MS = 2500;
 const REPLAYED_TYPES = new Set([
   'seismic_data', 'station_batch_update', 'seismic_candidate', 'earthquake_detected', 'earthquake_cancelled',
   'swarm_data', 'station_waveform', 'narrator_speak', 'trigger_alerta_sismica', 'stop_alerta_sismica', 'sismosmp_signal',
 ]);
+
+/** Las simulaciones del estado que manda el servidor: varias a la vez, o una sola como antes */
+function simulationItems(snapshot) {
+  if (Array.isArray(snapshot?.simulations)) return snapshot.simulations.filter((item) => item?.simulation);
+  return snapshot?.simulation ? [{ simulation: snapshot.simulation, event: snapshot.event, candidate: snapshot.candidate }] : [];
+}
 
 export class SeedLinkUIManager {
   constructor(engine) {
@@ -542,6 +551,12 @@ export class SeedLinkUIManager {
       return;
     }
 
+    // Mensaje informativo del comando info (consola o WhatsApp): bajo el reloj, y el narrador lo lee al publicarse
+    if (msg.type === 'info_message') {
+      this.applyInfoMessage(msg.message, msg.serverTime, { narrate: true });
+      return;
+    }
+
     // Paquetes de varias estaciones en un solo mensaje: cada uno se procesa como antes
     if (msg.type === 'seismic_batch') {
       if (Array.isArray(msg.items)) {
@@ -550,19 +565,19 @@ export class SeedLinkUIManager {
       return;
     }
 
-    // Simulación realista (comando sim del servidor)
+    // Simulación realista (comando sim del servidor); pueden correr varias a la vez
     if (msg.type === 'simulation_start') {
-      this.startSimulation(msg.simulation, msg.history, msg.serverTime);
+      this.startSimulation(msg.simulation, msg.history, msg.serverTime, null, { joined: Boolean(msg.joined) });
       return;
     }
     if (msg.type === 'simulation_end') {
-      // Cancelada con "cancel" o "cancelar": su sismo queda como cancelado, igual que uno real
-      if (this.simulation && this.simulation.id === msg.id) this.endSimulation({ cancelled: msg.reason === 'cancelled' });
+      // Cancelada con "cancel" o "cancelar": su sismo queda como cancelado, igual que uno real. Las demás siguen
+      if (this.isRunningSimulation(msg.id)) this.endSimulation({ id: msg.id, cancelled: msg.reason === 'cancelled' });
       return;
     }
     // El servidor adelantó el reloj simulado (al terminar el sismo, a 10 s de la alerta de tsunami)
     if (msg.type === 'simulation_clock') {
-      if (this.simulation && this.simulation.id === msg.id && Number.isFinite(msg.virtualTime)) {
+      if (this.isRunningSimulation(msg.id) && Number.isFinite(msg.virtualTime)) {
         setSimulationClock(this.simulation, msg.virtualTime);
         this.onSimulationChange?.(this.simulation);
       }
@@ -571,7 +586,7 @@ export class SeedLinkUIManager {
     const simulationId = msg.simulationId || msg.event?.simulationId;
     if (this.simulation?.replay) {
       // Reproducción de un sismo grabado: lo que trae su id es lo grabado y se procesa como si fuera en vivo
-      if (simulationId && simulationId !== this.simulation.id) return;
+      if (simulationId && !this.isRunningSimulation(simulationId)) return;
       if (!simulationId && REPLAYED_TYPES.has(msg.type)) {
         // Un sismo real manda sobre la reproducción; los demás datos en vivo se ignoran mientras dura
         if (msg.type === 'earthquake_detected' && msg.event) this.endSimulation();
@@ -580,17 +595,22 @@ export class SeedLinkUIManager {
     } else if (this.simulation) {
       // El visor Swarm muestra la señal simulada y los posibles sismos son solo los de la simulación
       if (msg.type === 'swarm_data' || msg.type === 'station_waveform') return;
-      if (msg.type === 'seismic_candidate' && simulationId !== this.simulation.id) return;
-      if (simulationId && simulationId !== this.simulation.id) return;
-      // Un sismo real manda sobre la simulación
+      if (msg.type === 'seismic_candidate' && !this.isRunningSimulation(simulationId)) return;
+      if (simulationId && !this.isRunningSimulation(simulationId)) return;
+      // Un sismo real manda sobre las simulaciones
       if (msg.type === 'earthquake_detected' && msg.event && !simulationId) this.endSimulation();
+      // Con varias a la vez, el posible sismo de una no borra el de otra
+      if (msg.type === 'seismic_candidate') {
+        this.showSimulationCandidate(simulationId, msg.candidate, msg.serverTime);
+        return;
+      }
     } else if (simulationId) {
       return; // Restos de una simulación que ya terminó
     }
 
     if (msg.type === 'initial_state') {
       // Al reconectarse a media simulación, la misma simulación sigue: no se reinicia el sismo ni las estaciones
-      const sameSimulation = Boolean(msg.simulation?.simulation && msg.simulation.simulation.id === this.simulation?.id);
+      const sameSimulation = simulationItems(msg.simulation).some((item) => this.isRunningSimulation(item.simulation.id));
       if (Array.isArray(msg.stations) && !(sameSimulation && this.simulation?.replay)) {
         for (const st of msg.stations) {
           this.stations.set(st.code, st);
@@ -616,6 +636,8 @@ export class SeedLinkUIManager {
       else if (msg.simulation) this.resumeSimulation(msg.simulation);
       else if (this.simulation) this.endSimulation();
       this.onTsunamiState?.(msg.tsunami);
+      // El que sigue vigente se muestra por el tiempo que le queda, sin volver a leerlo
+      this.applyInfoMessage(msg.infoMessage, msg.serverTime);
     } else if (msg.type === 'tsunami_state') {
       this.onTsunamiState?.(msg.state);
     } else if (msg.type === 'sismosmp_signal') {
@@ -1250,12 +1272,52 @@ export class SeedLinkUIManager {
    * Entra en una simulación: el reloj pasa a la hora simulada, las estaciones se mueven con el escenario y, con fecha
    * pasada, el historial es el de esos días.
    */
-  startSimulation(simulation, history, serverTime, virtualNow = null) {
+  /** true si la simulación con ese id se está mostrando */
+  isRunningSimulation(id) {
+    return Boolean(id) && Boolean(this.simulations?.has(id));
+  }
+
+  /** La simulación más reciente, o null. Las que corren a la vez comparten el reloj y el historial */
+  get simulation() {
+    let latest = null;
+    for (const simulation of this.simulations?.values() ?? []) latest = simulation;
+    return latest;
+  }
+
+  set simulation(value) {
+    this.simulations = new Map(value ? [[value.id, value]] : []);
+  }
+
+  /** El sismo que mueve las estaciones en una simulación */
+  scenarioOfSimulation(simulation) {
+    return {
+      id: simulation.id,
+      latitude: simulation.latitude,
+      longitude: simulation.longitude,
+      depth: simulation.depth,
+      magnitude: simulation.magnitude,
+      originMs: simulation.originMs,
+      stations: simulation.stations,
+    };
+  }
+
+  startSimulation(simulation, history, serverTime, virtualNow = null, { joined = false } = {}) {
     if (!simulation) return;
-    if (this.simulation) this.endSimulation({ reloadHistory: !simulation.past });
-    this.simulation = simulation;
+    // Se suma a las que ya corren (mismo reloj e historial) o empieza de cero. Las reproducciones van solas
+    const joins = joined && Boolean(this.simulation) && !this.simulation.replay && !simulation.replay;
+    if (this.simulation && !joins) this.endSimulation({ reloadHistory: !simulation.past });
+    if (!this.simulations) this.simulations = new Map();
+    this.simulations.set(simulation.id, simulation);
     const elapsedSinceStart = (serverTime ?? simulation.realStartMs) - simulation.realStartMs;
     setSimulationClock(simulation, virtualNow ?? simulation.startMs + elapsedSinceStart);
+
+    if (joins) {
+      // Su sismo y sus estaciones se suman; los sismos, el historial y el visor de las demás siguen igual
+      this.engine.setScenario(this.scenarioOfSimulation(simulation));
+      this.onSimulationChange?.(simulation);
+      console.log(`[SeedLinkUI] Se suma la simulación M ${simulation.magnitude} (${simulation.latitude}, ${simulation.longitude}): van ${this.simulations.size} a la vez`);
+      return;
+    }
 
     this.engine.clearActiveEvent();
     this.engine.setCandidateEstimate(null);
@@ -1263,15 +1325,7 @@ export class SeedLinkUIManager {
       // Reproducción: el motor funciona igual que en vivo, con lo grabado; las estaciones empiezan en reposo
       this.engine.resetForReplay();
     } else {
-      this.engine.setScenario({
-        id: simulation.id,
-        latitude: simulation.latitude,
-        longitude: simulation.longitude,
-        depth: simulation.depth,
-        magnitude: simulation.magnitude,
-        originMs: simulation.originMs,
-        stations: simulation.stations,
-      });
+      this.engine.setScenario(this.scenarioOfSimulation(simulation));
     }
 
     if (simulation.past && Array.isArray(history)) {
@@ -1292,31 +1346,47 @@ export class SeedLinkUIManager {
     console.log(`[SeedLinkUI] Simulación M ${simulation.magnitude} (${simulation.latitude}, ${simulation.longitude}), ${simulation.depth} km, origen ${simulation.originTime}`);
   }
 
-  /** Entra a una simulación que ya estaba en curso al conectarse */
+  /** Entra a las simulaciones que ya estaban en curso al conectarse */
   resumeSimulation(snapshot) {
-    if (!snapshot?.simulation) return;
-    this.startSimulation(snapshot.simulation, snapshot.history, null, snapshot.virtualTime);
+    const items = simulationItems(snapshot);
+    if (items.length === 0) return;
+    // La primera trae el reloj y el historial; las demás se suman
+    items.forEach((item, index) => {
+      this.startSimulation(item.simulation, index === 0 ? snapshot.history : null, null, snapshot.virtualTime, { joined: index > 0 });
+    });
     this.applyReplayStations(snapshot.stations);
-    if (snapshot.candidate) this.handleSeismicCandidate(snapshot.candidate, snapshot.virtualTime);
-    if (snapshot.event) {
-      this.handleEarthquakeDetected(snapshot.event);
-      this.keepStationArrivals(snapshot.event);
+    for (const item of items) {
+      if (item.candidate) this.showSimulationCandidate(item.simulation.id, item.candidate, snapshot.virtualTime);
+      if (item.event) {
+        this.handleEarthquakeDetected(item.event);
+        this.keepStationArrivals(item.event);
+      }
     }
   }
 
   /**
-   * Tras una reconexión, la simulación que ya se mostraba continúa: se ajusta el reloj y se aplica lo último que
-   * vio la red, sin reiniciar el sismo, los pulsos ni lo que registraron las estaciones
+   * Tras una reconexión, las simulaciones que ya se mostraban continúan: se ajusta el reloj y se aplica lo último
+   * que vio la red, sin reiniciar los sismos, los pulsos ni lo que registraron las estaciones. Las que terminaron
+   * mientras estaba desconectado se quitan y las que empezaron se suman
    */
   continueSimulation(snapshot) {
-    if (!snapshot?.simulation || snapshot.simulation.id !== this.simulation?.id) return;
+    const items = simulationItems(snapshot);
+    if (!items.some((item) => this.isRunningSimulation(item.simulation.id))) return;
+    for (const id of [...this.simulations.keys()]) {
+      if (!items.some((item) => item.simulation.id === id)) this.endSimulation({ id });
+    }
     if (Number.isFinite(snapshot.virtualTime)) setSimulationClock(this.simulation, snapshot.virtualTime);
     this.applyReplayStations(snapshot.stations);
-    if (snapshot.event) {
-      this.handleEarthquakeDetected(snapshot.event);
-      this.keepStationArrivals(snapshot.event);
-    } else if (snapshot.candidate) {
-      this.handleSeismicCandidate(snapshot.candidate, snapshot.virtualTime);
+    for (const item of items) {
+      if (!this.isRunningSimulation(item.simulation.id)) {
+        this.startSimulation(item.simulation, null, null, snapshot.virtualTime, { joined: true });
+      }
+      if (item.event) {
+        this.handleEarthquakeDetected(item.event);
+        this.keepStationArrivals(item.event);
+      } else if (item.candidate) {
+        this.showSimulationCandidate(item.simulation.id, item.candidate, snapshot.virtualTime);
+      }
     }
   }
 
@@ -1328,19 +1398,61 @@ export class SeedLinkUIManager {
     this.renderSummaryCounters();
   }
 
-  /** Sale de la simulación: hora real, estaciones en vivo e historial real */
-  endSimulation({ reloadHistory = true, cancelled = false } = {}) {
-    if (!this.simulation) return;
-    const wasReplay = Boolean(this.simulation.replay);
-    this.simulation = null;
-    clearSimulationClock();
-    this.engine.clearScenario();
+  /** Posible sismo de una simulación. Con varias a la vez, el de una no borra el de otra: se ve el más reciente */
+  showSimulationCandidate(simulationId, candidate, serverTime) {
+    if (!this.simCandidates) this.simCandidates = new Map();
+    this.simCandidates.delete(simulationId);
+    if (candidate?.estimate) this.simCandidates.set(simulationId, { candidate, serverTime, receivedAt: Date.now() });
+    this.refreshSimulationCandidate();
+  }
+
+  refreshSimulationCandidate() {
+    let latest = null;
+    for (const entry of this.simCandidates?.values() ?? []) latest = entry;
+    if (!latest) {
+      this.handleSeismicCandidate(null);
+      return;
+    }
+    // La hora del servidor de ese mensaje más lo que ha pasado desde que llegó
+    this.handleSeismicCandidate(latest.candidate, (latest.serverTime ?? latest.receivedAt) + (Date.now() - latest.receivedAt));
+  }
+
+  /**
+   * Sale de las simulaciones (o solo de la de `id`). Con otras en curso, solo se quita su sismo; al salir de la
+   * última: hora real, estaciones en vivo e historial real
+   */
+  endSimulation({ id = null, reloadHistory = true, cancelled = false } = {}) {
+    const running = this.simulations;
+    if (!running?.size) return;
+    const ending = id ? [running.get(id)].filter(Boolean) : [...running.values()];
+    if (ending.length === 0) return;
+    const wasReplay = ending.some((simulation) => simulation.replay);
+    const endingIds = new Set(ending.map((simulation) => simulation.id));
+    for (const simulationId of endingIds) {
+      running.delete(simulationId);
+      this.simCandidates?.delete(simulationId);
+    }
+    const last = running.size === 0;
+    if (last) {
+      clearSimulationClock();
+      this.engine.clearScenario();
+    } else {
+      for (const simulationId of endingIds) this.engine.removeScenario(simulationId);
+    }
     for (const quake of [...(this.engine.state?.activeEvents ?? [])]) {
-      // De una reproducción, todos sus sismos (llegan como reales); de una simulación, los del escenario
-      if (!wasReplay && !quake.scenarioDriven) continue;
+      // De una reproducción, todos sus sismos (llegan como reales); de una simulación, el de su escenario
+      if (!wasReplay && !(quake.scenarioDriven && (last || endingIds.has(quake.id)))) continue;
       // Cancelada: su tarjeta queda en gris con "Cancelado", con la desconfirmación y el narrador
       if (cancelled) this.engine.dismissActiveEvent(quake.id);
       else this.engine.clearActiveEvent(quake.id);
+    }
+    if (!last) {
+      // Las demás siguen con el mismo reloj
+      setSimulationClock(this.simulation, monitorNow());
+      this.refreshSimulationCandidate();
+      this.onSimulationChange?.(this.simulation);
+      console.log(`[SeedLinkUI] Terminó una simulación; ${running.size === 1 ? 'sigue 1' : `siguen ${running.size}`}.`);
+      return;
     }
     this.engine.setCandidateEstimate(null);
     if (wasReplay) {
@@ -1359,11 +1471,14 @@ export class SeedLinkUIManager {
     console.log('[SeedLinkUI] Simulación terminada: regreso a la hora real.');
   }
 
-  /** Señal simulada de la estación abierta en el visor Swarm: ruido de fondo, la onda P y la S */
+  /**
+   * Señal simulada de la estación abierta en el visor Swarm: ruido de fondo, la onda P y la S. Con varias
+   * simulaciones a la vez, se suman las ondas de todos sus sismos
+   */
   feedSimulatedSwarm() {
-    const simulation = this.simulation;
+    const simulations = [...(this.simulations?.values() ?? [])].filter((item) => !item.replay);
     const station = this.activeStation;
-    if (!simulation || !station) return;
+    if (simulations.length === 0 || !station) return;
     const now = monitorNow();
     const code = (station.code || '').trim().toUpperCase();
     const isAm = station.network === 'AM';
@@ -1373,7 +1488,9 @@ export class SeedLinkUIManager {
       const noiseGal = isAm ? 0.02 : 0.004;
       this.simSwarm = {
         code,
-        arrival: stationArrival(simulation, { code: mapStation.code, lat: mapStation.lat, lon: mapStation.lon, alt: mapStation.alt }),
+        point: { code: mapStation.code, lat: mapStation.lat, lon: mapStation.lon, alt: mapStation.alt },
+        // Llegadas de cada sismo simulado a la estación (se calculan una vez)
+        arrivals: new Map(),
         sampleRate: isAm ? 100 : 40,
         noiseGal,
         threshold: isAm ? 6.8 : 2.1,
@@ -1394,7 +1511,15 @@ export class SeedLinkUIManager {
     const stepMs = 1000 / feed.sampleRate;
     const count = Math.floor((now - feed.lastMs) / stepMs);
     const startMs = feed.lastMs + stepMs;
-    const accelGal = synthTrace(feed.arrival, simulation.magnitude, code, (startMs - simulation.originMs) / 1000, feed.sampleRate, count, feed.noiseGal);
+    const arrivalOf = (simulation) => {
+      if (!feed.arrivals.has(simulation.id)) feed.arrivals.set(simulation.id, stationArrival(simulation, feed.point));
+      return feed.arrivals.get(simulation.id);
+    };
+    // El ruido de fondo del sensor va una sola vez
+    const accelGal = simulations.reduce((sum, simulation, index) => {
+      const trace = synthTrace(arrivalOf(simulation), simulation.magnitude, code, (startMs - simulation.originMs) / 1000, feed.sampleRate, count, index === 0 ? feed.noiseGal : 0);
+      return sum ? sum.map((value, i) => value + trace[i]) : trace;
+    }, null);
     // STA/LTA de 1 s y 20 s sobre la amplitud, como el detector
     const staAlpha = 1 / feed.sampleRate;
     const ltaAlpha = 1 / (20 * feed.sampleRate);
@@ -1683,7 +1808,7 @@ export class SeedLinkUIManager {
       this.showUpdateReloadNotification(t('seedlink.updatingSite'));
       setTimeout(() => {
         window.location.reload();
-      }, 600);
+      }, RELOAD_NOTICE_MS);
     }
   }
 
@@ -1694,49 +1819,38 @@ export class SeedLinkUIManager {
     if (this.isReloadingDueToUpdate) return;
     this.isReloadingDueToUpdate = true;
     console.log(`[SeedLinkUI] 🔄 Orden de refresco recibida del servidor (${reason}). Actualizando sitio...`);
-    this.showUpdateReloadNotification(t('seedlink.serverUpdated'));
+    this.showUpdateReloadNotification(t('seedlink.updatingSite'));
     setTimeout(() => {
       window.location.reload();
-    }, 600);
+    }, RELOAD_NOTICE_MS);
   }
 
   /**
-   * Muestra un indicador visual discreto antes de refrescar
+   * Mensaje del comando info: se ve el tiempo que le queda (las dos horas son del reloj del servidor). Al publicarse lo
+   * lee el narrador con la voz del idioma elegido; una sola pestaña lo lee
    */
+  applyInfoMessage(message, serverTime, { narrate = false } = {}) {
+    const remaining = Number(message?.expiresAt) - (Number.isFinite(serverTime) ? serverTime : Date.now());
+    if (!message?.text || !(remaining > 0)) {
+      hideInfoMessage('server');
+      return;
+    }
+    showInfoMessage({
+      key: 'server',
+      id: message.id,
+      text: message.text,
+      background: message.background,
+      foreground: message.foreground,
+      durationMs: remaining,
+    });
+    if (narrate && this.engine?.audioManager?.narrator) {
+      this.engine.audioManager.narratePhrase(message.text, { category: 'aviso', shareKey: `aviso:${message.id}`, shareWindowMs: 60000 });
+    }
+  }
+
+  /** Aviso amarillo bajo el reloj antes de recargar la página */
   showUpdateReloadNotification(message) {
-    try {
-      let banner = document.getElementById('serverReloadNotificationBanner');
-      if (!banner) {
-        banner = document.createElement('div');
-        banner.id = 'serverReloadNotificationBanner';
-        banner.style.cssText = `
-          position: fixed;
-          top: 18px;
-          left: 50%;
-          transform: translateX(-50%);
-          z-index: 9999999;
-          background: #0284c7;
-          color: #ffffff;
-          padding: 10px 22px;
-          border-radius: 8px;
-          font-size: 1.3rem;
-          font-weight: 700;
-          box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.6), 0 0 20px rgba(56, 189, 248, 0.6);
-          display: flex;
-          align-items: center;
-          gap: 12px;
-          border: 1px solid rgba(255, 255, 255, 0.35);
-          pointer-events: none;
-        `;
-        banner.innerHTML = `
-          <svg style="width: 20px; height: 20px; animation: spin 1s linear infinite;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
-          </svg>
-          <span>${message}</span>
-        `;
-        document.body.appendChild(banner);
-      }
-    } catch (_) {}
+    showInfoMessage({ key: 'update', text: message });
   }
 
   renderEarthquakeHistory() {

@@ -25,6 +25,7 @@ import { loadHistoryBefore, QuakeSimulation, SimStation } from './quake-simulati
 import { QuakeCatalog } from './quake-catalog';
 import { EventRecorder } from './event-recorder';
 import { RecordingStore } from './recording-store';
+import { InfoMessages } from './info-messages';
 
 // Mensajes pendientes por página: arriba de esto se saltan los datos en vivo; arriba del máximo se cierra la conexión
 const SKIP_LIVE_BUFFER_BYTES = 512 * 1024;
@@ -117,6 +118,9 @@ export class SeedLinkService {
   // Reportes de sismos y alertas de tsunami en grupos de WhatsApp (inactivos hasta que el servidor los inicia)
   public readonly whatsapp = new WhatsAppReports();
 
+  // Mensaje informativo bajo el reloj de los monitores (comando info de la consola y de WhatsApp)
+  public readonly info = new InfoMessages((message) => this.broadcastWebSocket(message));
+
   // Sismos severos desde 2010 para elegirlos en el comando sim (sim lista, sim #12)
   public readonly catalog = new QuakeCatalog();
 
@@ -124,7 +128,7 @@ export class SeedLinkService {
   public readonly simulation = new QuakeSimulation({
     broadcast: (message) => this.broadcastWebSocket(message),
     stations: () => this.simulationStations(),
-    tsunami: (alert) => this.tsunami.setSimulation(alert),
+    tsunami: (alert, simulationId) => this.tsunami.setSimulation(alert, simulationId),
     historyBefore: (beforeMs) => loadHistoryBefore(beforeMs, this.detector.getEarthquakeHistory()),
     viewedStations: () => this.swarmViewers.values(),
     sendSwarm: (station, message) => {
@@ -192,11 +196,15 @@ export class SeedLinkService {
     });
     // El comando "alerta" de WhatsApp suena en los monitores conectados (nunca se envía a los grupos)
     this.whatsapp.onSeismicAlert = (seconds) => this.broadcastSeismicAlert(seconds);
+    // El comando "info" de WhatsApp pone el mensaje en los monitores (tampoco llega a los grupos)
+    this.whatsapp.infoMessages = this.info;
     // Los comandos "sismos", "cancelar" y "borrar" de WhatsApp: los mismos que la consola
     this.whatsapp.quakeControl = {
       active: () => this.detector.getActiveEarthquakes(),
       history: () => this.detector.getEarthquakeHistory(),
-      stopSimulation: () => this.simulation.stop('cancelled'),
+      // Sin código cancela todas las simulaciones; con el código de su sismo (o su número), solo esa
+      stopSimulation: (code) => this.simulation.cancel(code),
+      simulations: () => this.simulation.list(),
       cancel: (code) => this.cancelActiveEarthquake(code),
       remove: (code) => this.removeEarthquakeFromHistory(code),
       clearAll: () => {
@@ -963,6 +971,7 @@ export class SeedLinkService {
         serverTime: Date.now(),
         tsunami: this.tsunami.getState(),
         simulation: this.simulation?.snapshot() ?? null,
+        infoMessage: this.info?.snapshot() ?? null,
       }));
 
       ws.on('message', (message: string) => {

@@ -133,3 +133,43 @@ test('la simulación del sismo sigue con su tsunami y lo quita al terminar; What
   assert.equal(alerts.at(-1), null);
   assert.deepEqual(service.getState().alerts, [], 'al terminar se quita la alerta');
 });
+
+test('con otra simulación en curso el reloj no salta a la alerta de tsunami, y cada alerta es de su simulación', async (t) => {
+  t.mock.method(console, 'log', () => {});
+  let clock = Date.UTC(2026, 11, 10, 18, 0, 0);
+  const service = new TsunamiService(() => {});
+  const stations = Array.from({ length: 24 }, (_, i) => {
+    const [lat, lon] = moveOnGlobe(16.2, -94.5, 60 + (i % 6) * 70, i * 15);
+    return { code: `S${i}`, network: 'IG', channel: 'HHZ', lat, lon, elevationM: 0 };
+  });
+  const sent = [];
+  const simulation = new QuakeSimulation({
+    broadcast: (message) => sent.push(message),
+    stations: () => stations,
+    historyBefore: async () => [],
+    tsunami: (alert, simulationId) => service.setSimulation(alert, simulationId),
+    now: () => clock,
+    log: () => {},
+  });
+  const sea = await simulation.start({ magnitude: 8.2, latitude: 14.761, longitude: -94.103, depth: 45.9, originMs: CHIAPAS.originMs }, { autoRun: false, seed: 0.3 });
+  const advance = (ms) => {
+    clock += ms;
+    simulation.tick();
+  };
+  advance(15_000 + 4 * MIN);
+  // A los 4 min se suma otro sismo: su sacudida dura 5 min más
+  const other = await simulation.start({ magnitude: 5.5, latitude: 16.5, longitude: -95, depth: 30, originMs: null }, { autoRun: false });
+  assert.equal(other.number, 2);
+  advance(2 * MIN);
+  assert.equal(sent.filter((message) => message.type === 'simulation_clock').length, 0, 'no salta: el otro sismo sigue');
+  advance(10_000);
+  assert.equal(service.getState().alerts.length, 1, 'la alerta sale a su hora, sin saltar');
+  assert.equal(service.getState().alerts[0].simulated, true);
+
+  // Terminar la otra simulación no quita la alerta del tsunami
+  simulation.stop('stopped', other.id);
+  advance(1000);
+  assert.equal(service.getState().alerts.length, 1);
+  simulation.stop('stopped', sea.id);
+  assert.deepEqual(service.getState().alerts, [], 'al terminar su simulación se quita');
+});

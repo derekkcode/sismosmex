@@ -2040,16 +2040,45 @@ export class SeismicMonitorEngine {
    */
   setScenario(scenario) {
     const codes = Array.isArray(scenario.stations) ? scenario.stations.map((code) => String(code).trim().toUpperCase()) : null;
-    this.scenario = { ...scenario, stationCodes: codes ? new Set(codes) : null, arrivals: new Map(), narrated: false };
+    if (!this.scenarios) this.scenarios = new Map();
+    // Con varias simulaciones a la vez, la que se suma no reinicia lo que ya mueven las demás
+    const first = this.scenarios.size === 0;
+    this.scenarios.set(scenario.id, { ...scenario, stationCodes: codes ? new Set(codes) : null, arrivals: new Map(), levels: new Map(), narrated: false });
     this.state.simulationMode = true;
-    this.stationPulses = [];
-    this.resetStationMotions();
-    this.resetSimulatedStations();
+    if (first) {
+      this.stationPulses = [];
+      this.resetStationMotions();
+      this.resetSimulatedStations();
+    }
+  }
+
+  /** El sismo simulado más reciente, o null. Con varias simulaciones a la vez, todos están en `scenarios` */
+  get scenario() {
+    if (!this.scenarios?.size) return null;
+    let latest = null;
+    for (const scenario of this.scenarios.values()) latest = scenario;
+    return latest;
+  }
+
+  /** El escenario de un sismo simulado en curso (el mismo id); con uno solo, ese */
+  scenarioOf(ev) {
+    if (!this.scenarios?.size || !ev) return null;
+    return this.scenarios.get(ev.id) ?? (this.scenarios.size === 1 ? this.scenario : null);
+  }
+
+  /** Quita el sismo de una simulación; las demás siguen moviendo las estaciones */
+  removeScenario(id) {
+    if (!this.scenarios?.has(id)) return;
+    if (this.scenarios.size === 1) {
+      this.clearScenario();
+      return;
+    }
+    this.scenarios.delete(id);
   }
 
   clearScenario() {
-    if (!this.scenario) return;
-    this.scenario = null;
+    if (!this.scenarios?.size) return;
+    this.scenarios.clear();
     if (!this.state.activeEvent) {
       this.state.simulationMode = false;
       this.stationPulses = [];
@@ -2063,7 +2092,7 @@ export class SeismicMonitorEngine {
    * reproducción el motor funciona igual que en vivo, con los datos grabados
    */
   resetForReplay() {
-    this.scenario = null;
+    this.scenarios?.clear();
     this.state.simulationMode = false;
     this.stationPulses = [];
     this.resetStationMotions();
@@ -2098,64 +2127,90 @@ export class SeismicMonitorEngine {
    * true si la estación registra el sismo simulado: las que indicó el servidor (todas las de México y las
    * de otros países que transmiten); sin esa lista, todas
    */
-  recordsScenario(st) {
-    const codes = this.scenario?.stationCodes;
-    return Boolean(this.scenario) && (!codes || codes.has((st.code || '').trim().toUpperCase()));
+  recordsScenario(st, scenario = null) {
+    const code = (st.code || '').trim().toUpperCase();
+    const list = scenario ? [scenario] : this.scenarios ? [...this.scenarios.values()] : [];
+    return list.some((item) => !item.stationCodes || item.stationCodes.has(code));
   }
 
-  /** Llegadas del escenario a una estación (se calculan una sola vez) */
-  scenarioArrival(st) {
+  /** Llegadas de un escenario a una estación (se calculan una sola vez) */
+  scenarioArrival(st, scenario = this.scenario) {
     const key = (st.fullCode || st.code || '').trim().toUpperCase();
-    let arrival = this.scenario.arrivals.get(key);
+    let arrival = scenario.arrivals.get(key);
     if (!arrival) {
-      arrival = stationArrival(this.scenario, st);
-      this.scenario.arrivals.set(key, arrival);
+      arrival = stationArrival(scenario, st);
+      scenario.arrivals.set(key, arrival);
     }
     return arrival;
   }
 
-  /** Sacudida de cada estación según las ondas P y S que ya le llegaron */
+  /**
+   * Sacudida de cada estación según las ondas P y S que ya le llegaron. Con varios sismos simulados a la vez, la
+   * estación marca el que más la sacude, y cada sismo guarda lo que le tocó a cada estación
+   */
   updateScenarioMotion() {
-    const scenario = this.scenario;
-    if (!scenario) return;
+    if (!this.scenarios?.size) return;
+    const scenarios = [...this.scenarios.values()];
     const now = performance.now();
-    const tSec = (monitorNow() - scenario.originMs) / 1000;
+    const nowMs = monitorNow();
     for (const st of this.stations) {
-      if (!Number.isFinite(Number(st.lat)) || !Number.isFinite(Number(st.lon)) || !this.recordsScenario(st)) {
+      const code = (st.code || '').trim().toUpperCase();
+      const located = Number.isFinite(Number(st.lat)) && Number.isFinite(Number(st.lon));
+      const isAm = SeismicMonitorEngine.isRaspberryShake(st);
+      let strongest = null;
+      let sWaveArrived = false;
+      const announce = [];
+      for (const scenario of scenarios) {
+        if (!located || !this.recordsScenario(st, scenario)) {
+          scenario.levels.delete(code);
+          continue;
+        }
+        const arrival = this.scenarioArrival(st, scenario);
+        const tSec = (nowMs - scenario.originMs) / 1000;
+        const fraction = arrival.distKm <= MAX_SCENARIO_DISTANCE_KM ? shakingFraction(arrival, scenario.magnitude, tSec) : 0;
+        // La aceleración sigue la envolvente de la sacudida, sin saltos de un instante a otro
+        const pga = arrival.peakGal * fraction;
+        const simPga = pga >= 0.001 ? Number(pga.toFixed(3)) : 0;
+        scenario.levels.set(code, { pga: simPga, int: pgaToMercalli(pga) });
+        if (fraction > 0 && tSec >= arrival.sSec) sWaveArrived = true;
+        if (!strongest || pga > strongest.pga) strongest = { scenario, arrival, tSec, fraction, pga, simPga };
+        // La primera estación que siente cada sismo se anuncia, como con los datos en vivo
+        if (!scenario.narrated && !isAm && pga >= 0.7) {
+          scenario.narrated = true;
+          announce.push(st);
+        }
+      }
+      if (!strongest) {
         st.simPga = 0;
         st.simAmp = 0;
         st.simInt = 0;
         st.simStaltaTriggered = false;
         continue;
       }
-      const arrival = this.scenarioArrival(st);
-      const fraction = arrival.distKm <= MAX_SCENARIO_DISTANCE_KM ? shakingFraction(arrival, scenario.magnitude, tSec) : 0;
-      // La aceleración sigue la envolvente de la sacudida, sin saltos de un instante a otro
-      const pga = arrival.peakGal * fraction;
-      const isAm = SeismicMonitorEngine.isRaspberryShake(st);
-      st.simPga = pga >= 0.001 ? Number(pga.toFixed(3)) : 0;
+      const { scenario, arrival, tSec, fraction, pga, simPga } = strongest;
+      st.simPga = simPga;
       st.simAmp = st.simPga * (tSec < arrival.sSec ? 40 : 100);
       st.simInt = pgaToMercalli(pga);
       st.simStaltaTriggered = fraction > 0 && pga >= (isAm ? 0.3 : 0.02);
-      if (fraction > 0 && tSec >= arrival.sSec && !st.swaveHitTime) st.swaveHitTime = now;
+      st.simScenarioId = scenario.id;
+      if (sWaveArrived && !st.swaveHitTime) st.swaveHitTime = now;
 
       if (st.simInt > 0) this.checkAndTriggerStationIntensityPulse(st, st.simInt, st.simPga);
-      // La primera estación que siente el sismo se anuncia, como con los datos en vivo
-      if (!scenario.narrated && !isAm && pga >= 0.7) {
-        scenario.narrated = true;
-        this.audioManager?.narrateTrigger(st);
-      }
+      for (const station of announce) this.audioManager?.narrateTrigger(station);
     }
   }
 
-  /** Registra en el sismo en curso la intensidad que alcanzó cada estación del escenario */
-  recordScenarioStations(ev, regionMap) {
+  /** Registra en un sismo simulado en curso la intensidad que alcanzó cada estación con su escenario */
+  recordScenarioStations(ev, regionMap, scenario = this.scenarioOf(ev)) {
     let maxPga = 0;
     let maxInt = 1;
     if (!ev.recordedStations) ev.recordedStations = {};
     for (const st of this.stations) {
-      const pga = Number(st.simPga || 0);
-      const intensity = Number(st.simInt || 0);
+      // Lo que le tocó a la estación con este sismo (con otro sismo a la vez, la estación puede marcar el otro)
+      const level = scenario?.levels ? scenario.levels.get((st.code || '').trim().toUpperCase()) : { pga: st.simPga, int: st.simInt };
+      if (!level) continue;
+      const pga = Number(level.pga || 0);
+      const intensity = Number(level.int || 0);
       if (intensity < 1) continue;
       if (!SeismicMonitorEngine.isRaspberryShake(st)) {
         if (intensity > (st.maxEventInt || 0)) st.maxEventInt = intensity;
@@ -2268,8 +2323,9 @@ export class SeismicMonitorEngine {
 
       // Calcular propagación física sobre las estaciones (tanto en sismos simulados como reales).
       // En la simulación realista la sacudida ya la calculó el escenario: aquí solo se registra para el sismo
-      if (ev.scenarioDriven && this.scenario) {
-        ({ maxPga, maxInt } = this.recordScenarioStations(ev, regionMap));
+      const evScenario = ev.scenarioDriven ? this.scenarioOf(ev) : null;
+      if (evScenario) {
+        ({ maxPga, maxInt } = this.recordScenarioStations(ev, regionMap, evScenario));
       } else this.stations.forEach((st) => {
         if (!isSim && !st.maxEventInt && (!st.packetCount || st.packetCount <= 0 || st.status === 'Sin datos')) return;
 
@@ -2522,6 +2578,9 @@ export class SeismicMonitorEngine {
       if (ev === this.state.activeEvent) continue;
       const elapsedS = (now - ev.startTime) / 1000;
       this.advanceWaveFronts(ev, elapsedS);
+      // Con varias simulaciones a la vez, cada sismo simulado registra lo que sintieron las estaciones con él
+      const scenario = ev.scenarioDriven ? this.scenarios?.get(ev.id) : null;
+      if (scenario) this.recordScenarioStations(ev, new Map(), scenario);
       if (elapsedS >= 240) ev.finalized = true;
       if (elapsedS >= 300) {
         console.log(`[MonitorEngine] Propagación del evento ${ev.id} concluida (${elapsedS.toFixed(1)}s).`);
@@ -4050,7 +4109,8 @@ export class SeismicMonitorEngine {
    * sismo que se está calculando ya reúne a las estaciones que alcanzó. En la simulación, todas son de su sismo
    */
   waveAt(station, now) {
-    if (this.scenario) return { id: this.scenario.id };
+    // Con varios sismos simulados, la estación es del que más la sacude
+    if (this.scenarios?.size) return { id: (station?.simScenarioId && this.scenarios.has(station.simScenarioId)) ? station.simScenarioId : this.scenario.id };
     const candidate = this.getCandidateEstimate(now);
     const candidateWave = candidate && {
       id: 'posible-sismo', lat: candidate.lat, lon: candidate.lon,
@@ -4094,7 +4154,7 @@ export class SeismicMonitorEngine {
       motion = this.motions.find((m) => m.quakeId === wave.id);
       // Se suman los movimientos que ya había en la zona de la onda (y el de esta estación): lo que ya pulsó no se repite
       const absorbed = this.motions.filter((m) => m !== motion &&
-        (this.scenario || m.stations.includes(station) || m.stations.some((other) => inWave(wave, other))));
+        (this.scenarios?.size ? !this.scenarios.has(m.quakeId) : (m.stations.includes(station) || m.stations.some((other) => inWave(wave, other)))));
       if (!motion || absorbed.length > 0) {
         const parts = motion ? [motion, ...absorbed] : absorbed;
         motion = {

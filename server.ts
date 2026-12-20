@@ -15,6 +15,7 @@ import { handleSeedLinkApiRequest } from './src/server/seedlink/api-router';
 import { formatMexicoTime, parseSimulationArgs, type SimulationRequest } from './src/server/seedlink/quake-simulation';
 import { planTsunami } from './src/server/tsunami/tsunami-scenario';
 import { catalogRequest, filterCatalog, parseCatalogNumber } from './src/server/seedlink/quake-catalog';
+import { infoCommand } from './src/server/seedlink/info-messages';
 
 // Un error inesperado se anota en el log en vez de tumbar el monitor (antes bastaba uno para reiniciarlo)
 process.on('uncaughtException', (err) => {
@@ -83,6 +84,8 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`   * cancel [ID]     -> Cancela sismo activo y emite desconfirmacion.mp3`);
   console.log(`   * list / sismos   -> Muestra sismos en curso con sus IDs`);
   console.log(`   * sim ...         -> Simula un sismo real (ej: sim 6.8 16.85 -99.90 20 2017-09-19 13:14:40)`);
+  console.log(`                        Varios a la vez: cada sim sin fecha se suma (hasta 5). sim muestra las que corren`);
+  console.log(`   * sim stop [n]    -> Termina todas las simulaciones, o solo la número n (cancel <código> la cancela)`);
   console.log(`   * tsunami ...     -> Simula un sismo en el mar con su tsunami (ej: tsunami 8.2 14.761 -94.103 45.9)`);
   console.log(`   * sim lista       -> Sismos severos desde 2010 para simularlos (sim #12)`);
   console.log(`   * replay          -> Sismos reales grabados para reproducirlos tal como pasaron (replay 1)`);
@@ -95,16 +98,34 @@ server.listen(PORT, '0.0.0.0', () => {
 
 /** Inicia una simulación (comandos sim y tsunami) y explica en la consola cómo sigue */
 function startSimulation(request: SimulationRequest): void {
-  if (request.originMs !== null) {
+  const joins = seedLinkService.simulation.joinsRunning(request);
+  if (request.originMs !== null && !joins) {
     console.log(`\n[Terminal CLI] Cargando el historial del ${formatMexicoTime(request.originMs)} (hora de México)...`);
   }
   void seedLinkService.simulation.start(request).then((info) => {
     if (!info) return;
+    if (joins) {
+      const count = seedLinkService.simulation.list().length;
+      console.log(`[Terminal CLI] Se suma a las que ya corren (simulación ${info.number}, código ${info.code}): van ${count} a la vez. sim stop las termina todas; sim stop ${info.number}, solo esta.`);
+      return;
+    }
     console.log(info.past
       ? `[Terminal CLI] Los monitores arrancan 15 s antes del sismo, con el reloj y el historial de esa fecha. Para terminar: sim stop`
       : `[Terminal CLI] El sismo ocurre en 2 s. Para terminar: sim stop`);
     if (info.tsunami) console.log(`[Terminal CLI] Este sismo genera un tsunami: la simulación sigue con su alerta hasta que se cancela.`);
   }).catch((err) => console.warn(`[Terminal CLI] No se pudo iniciar la simulación: ${err.message}`));
+}
+
+/** Las simulaciones que corren a la vez, con su número y el código de su sismo */
+function printSimulations(): void {
+  const list = seedLinkService.simulation.list();
+  if (list.length === 0) return;
+  console.log(`\n[Terminal CLI] Simulaciones en curso: ${list.length}`);
+  for (const info of list) {
+    const kind = info.replay ? 'reproducción' : info.tsunami ? 'con tsunami' : 'simulación';
+    console.log(`   ${info.number}. Código: [${info.code}] | M ${info.magnitude} | ${info.location} | ${info.depth} km | ${formatMexicoTime(info.originMs)} | ${kind}`);
+  }
+  console.log(`   💡 sim stop termina todas; sim stop <número>, solo una. cancel <código> la cancela como un sismo real.`);
 }
 
 /** Lista numerada de los sismos severos desde 2010 (con filtro opcional: año, lugar o "tsunami") */
@@ -210,10 +231,9 @@ try {
         case 'cancelar':
         case 'descartar': {
           const targetId = argStr.trim() || undefined;
-          // Durante una simulación, "cancel" sin código la cancela: su sismo queda en los monitores como cancelado,
-          // igual que un sismo real, y no se toca nada más
-          if (!targetId && seedLinkService.simulation.stop('cancelled')) break;
-          seedLinkService.simulation.stop();
+          // Las simulaciones se cancelan como un sismo real: su sismo queda en los monitores como cancelado y no se
+          // toca nada más. Sin código, todas; con el código de su sismo (o su número), solo esa
+          if (seedLinkService.simulation.cancel(targetId) > 0) break;
           console.log(`\n[Terminal CLI] 🛑 Ejecutando cancelación de sismo${targetId ? ` [${targetId}]` : ' activo'}...`);
           const result = seedLinkService.cancelActiveEarthquake(targetId);
           console.log(`[Terminal CLI] 🔔 Resultado: ${result.message}`);
@@ -237,13 +257,22 @@ try {
             });
             console.log(`   💡 Para cancelar uno escribe: cancel <ID> (ejemplo: cancel ${active[0].displayId})`);
           }
+          printSimulations();
           break;
         }
 
         case 'sim':
         case 'simular': {
           if (/^(stop|detener|parar|fin|terminar)$/i.test(args[0] || '')) {
-            if (!seedLinkService.simulation.stop()) console.log(`[Terminal CLI] No hay ninguna simulación en curso.`);
+            // "sim stop" termina todas; "sim stop 2" (o con el código de su sismo), solo esa
+            const key = args.slice(1).join(' ');
+            const target = key ? seedLinkService.simulation.find(key) : null;
+            if (key && !target) console.log(`[Terminal CLI] No hay una simulación "${key}" en curso. Escribe sim para ver las que corren.`);
+            else if (!seedLinkService.simulation.stop('stopped', target?.id)) console.log(`[Terminal CLI] No hay ninguna simulación en curso.`);
+            break;
+          }
+          if (!args[0] && seedLinkService.simulation.list().length > 0) {
+            printSimulations();
             break;
           }
           if (/^(lista|list|catalogo|catálogo|sismos)$/i.test(args[0] || '')) {
@@ -272,7 +301,8 @@ try {
         case 'reproducir':
         case 'repetir': {
           if (/^(stop|detener|parar|fin|terminar)$/i.test(args[0] || '')) {
-            if (!seedLinkService.simulation.stop()) console.log(`[Terminal CLI] No hay ninguna reproducción en curso.`);
+            const replay = seedLinkService.simulation.list().find((info) => info.replay);
+            if (!replay || !seedLinkService.simulation.stop('stopped', replay.id)) console.log(`[Terminal CLI] No hay ninguna reproducción en curso.`);
             break;
           }
           if (!args[0] || /^(lista|list)$/i.test(args[0])) {
@@ -299,10 +329,19 @@ try {
           break;
         }
 
+        case 'info':
+        case 'aviso': {
+          // Mensaje bajo el reloj de los monitores, que el narrador lee: info <mensaje> [duración] [color]
+          console.log(`\n[Terminal CLI] ${infoCommand(args, seedLinkService.info)}`);
+          break;
+        }
+
         case 'tsunami': {
           if (args[0]?.toLowerCase() === 'stop') {
             seedLinkService.tsunami.stopDrill();
-            if (seedLinkService.simulation.info?.tsunami) seedLinkService.simulation.stop();
+            for (const info of seedLinkService.simulation.list()) {
+              if (info.tsunami) seedLinkService.simulation.stop('stopped', info.id);
+            }
             console.log(`\n[Terminal CLI] Simulacro de tsunami terminado.`);
           } else if (args.length === 0) {
             seedLinkService.tsunami.startDrill();
@@ -368,6 +407,8 @@ try {
           console.log(`  sim stop            - Termina la simulación`);
           console.log(`  alerta [duracion]   - Emite la Alerta Sísmica`);
           console.log(`  alerta stop         - Detiene la Alerta Sísmica`);
+          console.log(`  info <mensaje> [duración] [color] - Mensaje bajo el reloj de los monitores, leído por el narrador`);
+          console.log(`                        ej: info Mantenimiento a las 10 pm 5m azul   (info stop lo quita)`);
           console.log(`  tsunami [stop]      - Inicia o termina un simulacro de tsunami (boletines reales de 2026)`);
           console.log(`  tsunami <mag> <lat lon> [prof] [fecha hora] - Simula un sismo en el mar con su tsunami`);
           console.log(`  tsunami lista       - Sismos severos desde 2010 que generarían un tsunami (tsunami #12)`);
