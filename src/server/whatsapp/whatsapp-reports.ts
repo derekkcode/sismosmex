@@ -57,6 +57,38 @@ ${CHANNEL_HELP}
   whatsapp desvincular  - Cierra la sesión de WhatsApp
 Por WhatsApp se escriben igual, sin la palabra whatsapp: en el chat del número consigo mismo o desde un administrador.`;
 
+// La misma lista para WhatsApp: por secciones, con cada comando como se escribe en el chat (sin "whatsapp" delante)
+const CHAT_HELP = `*Comandos* (escríbelos tal cual)
+
+*Sismos*
+• \`sismos\` — los sismos en curso y los últimos, con su código
+• \`cancelar [código]\` — cancela un sismo en curso; sin código, el único en curso o la simulación (\`cancelar todos\` cancela todos). Suena la desconfirmación y, si ya se reportó, los grupos reciben una corrección
+• \`borrar [código]\` — lo quita del historial, sin sonido ni mensajes (\`borrar todo\` vacía el historial)
+• \`alerta [segundos]\` — hace sonar la alerta sísmica en los monitores conectados (45 s si no pones cuántos); \`alerta stop\` la detiene. No llega a los grupos ni al canal
+
+*Reportes en los grupos*
+• \`activar\` / \`pausar\` — empieza o deja de enviar los reportes y las alertas de tsunami
+• \`magnitud [m]\` — magnitud mínima que se reporta (ej. \`magnitud 4.5\`)
+• \`grupos\` — lista los grupos del número
+• \`grupo [n]\` — elige hasta 3 grupos (ej. \`grupo 1 4 5\`)
+• \`grupo prueba [n]\` — elige el grupo de prueba (\`grupo prueba quitar\` lo quita)
+• \`prueba\` / \`prueba tsunami\` — envía un reporte o una alerta de tsunami de prueba
+
+*Canal*
+• \`canal [enlace]\` — elige el canal con su enlace
+• \`canal activar\` / \`canal pausar\` — publica o deja de publicar (\`canal quitar\` lo olvida)
+• \`canal magnitud [m]\` — magnitud mínima del canal (0: todos los sismos)
+• \`canal prueba\` — publica un reporte de prueba
+
+*Número*
+• \`estado\` o \`ayuda\` — muestra este mensaje
+• \`admins\` — quién puede dar comandos
+• \`admin agregar [número]\` / \`admin quitar [número]\`
+• \`desvincular\` — cierra la sesión de WhatsApp`;
+
+// En las respuestas por WhatsApp los ejemplos van sin la palabra "whatsapp" ("whatsapp canal prueba" → "canal prueba")
+const CONSOLE_PREFIX = new RegExp(`\\bwhatsapp (?=(${CHAT_ACTIONS.join('|')})\\b)`, 'g');
+
 /** En Railway la sesión va en el volumen del servicio, para que no se pierda al actualizar */
 export function defaultWhatsAppDir(env: NodeJS.ProcessEnv = process.env): string {
   if (env.WHATSAPP_DIR) return env.WHATSAPP_DIR;
@@ -334,19 +366,22 @@ export class WhatsAppReports {
         await this.client.unlink();
         return '[WhatsApp] Número desvinculado.';
 
-      case '':
-        return [
-          `[WhatsApp] Estado: ${this.client.status}${this.client.linkedNumber ? ` (número ${this.client.linkedNumber})` : ''}`,
-          `  Grupos: ${this.groupNames || 'sin elegir'}`,
-          `  Grupo de prueba: ${this.state.testGroup?.name ?? 'ninguno (las pruebas llegan a quien las pide)'}`,
-          `  Canal: ${this.state.channel ? `${this.state.channel.name} (${this.state.channel.enabled ? 'publicando' : 'en pausa'})` : 'sin elegir'}`,
-          `  Administradores: ${this.admins.length}`,
-          `  Reportes: ${this.state.enabled ? `activados desde M ${this.state.minMagnitude}, y alertas de tsunami` : 'en pausa'}`,
-          HELP,
-        ].join('\n');
+      case '': {
+        const status = [
+          ['Grupos', this.groupNames || 'sin elegir'],
+          ['Grupo de prueba', this.state.testGroup?.name ?? 'ninguno (las pruebas llegan a quien las pide)'],
+          ['Canal', this.state.channel ? `${this.state.channel.name} (${this.state.channel.enabled ? 'publicando' : 'en pausa'})` : 'sin elegir'],
+          ['Administradores', String(this.admins.length)],
+          ['Reportes', this.state.enabled ? `activados desde M ${this.state.minMagnitude}, y alertas de tsunami` : 'en pausa'],
+        ];
+        const connection = `${this.client.status}${this.client.linkedNumber ? ` (número ${this.client.linkedNumber})` : ''}`;
+        // Por WhatsApp: el estado en viñetas y la lista de comandos por secciones
+        if (chat) return [`[WhatsApp] *Estado:* ${connection}`, ...status.map(([label, value]) => `• ${label}: ${value}`), '', CHAT_HELP].join('\n');
+        return [`[WhatsApp] Estado: ${connection}`, ...status.map(([label, value]) => `  ${label}: ${value}`), HELP].join('\n');
+      }
 
       default:
-        return `[WhatsApp] No entendí "${action}". Los comandos son:\n${HELP}`;
+        return `[WhatsApp] No entendí "${action}". Los comandos son:\n${chat ? `\n${CHAT_HELP}` : HELP}`;
     }
   }
 
@@ -526,7 +561,7 @@ export class WhatsAppReports {
     if (!command) return;
     const { action, values } = command;
     console.log(`[WhatsApp] Comando por WhatsApp${fromAdmin ? ' de un administrador' : ''}: ${action}`);
-    const reply = (answer: string) => this.client.send(chat, { text: answer.replace(/^\[WhatsApp\]/, '[SismosMex]') });
+    const reply = (answer: string) => this.client.send(chat, { text: answer.replace(/^\[WhatsApp\]/, '[SismosMex]').replace(CONSOLE_PREFIX, '') });
     try {
       if (action === 'vincular') return await reply('[WhatsApp] Este número ya está vinculado.');
       // Después de desvincular ya no se puede responder

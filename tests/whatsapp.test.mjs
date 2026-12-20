@@ -445,3 +445,29 @@ test('solo los administradores dan comandos por WhatsApp, y la prueba puede ir a
   t.after(() => delete process.env.WHATSAPP_ADMINS);
   assert.equal(reports.isAdmin('5215500000003'), true, 'también los de la variable WHATSAPP_ADMINS');
 });
+
+test('por WhatsApp la lista de comandos va por secciones y sin la palabra whatsapp', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sismosmex-wa-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const output = [];
+  t.mock.method(console, 'log', (line) => output.push(line));
+  const reports = new WhatsAppReports(dir);
+  const sent = [];
+  reports.client.send = async (_jid, { text }) => sent.push(text);
+  await reports.chatCommand('ayuda', 'yo@lid');
+  await reports.chatCommand('canal', 'yo@lid');
+  const [help, channel] = sent;
+
+  assert.match(help, /^\[SismosMex\] \*Estado:\* /, 'empieza con la marca del bot: no se lee como comando');
+  assert.equal(parseChatCommand(help), null);
+  for (const section of ['*Sismos*', '*Reportes en los grupos*', '*Canal*', '*Número*']) assert.ok(help.includes(section), section);
+  assert.ok(help.indexOf('`cancelar [código]`') < help.indexOf('`activar`'), 'los comandos de sismos van primero');
+  assert.match(help, /`alerta \[segundos\]`/);
+  assert.doesNotMatch(help, /whatsapp (vincular|grupos|cancelar|alerta)|`vincular/, 'sin "whatsapp" delante, y sin vincular (ya está vinculado)');
+  assert.doesNotMatch(channel, /whatsapp canal/);
+  assert.match(channel, /canal \[enlace\]/);
+
+  // En la consola del servidor sigue la lista de siempre, con "whatsapp" delante
+  await reports.command([], []);
+  assert.match(output.at(-1), /whatsapp cancelar \[código\]/);
+});
