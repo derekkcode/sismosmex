@@ -372,3 +372,20 @@ test('la simulación usa todas las estaciones de México, aunque no transmitan; 
   assert.equal(stations[0].elevationM, 1500);
   assert.equal(stations[1].delaySec, undefined, 'la que no transmite usa un retraso típico');
 });
+
+test('cancelar una simulación avisa a los monitores que fue cancelada', async () => {
+  const sent = [];
+  const logs = [];
+  const simulation = new QuakeSimulation({
+    broadcast: (message) => sent.push(message),
+    stations: () => ringStations(16.85, -99.9),
+    historyBefore: async () => null,
+    now: () => NOW,
+    log: (line) => logs.push(line),
+  });
+  const info = await simulation.start({ magnitude: 6, latitude: 16.85, longitude: -99.9, depth: 15, originMs: null }, { autoRun: false });
+  assert.equal(simulation.stop('cancelled'), true);
+  assert.deepEqual(sent.at(-1), { type: 'simulation_end', id: info.id, reason: 'cancelled', serverTime: NOW });
+  assert.match(logs.at(-1), /Cancelada/);
+  assert.equal(simulation.stop('cancelled'), false, 'sin simulación no hay nada que cancelar');
+});

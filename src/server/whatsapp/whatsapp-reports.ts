@@ -520,7 +520,7 @@ export class WhatsAppReports {
     const note = 'Sonó la desconfirmación en los monitores; si ya se había reportado a los grupos, les llega una corrección.';
     if (!code || all) {
       const stopped = this.quakeControl.stopSimulation();
-      if (active.length === 0) return stopped ? '[WhatsApp] Simulación terminada.' : '[WhatsApp] No hay sismos en curso. Para quitar uno del historial: borrar [código] (los códigos los da "sismos").';
+      if (active.length === 0) return stopped ? '[WhatsApp] Simulación cancelada: en los monitores su sismo aparece como cancelado.' : '[WhatsApp] No hay sismos en curso. Para quitar uno del historial: borrar [código] (los códigos los da "sismos").';
       if (active.length > 1 && !all) return ['[WhatsApp] Hay varios sismos en curso; escribe cuál (o "cancelar todos"):', ...active.map(quakeLine)].join('\n');
       return `[WhatsApp] ${this.quakeControl.cancel(all ? undefined : active[0].id).message} ${note}`;
     }

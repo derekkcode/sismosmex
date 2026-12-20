@@ -210,6 +210,9 @@ try {
         case 'cancelar':
         case 'descartar': {
           const targetId = argStr.trim() || undefined;
+          // Durante una simulación, "cancel" sin código la cancela: su sismo queda en los monitores como cancelado,
+          // igual que un sismo real, y no se toca nada más
+          if (!targetId && seedLinkService.simulation.stop('cancelled')) break;
           seedLinkService.simulation.stop();
           console.log(`\n[Terminal CLI] 🛑 Ejecutando cancelación de sismo${targetId ? ` [${targetId}]` : ' activo'}...`);
           const result = seedLinkService.cancelActiveEarthquake(targetId);

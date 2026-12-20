@@ -503,3 +503,28 @@ test('en un sismo real, las estaciones lejanas que alcanza la P antes que el fre
   assert.deepEqual(shake(at('D', 30), 5), [5], 'una intensidad mayor sí pulsa');
   assert.deepEqual(shake(at('LEJOS', 1500), 2), [], 'muy lejos de la onda y sola: es su ruido, no pulsa');
 });
+
+test('una simulación cancelada deja su sismo como cancelado, igual que uno real', () => {
+  const manager = createManager();
+  const dismissed = [];
+  const cleared = [];
+  manager.engine.dismissActiveEvent = (id) => dismissed.push(id);
+  manager.engine.clearActiveEvent = (id) => cleared.push(id);
+  manager.engine.clearScenario = () => {};
+  manager.engine.setCandidateEstimate = () => {};
+  const simulated = { id: 'sim-1', scenarioDriven: true };
+  const real = { id: 'eq-real' };
+
+  manager.simulation = { id: 'sim-1' };
+  manager.engine.state.activeEvents = [simulated, real];
+  manager.handleWsMessage({ type: 'simulation_end', id: 'sim-1', reason: 'cancelled' });
+  assert.deepEqual(dismissed, ['sim-1'], 'tarjeta en gris con "Cancelado"');
+  assert.deepEqual(cleared, [], 'el sismo real no se toca');
+
+  // Terminada o detenida de otra forma, su sismo solo se quita
+  manager.simulation = { id: 'sim-2' };
+  manager.engine.state.activeEvents = [{ id: 'sim-2', scenarioDriven: true }];
+  manager.handleWsMessage({ type: 'simulation_end', id: 'sim-2', reason: 'stopped' });
+  assert.deepEqual(cleared, ['sim-2']);
+  assert.deepEqual(dismissed, ['sim-1']);
+});

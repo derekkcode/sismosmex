@@ -830,15 +830,17 @@ export class QuakeSimulation {
   }
 
   /** Termina la simulación y regresa los monitores a su reloj e historial reales */
-  stop(reason: 'stopped' | 'finished' | 'replaced' | 'real' | 'not-detected' = 'stopped'): boolean {
-    if (reason === 'stopped') this.startToken++;
+  /** `cancelled`: la cancelaron con "cancel" (consola) o "cancelar" (WhatsApp); los monitores la muestran como cancelada */
+  stop(reason: 'stopped' | 'finished' | 'replaced' | 'real' | 'not-detected' | 'cancelled' = 'stopped'): boolean {
+    if (reason === 'stopped' || reason === 'cancelled') this.startToken++;
     const active = this.active;
     if (!active) return false;
     if (active.timer) clearInterval(active.timer);
     this.active = null;
     if (active.tsunami || active.info.tsunami) this.deps.tsunami?.(null);
     this.deps.broadcast({ type: 'simulation_end', id: active.info.id, reason, serverTime: this.now() });
-    if (reason !== 'replaced') this.log(reason === 'finished' ? 'Terminó. Los monitores regresan a la hora real.' : 'Detenida. Los monitores regresan a la hora real.');
+    const ended = reason === 'finished' ? 'Terminó' : reason === 'cancelled' ? 'Cancelada: los monitores muestran su sismo como cancelado' : 'Detenida';
+    if (reason !== 'replaced') this.log(`${ended}. Los monitores regresan a la hora real.`);
     return true;
   }
 

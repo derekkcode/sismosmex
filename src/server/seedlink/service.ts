@@ -196,7 +196,7 @@ export class SeedLinkService {
     this.whatsapp.quakeControl = {
       active: () => this.detector.getActiveEarthquakes(),
       history: () => this.detector.getEarthquakeHistory(),
-      stopSimulation: () => this.simulation.stop(),
+      stopSimulation: () => this.simulation.stop('cancelled'),
       cancel: (code) => this.cancelActiveEarthquake(code),
       remove: (code) => this.removeEarthquakeFromHistory(code),
       clearAll: () => {

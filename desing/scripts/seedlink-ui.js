@@ -556,7 +556,8 @@ export class SeedLinkUIManager {
       return;
     }
     if (msg.type === 'simulation_end') {
-      if (this.simulation && this.simulation.id === msg.id) this.endSimulation();
+      // Cancelada con "cancel" o "cancelar": su sismo queda como cancelado, igual que uno real
+      if (this.simulation && this.simulation.id === msg.id) this.endSimulation({ cancelled: msg.reason === 'cancelled' });
       return;
     }
     // El servidor adelantó el reloj simulado (al terminar el sismo, a 10 s de la alerta de tsunami)
@@ -1328,7 +1329,7 @@ export class SeedLinkUIManager {
   }
 
   /** Sale de la simulación: hora real, estaciones en vivo e historial real */
-  endSimulation({ reloadHistory = true } = {}) {
+  endSimulation({ reloadHistory = true, cancelled = false } = {}) {
     if (!this.simulation) return;
     const wasReplay = Boolean(this.simulation.replay);
     this.simulation = null;
@@ -1336,7 +1337,10 @@ export class SeedLinkUIManager {
     this.engine.clearScenario();
     for (const quake of [...(this.engine.state?.activeEvents ?? [])]) {
       // De una reproducción, todos sus sismos (llegan como reales); de una simulación, los del escenario
-      if (wasReplay || quake.scenarioDriven) this.engine.clearActiveEvent(quake.id);
+      if (!wasReplay && !quake.scenarioDriven) continue;
+      // Cancelada: su tarjeta queda en gris con "Cancelado", con la desconfirmación y el narrador
+      if (cancelled) this.engine.dismissActiveEvent(quake.id);
+      else this.engine.clearActiveEvent(quake.id);
     }
     this.engine.setCandidateEstimate(null);
     if (wasReplay) {
