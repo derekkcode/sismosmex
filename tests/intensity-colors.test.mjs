@@ -105,7 +105,7 @@ test('cada intensidad suena con su archivo: VIII o más con mm_9_10', () => {
 
   const engine = createEngine();
   engine.setCandidateEstimate({ lat: 16.9, lon: -99.6, elapsedMs: 20_000 }); // el posible sismo que ya ubicó el servidor
-  let now = 0;
+  let now = performance.now(); // siempre adelante del reloj real, aunque la prueba arranque lento
   const shake = (code, lat, intensity) => {
     engine.checkAndTriggerStationIntensityPulse({ code, fullCode: `IG.${code}`, network: 'IG', lat, lon: -99.6, staLtaRatio: 8, triggered: true }, intensity, 30);
     engine.firePendingPulses(now += 1500);
@@ -127,7 +127,7 @@ test('cada intensidad suena con su archivo: VIII o más con mm_9_10', () => {
 
 test('en un sismo real, el pulso de una estación lejana no pasa de lo que muestra su insignia', () => {
   const engine = createEngine();
-  let now = 0;
+  let now = performance.now(); // siempre adelante del reloj real, aunque la prueba arranque lento
   const realNow = Date.now();
   engine.triggerEvent({ id: 'real-c', status: 'CONFIRMED', latitude: 16.8, longitude: -99.6, depth: 15, magnitude: 4.1, timeEpoch: realNow - 20_000, isAlert: false }, 20_000);
   const far = { code: 'LEJ', fullCode: 'IG.LEJ', network: 'IG', lat: 19.4, lon: -99.1, staLtaRatio: 9, triggered: true };

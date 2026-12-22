@@ -160,6 +160,17 @@ export function frontRadiusKm(elapsedSec, depthKm, phase = 'P') {
   return (lo + hi) / 2;
 }
 
+/**
+ * Cuánto lleva la onda S del camino a la superficie (0 - 1), contado desde que salió la P; nulo si la P todavía no sale
+ * o si la S ya salió. En un sismo profundo pasan varios segundos entre las dos
+ */
+export function sWaveAscent(elapsedSec, depthKm) {
+  const pSec = calculateTravelTime1D(0.1, depthKm, 'P');
+  const sSec = calculateTravelTime1D(0.1, depthKm, 'S');
+  if (!(elapsedSec > pSec) || elapsedSec >= sSec) return null;
+  return (elapsedSec - pSec) / (sSec - pSec);
+}
+
 /** Generador pseudoaleatorio con semilla (mulberry32): la misma simulación sale igual cada vez */
 export function seededRandom(seed) {
   let state = Math.floor(seed * 0xffffffff) >>> 0;

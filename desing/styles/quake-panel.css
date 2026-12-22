@@ -136,6 +136,23 @@
   margin: 10px 0 8px;
 }
 
+/* Sismo profundo: intensidad desconocida */
+.quake-intensity.is-unknown {
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  background: #6a696f;
+  font-size: 1.5rem;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.quake-intensity.is-unknown b {
+  font-size: 1.95rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
 .quake-intensity-label {
   flex: 1;
   display: flex;

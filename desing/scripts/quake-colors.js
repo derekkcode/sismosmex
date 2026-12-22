@@ -92,6 +92,19 @@ export function eventMaxIntensity(ev) {
   return Math.min(10, Math.max(estimatedIntensity(ev), Math.round(Number(ev?.observedMaxInt) || 0)));
 }
 
+/** Desde esta intensidad un sismo es fuerte */
+export const STRONG_INTENSITY = 6;
+/** Desde esta profundidad (km) la intensidad no se puede estimar bien, como en los avisos japoneses */
+export const DEEP_QUAKE_KM = 150;
+
+/**
+ * Sismo profundo en curso: su intensidad máxima se da como desconocida. Deja de serlo si las estaciones ya midieron una
+ * sacudida fuerte o con el reporte final
+ */
+export function isIntensityUnknown(ev) {
+  return Number(ev?.depth) >= DEEP_QUAKE_KM && !ev.isLocked && !ev.finalized && Math.round(Number(ev.observedMaxInt) || 0) < STRONG_INTENSITY;
+}
+
 function magnitudeLimitedIntensity(ev) {
   const limits = [[7.8, 9], [7.2, 8], [6.5, 7], [5.8, 6], [5, 5], [4.2, 4], [3.4, 3], [2.6, 2]];
   const limit = limits.find(([mag]) => ev.mag >= mag)?.[1] ?? 1;

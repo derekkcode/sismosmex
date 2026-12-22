@@ -948,7 +948,7 @@ export class SeismicNarratorClient {
       return;
     }
     if (kind !== 'final' && kind !== 'ssn') {
-      this.speak(t('narr.eew.first', { region, intensity }), { category: 'boletin', shareKey: `eew:${id}`, shareWindowMs: 60000 });
+      this.speak(t(event.intensityUnknown ? 'narr.eew.deep' : 'narr.eew.first', { region, intensity }), { category: 'boletin', shareKey: `eew:${id}`, shareWindowMs: 60000 });
       return;
     }
 

@@ -12,13 +12,11 @@
  */
 import { t, formatEventDate, localizedPlace } from './i18n.js';
 import { formatIntensity } from './display-settings.js';
-import { depthColor, estimatedIntensity, eventMaxIntensity, magnitudeColor, panelTheme } from './quake-colors.js';
+import { depthColor, estimatedIntensity, eventMaxIntensity, isIntensityUnknown, magnitudeColor, panelTheme, STRONG_INTENSITY } from './quake-colors.js';
 
-export { depthColor, estimatedIntensity, eventMaxIntensity, magnitudeColor, panelTheme };
+// Desde STRONG_INTENSITY el encabezado del sismo pasa de amarillo a rojo con franjas, dice "Sismo fuerte" y suena meow2.mp3
+export { depthColor, estimatedIntensity, eventMaxIntensity, magnitudeColor, panelTheme, STRONG_INTENSITY };
 
-// Desde esta intensidad Mercalli el encabezado del sismo pasa de amarillo a rojo con franjas
-// Desde aquí la tarjeta dice "Sismo fuerte" y suena meow2.mp3
-export const STRONG_INTENSITY = 6;
 const MAX_REGIONS = 8;
 
 export const escapeHtml = (text) =>
@@ -52,6 +50,16 @@ export function quakeCardHtml(ev, number = null, { cancelled = false } = {}) {
   const reportNumber = ev.reportNumber || 1;
   const report = ev.isLocked || ev.finalized ? t('activity.finalReport') : t('activity.report', { n: pad(reportNumber), num: reportNumber });
 
+  // Sismo profundo: su intensidad se da como desconocida y se avisa que puede sentirse fuerte lejos del epicentro
+  const unknown = isIntensityUnknown(ev);
+  const intensityBox = unknown
+    ? `<div class="quake-intensity is-unknown"><span>${t('activity.deepReason')}</span><b>${t('activity.intensityUnknown')}</b></div>`
+    : `<div class="quake-intensity" style="background: ${theme.bg}; color: ${theme.text};">
+          <div class="quake-intensity-label"><b>${t('activity.intensity')}</b><span>${t('activity.maxEstimated')}</span></div>
+          <div class="quake-intensity-num">${formatIntensity(intensity)}</div>
+        </div>`;
+  const advice = [isStrong && t('activity.adviceStrong'), unknown && t('activity.adviceDeep')].filter(Boolean).join(' ') || t('activity.advice');
+
   const overlay = cancelled
     ? `<div class="quake-cancel-overlay" role="status"><b>${t('activity.cancelledTitle')}</b><span>${t('activity.cancelledText')}</span></div>`
     : '';
@@ -66,15 +74,12 @@ export function quakeCardHtml(ev, number = null, { cancelled = false } = {}) {
       <div class="quake-card-body">
         <div class="quake-place">${escapeHtml(ev.location ? localizedPlace(ev.location) : t('activity.defaultLocation'))}</div>
         <div class="quake-time">${time} <small>${t('activity.localTime')}</small></div>
-        <div class="quake-intensity" style="background: ${theme.bg}; color: ${theme.text};">
-          <div class="quake-intensity-label"><b>${t('activity.intensity')}</b><span>${t('activity.maxEstimated')}</span></div>
-          <div class="quake-intensity-num">${formatIntensity(intensity)}</div>
-        </div>
+        ${intensityBox}
         ${metricHtml(t('sidebar.magnitude'), mag.toFixed(1), '', magnitudeColor(mag))}
         ${metricHtml(t('sidebar.depth'), depth, 'km', depthColor(depth))}
         <p class="quake-note">
           ${confirmed ? t('activity.confirmed', { level: ev.clusterLevel || 3 }) : t('activity.refining', { level: ev.clusterLevel || 1 })}<br>
-          ${t(isStrong ? 'activity.adviceStrong' : 'activity.advice')}
+          ${advice}
         </p>
       </div>
     </section>`;

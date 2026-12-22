@@ -17,12 +17,12 @@ import { regionFromPlace } from '/desing/scripts/narrator-client.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
 import { formatIntensity, getAutoZoomEnabled, isZeroIntensity, UI_FONT } from '/desing/scripts/display-settings.js';
 import { estimatedIntensity, STRONG_INTENSITY } from '/desing/scripts/quake-panel.js';
-import { eventMaxIntensity, INTENSITY_COLORS, intensityLevel, isSsnReport, ZERO_INTENSITY_COLOR } from '/desing/scripts/quake-colors.js';
+import { eventMaxIntensity, INTENSITY_COLORS, intensityLevel, isIntensityUnknown, isSsnReport, magnitudeColor, ZERO_INTENSITY_COLOR } from '/desing/scripts/quake-colors.js';
 import { intensitySoundId } from '/desing/scripts/audio-manager.js';
 import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
 import {
-  expectedPgaGal, frontRadiusKm, greatCircleKm, MAX_SCENARIO_DISTANCE_KM, MEXICO_VALLEY, P_AMPLITUDE_RATIO, shakingFraction,
+  expectedPgaGal, frontRadiusKm, greatCircleKm, MAX_SCENARIO_DISTANCE_KM, MEXICO_VALLEY, P_AMPLITUDE_RATIO, shakingFraction, sWaveAscent,
   stationArrival, valleyAmplification,
 } from '/desing/scripts/quake-scenario.js';
 import { monitorNow } from '/desing/scripts/sim-clock.js';
@@ -61,6 +61,9 @@ export function maxIntensityAtDistance(mag, distKm) {
 }
 
 export function hexToRgba(hex, alpha = 1.0) {
+  // Los colores de la magnitud y la profundidad vienen como rgb(r, g, b)
+  const rgb = /^rgb\((.+)\)$/.exec(hex || '');
+  if (rgb) return `rgba(${rgb[1]}, ${alpha})`;
   if (!hex || !hex.startsWith('#')) return `rgba(255, 38, 38, ${alpha})`;
   const clean = hex.slice(1);
   const r = parseInt(clean.slice(0, 2), 16) || 0;
@@ -117,6 +120,10 @@ function countryName(code, fallback) {
   }
 }
 
+// Relleno de la onda S: opacidad en el centro, a media distancia y en el borde. Es completo mientras el círculo mide
+// menos de `fullUntil` del alto del mapa, y del centro ya no queda nada en `gone`
+const S_WAVE_FILL = { center: 0.36, middle: 0.2, edge: 0.14, fullUntil: 0.25, gone: 0.6 };
+
 // Un epicentro se considera recalculado si se mueve al menos esta distancia (cerca de 1 km)
 const EPICENTER_STEP_DEG = 0.01;
 
@@ -143,8 +150,14 @@ const MOTION = { windowMs: 60000, linkKm: 300, waveMarginKm: 50, pnFactor: 1.35,
 const SSN_NARRATION_MAX_AGE_MS = 2 * 3600_000;
 
 const motionDistanceKm = (a, b) => Math.hypot(a.lat - b.lat, (a.lon - b.lon) * Math.cos((a.lat * Math.PI) / 180)) * 111;
+/**
+ * Hasta dónde se acepta que llegó cada onda al registrar las estaciones: lo que se dibuja o, en un sismo real, la
+ * distancia sin contar la profundidad, que es mayor. Así una profundidad mal estimada no deja fuera a ninguna estación
+ */
+const pReachKm = (ev) => Math.max(ev.pRadiusKm || 0, ev.pReachKm || 0);
+const sReachKm = (ev) => Math.max(ev.sRadiusKm || 0, ev.sReachKm || 0);
 /** true si la onda P de `ev` (un sismo o el posible sismo) ya alcanzó a la estación */
-const inMotionWave = (ev, station) => motionDistanceKm(ev, station) <= (ev.pRadiusKm || 0) * MOTION.pnFactor + MOTION.waveMarginKm;
+const inMotionWave = (ev, station) => motionDistanceKm(ev, station) <= pReachKm(ev) * MOTION.pnFactor + MOTION.waveMarginKm;
 
 // Pulso de la estación que registra un movimiento, o una intensidad mayor que las anteriores de ese movimiento
 const STATION_PULSE = { durationMs: 1200, alpha: 0.6, radiusKm: 65, minHeight: 0.06, maxHeight: 0.2, deferredMaxMs: 120000 }; // límites según el alto del mapa
@@ -1357,8 +1370,6 @@ export class SeismicMonitorEngine {
         lastReportTime: now,
         lastRefineTime: now,
         reportNumber: isNewDetection ? 1 : scenarioDriven ? (eventData.reportNumber || 1) : Math.max(1, Math.min(6, Math.floor(elapsedSec / 8) + 1)),
-        pRadiusKm: elapsedSec * 6.0,
-        sRadiusKm: elapsedSec * 3.5,
         pSpeedKm: 6.0,  // Velocidad de Onda P: ~6.0 km/s
         sSpeedKm: 3.5,  // Velocidad de Onda S: ~3.5 km/s
         status: isNewDetection ? 'PRELIMINARY' : (isConfirmed ? 'CONFIRMED' : 'PRELIMINARY'),
@@ -1371,6 +1382,7 @@ export class SeismicMonitorEngine {
         serverConfirmed: trustedServerPayload,
       };
 
+      this.advanceWaveFronts(activeEv, elapsedSec);
       this.state.activeEvents.push(activeEv);
     } else {
       activeEv.targetLat = targetLat;
@@ -1480,7 +1492,8 @@ export class SeismicMonitorEngine {
       // Como la alerta de la televisión japonesa: dónde fue y la intensidad máxima estimada (o, si ya llegó con su
       // reporte final, la información sísmica completa)
       const final = Boolean(ev.isLocked);
-      ev.narratedBulletin = { intensity: eventMaxIntensity(ev), at: Date.now(), final };
+      // La de un sismo profundo no se dice: queda en 0 para leerla si después se llega a conocer
+      ev.narratedBulletin = { intensity: isIntensityUnknown(ev) ? 0 : eventMaxIntensity(ev), at: Date.now(), final };
       setTimeout(() => this.narrateQuake(ev, final ? 'final' : 'eew'), 1100);
     }
   }
@@ -1497,6 +1510,7 @@ export class SeismicMonitorEngine {
       setTimeout(() => this.narrateQuake(ev, 'final'), 800);
       return;
     }
+    if (isIntensityUnknown(ev)) return;
     const intensity = eventMaxIntensity(ev);
     if (intensity <= last.intensity) return;
     ev.narratedBulletin = { ...last, intensity, at: Date.now() };
@@ -1531,6 +1545,7 @@ export class SeismicMonitorEngine {
       ...ev,
       region: this.epicenterRegion(ev),
       intensity: eventMaxIntensity(ev),
+      intensityUnknown: isIntensityUnknown(ev),
       tsunamiActive: (this.tsunamiAlerts || []).length > 0,
     }, kind);
   }
@@ -2344,7 +2359,7 @@ export class SeismicMonitorEngine {
         // Estaciones fuera del radio físico perceptible o donde la onda aún no llega no registran sacudida
         const isWithinPerceptibleZone = distKm <= maxPerceptibleRadiusKm;
 
-        if (distKm <= ev.sRadiusKm && isWithinPerceptibleZone) {
+        if (distKm <= sReachKm(ev) && isWithinPerceptibleZone) {
           // 1. LA ONDA S HA ALCANZADO LA ESTACIÓN (Sacudida Principal)
           if (!st.swaveHitTime) st.swaveHitTime = now;
 
@@ -2426,7 +2441,7 @@ export class SeismicMonitorEngine {
 
           if (effPga > maxPga) maxPga = effPga;
           if (effInt > maxInt) maxInt = effInt;
-        } else if (distKm <= ev.pRadiusKm && isWithinPerceptibleZone) {
+        } else if (distKm <= pReachKm(ev) && isWithinPerceptibleZone) {
           // 2. LA ONDA P HA ALCANZADO LA ESTACIÓN
           const pga = Math.max(0.04, expectedPgaGal(ev.mag, hypDistKm, ev.depth || 15) * P_AMPLITUDE_RATIO);
           const localInt = pgaToMercalli(pga);
@@ -2554,18 +2569,23 @@ export class SeismicMonitorEngine {
     this.updateStationColors(dt);
   }
 
-  /** Radios de los frentes de onda P y S de un sismo en curso a `elapsedS` segundos de su origen */
+  /**
+   * Frentes de onda P y S de un sismo en curso a `elapsedS` segundos de su origen, con el modelo de tiempos de viaje
+   * desde su profundidad: en uno profundo primero sale la P y, varios segundos después, la S (`sAscent` es lo que lleva
+   * del camino a la superficie)
+   */
   advanceWaveFronts(ev, elapsedS) {
-    if (ev.scenarioDriven) {
-      // Frentes desde el hipocentro estimado con el modelo de tiempos de viaje (la P se acelera al pasar al manto)
-      ev.pRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'P');
-      ev.sRadiusKm = frontRadiusKm(elapsedS, ev.depth, 'S');
-    } else {
-      // FÓRMULA OFICIAL DE FRENTES DE ONDA:
-      // Radio P = (Tiempo_actual - Tiempo_origen) * 6.0 km/s
-      // Radio S = (Tiempo_actual - Tiempo_origen) * 3.5 km/s
-      ev.pRadiusKm = elapsedS * ev.pSpeedKm;
-      ev.sRadiusKm = elapsedS * ev.sSpeedKm;
+    const given = Number(ev.depth ?? 10);
+    const depth = Number.isFinite(given) ? given : 10;
+    ev.pRadiusKm = frontRadiusKm(elapsedS, depth, 'P');
+    ev.sRadiusKm = frontRadiusKm(elapsedS, depth, 'S');
+    ev.sAscent = sWaveAscent(elapsedS, depth);
+    // Se confirma con la S ya en las estaciones: si todavía va subiendo, sus ondas se ven desde antes de confirmarse
+    if (ev.sAscent > 0) ev.wavesShown = true;
+    // En un sismo real las estaciones se registran con las distancias sin profundidad (6.0 y 3.5 km/s)
+    if (!ev.simulated) {
+      ev.pReachKm = elapsedS * ev.pSpeedKm;
+      ev.sReachKm = elapsedS * ev.sSpeedKm;
     }
   }
 
@@ -2873,9 +2893,11 @@ export class SeismicMonitorEngine {
       const boost = Math.max(0, maximum - SeismicMonitorEngine.expectedIntensityValue(ev.mag, depth, 0));
       const reachKm = SeismicMonitorEngine.feltReachKm(ev.mag, depth, boost);
       const src = { lat: ev.lat, lon: ev.lon, mag: ev.mag, depth, maximum, boost, reachKm };
-      if (reachKm > 0) sources.push(src);
+      // En un sismo profundo de intensidad desconocida solo se colorea lo que midieron las estaciones
+      const estimated = !isIntensityUnknown(ev);
+      if (estimated && reachKm > 0) sources.push(src);
       // El valle se colorea aunque quede fuera del alcance general del sismo
-      if (valleyIntensity(src, greatCircleKm(ev.lat, ev.lon, valleySpot.lat, valleySpot.lon)) >= visible) valleySources.push(src);
+      if (estimated && valleyIntensity(src, greatCircleKm(ev.lat, ev.lon, valleySpot.lat, valleySpot.lon)) >= visible) valleySources.push(src);
       for (const rec of Object.values(ev.recordedStations || {})) {
         const intensity = Number(rec.int);
         if (!Number.isFinite(rec.lat) || !Number.isFinite(rec.lon) || !(intensity >= visible)) continue;
@@ -2988,7 +3010,7 @@ export class SeismicMonitorEngine {
     if (this.activeMapRegion === 'japan') return '';
     return (this.state.activeEvents || [])
       .filter((ev) => ev.confirmed === true || ev.status === 'CONFIRMED')
-      .map((ev) => [ev.id, ev.lat, ev.lon, ev.mag, ev.depth, eventMaxIntensity(ev),
+      .map((ev) => [ev.id, ev.lat, ev.lon, ev.mag, ev.depth, eventMaxIntensity(ev), isIntensityUnknown(ev),
         ...Object.values(ev.recordedStations || {}).map((rec) => `${rec.code}:${rec.int}`)].join('|'))
       .join('#');
   }
@@ -3092,7 +3114,7 @@ export class SeismicMonitorEngine {
 
   /** Un sismo sin confirmar aún está estimando su epicentro: se anima en amarillo en lugar de mostrar la 'X' */
   static isEstimating(ev, now) {
-    return Boolean(ev) && ev.confirmed !== true && ev.status !== 'CONFIRMED' && now - ev.startTime < ESTIMATION.eventTimeoutMs;
+    return Boolean(ev) && ev.confirmed !== true && ev.status !== 'CONFIRMED' && !ev.wavesShown && now - ev.startTime < ESTIMATION.eventTimeoutMs;
   }
 
   /** Opacidad (0 - 1) de los círculos según el tiempo desde que comenzó la estimación */
@@ -3173,15 +3195,22 @@ export class SeismicMonitorEngine {
     ctx.restore();
   }
 
-  /** Color de la onda S según la intensidad máxima del evento en tiempo real (como en la foto de referencia) */
+  /**
+   * Color de la onda S según la intensidad máxima del evento en tiempo real (como en la foto de referencia); el de su
+   * magnitud si es un sismo profundo de intensidad desconocida
+   */
   getSWaveColor(ev) {
+    if (isIntensityUnknown(ev)) return magnitudeColor(ev.mag);
     const evInt = Math.max(1, Math.min(10, Math.round(
       ev.maxIntensity || this.state.highestIntensity || this.state.realtimeMaxInt || (ev.mag >= 7.5 ? 9 : ev.mag >= 6.8 ? 8 : ev.mag >= 6.0 ? 7 : ev.mag >= 5.2 ? 5 : ev.mag >= 4.2 ? 4 : ev.mag >= 3.0 ? 3 : 2)
     )));
     return getIntensityTheme(evInt).bg;
   }
 
-  /** Relleno tenue de la onda S: va debajo de las estaciones */
+  /**
+   * Relleno de la onda S, debajo de las estaciones: más fuerte en el centro cuando acaba de salir y, conforme crece, se
+   * apaga hasta quedar solo cerca del borde, para no ensuciar el color de los estados
+   */
   renderWaveShading(ctx, w, h, ev) {
     if (!ev || ev.lat === undefined || ev.lon === undefined) return;
     const { x: cx, y: cy } = this.geoToCanvas(ev.lon, ev.lat, w, h);
@@ -3189,12 +3218,13 @@ export class SeismicMonitorEngine {
     if (sRadPix <= 0) return;
 
     ctx.save();
-    // Relleno muy tenue, solo cerca del borde, para no ensuciar el color de los estados
     const sColor = this.getSWaveColor(ev);
-    const sGrad = ctx.createRadialGradient(cx, cy, Math.max(0, sRadPix * 0.15), cx, cy, sRadPix);
-    sGrad.addColorStop(0, hexToRgba(sColor, 0));
-    sGrad.addColorStop(0.65, hexToRgba(sColor, 0.02));
-    sGrad.addColorStop(1, hexToRgba(sColor, 0.14));
+    const { fullUntil, gone, center, middle, edge } = S_WAVE_FILL;
+    const strength = Math.max(0, Math.min(1, (gone - sRadPix / h) / (gone - fullUntil)));
+    const sGrad = ctx.createRadialGradient(cx, cy, 0, cx, cy, sRadPix);
+    sGrad.addColorStop(0, hexToRgba(sColor, center * strength));
+    sGrad.addColorStop(0.65, hexToRgba(sColor, 0.02 + (middle - 0.02) * strength));
+    sGrad.addColorStop(1, hexToRgba(sColor, edge));
     ctx.beginPath();
     ctx.arc(cx, cy, sRadPix, 0, Math.PI * 2);
     ctx.fillStyle = sGrad;
@@ -3241,15 +3271,6 @@ export class SeismicMonitorEngine {
     // 2. ONDA S (Frente Secundario: Círculo de color según la intensidad del sismo)
     if (sRadPix > 0) {
       const sColor = this.getSWaveColor(ev);
-
-      // Anillo de brillo exterior suave
-      ctx.beginPath();
-      ctx.arc(cx, cy, sRadPix, 0, Math.PI * 2);
-      ctx.strokeStyle = hexToRgba(sColor, 0.35);
-      ctx.lineWidth = 6.0;
-      ctx.stroke();
-
-      // Anillo principal de alta energía del color de la intensidad
       ctx.beginPath();
       ctx.arc(cx, cy, sRadPix, 0, Math.PI * 2);
       ctx.strokeStyle = sColor;
@@ -3267,8 +3288,36 @@ export class SeismicMonitorEngine {
 
     ctx.restore();
 
-    // 3. MARCADOR DE EPICENTRO: 'X' roja con blanco mientras el sismo está en curso (sin texto debajo)
+    // 3. La onda S todavía va subiendo: un anillo alrededor del epicentro se va llenando y, al completarse, sale su círculo
+    if (ev.sAscent > 0) this.drawSWaveAscent(ctx, cx, cy, ev.sAscent, this.getSWaveColor(ev));
+
+    // 4. MARCADOR DE EPICENTRO: 'X' roja con blanco mientras el sismo está en curso (sin texto debajo)
     this.drawEpicenterX(ctx, cx, cy, true, EPICENTER_X.detection);
+  }
+
+  /** Largo de los brazos de la 'X' del epicentro, en pixeles */
+  epicenterArm() {
+    return Math.max(12, Math.round(15 * Math.pow(this.zoom, 0.14)));
+  }
+
+  /**
+   * Avance de la onda S hacia la superficie en un sismo profundo, como en los monitores japoneses: un arco con contorno
+   * blanco que se llena en el sentido del reloj desde arriba. No parpadea con la 'X'
+   * @param {number} progress 0 - 1
+   */
+  drawSWaveAscent(ctx, cx, cy, progress, color) {
+    const armLen = this.epicenterArm();
+    const start = -Math.PI / 2;
+    ctx.save();
+    ctx.lineCap = "round";
+    for (const [style, width] of [[EPICENTER_X.edge, armLen * 0.5 + 2], [EPICENTER_X.detection, armLen * 0.5], [color, armLen * 0.28]]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, armLen * 1.33, start, start + Math.PI * 2 * Math.min(1, progress));
+      ctx.strokeStyle = style;
+      ctx.lineWidth = width;
+      ctx.stroke();
+    }
+    ctx.restore();
   }
 
   /**
@@ -3283,7 +3332,7 @@ export class SeismicMonitorEngine {
     ctx.save();
     ctx.translate(cx, cy);
 
-    const armLen = Math.max(12, Math.round(15 * Math.pow(this.zoom, 0.14)));
+    const armLen = this.epicenterArm();
     const outlineWidth = armLen * 0.8;
     const redWidth = outlineWidth * 0.42;
     const arms = () => {
@@ -4609,7 +4658,7 @@ export class SeismicMonitorEngine {
           const scenarioDriven = Boolean(ev.scenarioDriven && this.scenario);
           // Zona donde se estima que el sismo se sentirá, según su magnitud
           const feltRadiusKm = Math.min(1500, Math.max(30, 25 * Math.pow(1.85, (ev.mag || 3.8) - 2.5)));
-          const pWaveReached = distKm <= (ev.pRadiusKm || 0) + 15.0;
+          const pWaveReached = distKm <= pReachKm(ev) + 15.0;
           const maxPerceptibleRadiusKm = scenarioDriven ? Infinity : feltRadiusKm;
           const waveArrived = scenarioDriven || pWaveReached;
 
@@ -4782,7 +4831,7 @@ export class SeismicMonitorEngine {
         const distKm = Math.hypot(dLat, dLon);
         const maxNearRadiusKm = Math.max(120, Math.min(600, (ev.mag - 2.5) * 110));
         const isNear = distKm <= maxNearRadiusKm;
-        const isWaveHit = Boolean(st.swaveHitTime > 0) || distKm <= (ev.sRadiusKm + 30);
+        const isWaveHit = Boolean(st.swaveHitTime > 0) || distKm <= sReachKm(ev) + 30;
         const stRatio = Number(st.staLtaRatio || (st.staLta && st.staLta.ratio) || 1.0);
         const hasRealSignal = SeismicMonitorEngine.isSeismicMotion(st.pga || 0, stRatio, Boolean(st.triggered), isAm, isIG, isSV);
 

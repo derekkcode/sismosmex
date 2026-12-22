@@ -18,6 +18,7 @@ const engineSource = (await readFile(path.resolve('desing', 'scripts', 'monitor-
 const { SeismicMonitorEngine, isTsunamiBlinkVisible, TSUNAMI_BLINK } = await import(asModuleUrl(engineSource));
 const { eventMaxIntensity, ZERO_INTENSITY_COLOR } = await import(`${scriptsUrl}quake-colors.js`);
 const { quakeCardHtml } = await import(`${scriptsUrl}quake-panel.js`);
+const { frontRadiusKm } = await import(`${scriptsUrl}quake-scenario.js`);
 const uiSource = (await readFile(path.resolve('desing', 'scripts', 'seedlink-ui.js'), 'utf8'))
   .replaceAll("from './", `from '${scriptsUrl}`);
 const { SeedLinkUIManager } = await import(asModuleUrl(uiSource));
@@ -458,7 +459,7 @@ test('simultaneous quakes all move their waves, each one has its card and each o
   // Las ondas del primero siguen avanzando aunque ya no sea el más reciente
   engine.updateSimulation(0.1);
   const radius = first.pRadiusKm;
-  assert.ok(radius >= 180 && radius < 190, `P a 30 s: ${radius} km`);
+  assert.ok(Math.abs(radius - frontRadiusKm(30, 15, 'P')) < 2, `P a 30 s: ${radius} km`);
   first.startTime -= 10_000;
   engine.updateSimulation(0.1);
   assert.ok(first.pRadiusKm >= radius + 60, `P a 40 s: ${first.pRadiusKm} km`);
