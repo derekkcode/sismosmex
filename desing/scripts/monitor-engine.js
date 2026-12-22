@@ -15,7 +15,7 @@
 import { SeismicAudioManager } from '/desing/scripts/audio-manager.js';
 import { regionFromPlace } from '/desing/scripts/narrator-client.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
-import { formatIntensity, getAutoZoomEnabled, isZeroIntensity, UI_FONT } from '/desing/scripts/display-settings.js';
+import { formatIntensity, getAutoZoomEnabled, isZeroIntensity, PHONE_QUERY, UI_FONT } from '/desing/scripts/display-settings.js';
 import { estimatedIntensity, STRONG_INTENSITY } from '/desing/scripts/quake-panel.js';
 import { eventMaxIntensity, INTENSITY_COLORS, intensityLevel, isIntensityUnknown, isSsnReport, magnitudeColor, ZERO_INTENSITY_COLOR } from '/desing/scripts/quake-colors.js';
 import { intensitySoundId } from '/desing/scripts/audio-manager.js';
@@ -608,7 +608,7 @@ export class SeismicMonitorEngine {
   }
 
   getDefaultZoom() {
-    return window.matchMedia('(max-width: 768px)').matches ? 1.3 : 1.0;
+    return window.matchMedia(PHONE_QUERY).matches ? 1.3 : 1.0;
   }
 
   recenter() {

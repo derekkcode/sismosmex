@@ -34,6 +34,8 @@ const BLOCKED_RETRY_MAX_AGE_MS = 30000;
 const SERVER_VOICE_TIMEOUT_MS = 6000;
 // Si la voz del navegador no empieza en este tiempo, el navegador la bloqueó o no tiene voces
 const BROWSER_VOICE_START_TIMEOUT_MS = 4000;
+// A velocidad 1 la voz del navegador habla así de pausado
+const BROWSER_VOICE_RATE = 0.95;
 // Chrome corta la voz del navegador hacia los 15 s y Safari pierde el final de los textos largos: se lee por frases
 const BROWSER_VOICE_CHUNK_CHARS = 140;
 // Varias pestañas abiertas comparten el mismo narrador: solo una reproduce a la vez
@@ -204,7 +206,7 @@ export class SeismicNarratorClient {
   constructor(options = {}) {
     this.enabled = true;
     this.volume = 1.0;
-    this.rate = 0.95;
+    this.rate = 1;
     this.voiceName = '';
     this.isSpeaking = false;
     this.queue = [];
@@ -249,6 +251,7 @@ export class SeismicNarratorClient {
       if (!Number.isNaN(volume)) this.volume = Math.min(1, Math.max(0, volume));
       this.voiceName = localStorage.getItem('sismosmex_narrator_voice') || '';
     } catch (_) {}
+    this.applyRate();
 
     this.initWebSpeech();
     this.installUnlockListeners();
@@ -294,9 +297,18 @@ export class SeismicNarratorClient {
 
   setRate(value) {
     this.rate = Math.min(1.5, Math.max(0.5, Number(value)));
+    this.applyRate();
     try {
       localStorage.setItem('sismosmex_narrator_rate', String(this.rate));
     } catch (_) {}
+  }
+
+  /** La voz del servidor cambia de velocidad al momento y conserva su tono */
+  applyRate() {
+    if (!this.audioElement) return;
+    this.audioElement.playbackRate = this.rate;
+    // Al cargar otro aviso, el navegador regresa a esta velocidad
+    this.audioElement.defaultPlaybackRate = this.rate;
   }
 
   setVolume(value) {
@@ -308,6 +320,7 @@ export class SeismicNarratorClient {
   }
 
   testVoice() {
+    this.lastSpokenKey = ''; // se puede probar varias veces seguidas
     this.speak(t('narr.test'), { category: 'test', urgent: true });
   }
 
@@ -767,7 +780,7 @@ export class SeismicNarratorClient {
         utterance.lang = getLocale();
         const voice = withVoice ? this.resolveVoice() : null;
         if (voice) utterance.voice = voice;
-        utterance.rate = this.rate; // Cadencia robótica clara y metódica (ajustable en Ajustes)
+        utterance.rate = BROWSER_VOICE_RATE * this.rate; // Cadencia robótica clara y metódica (ajustable en Ajustes)
         utterance.pitch = 0.95; // Tono serio y profesional
         utterance.volume = this.volume;
       } catch (_) {

@@ -21,6 +21,12 @@
   background: #ff2020;
 }
 
+/* Las partes de la tarjeta solo se separan en el teléfono */
+.tsunami-summary,
+.tsunami-areas {
+  display: contents;
+}
+
 .tsunami-head {
   display: flex;
   align-items: center;
@@ -231,40 +237,4 @@
   width: 26px;
   height: 5px;
   border-radius: 3px;
-}
-
-/* Teléfonos */
-
-@media (max-width: 768px) {
-  .mobile-bottom-nav {
-    grid-template-columns: repeat(4, 1fr) !important;
-  }
-
-  .mobile-nav-icon {
-    position: relative;
-  }
-
-  .mobile-nav-icon .tsunami-badge-dot {
-    top: -3px;
-    right: -7px;
-    width: 9px;
-    height: 9px;
-  }
-
-  #mobileTsunamiScroll {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    height: 100%;
-    overflow-y: auto;
-  }
-
-  .coast-legend,
-  .mercalli-legend-card:not(.legend-hidden) + .coast-legend {
-    top: 56px;
-    right: 8px;
-    bottom: auto;
-    min-width: 0;
-    font-size: 1.1rem;
-  }
 }

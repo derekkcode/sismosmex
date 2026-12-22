@@ -13,9 +13,9 @@
  * y visualizador de oscilogramas estilo USGS Swarm con STA/LTA.
  */
 
-import { t, getLocale, formatEventDate } from './i18n.js';
-import { escapeHtml, historyItemHtml, panelTheme, magnitudeColor, depthColor } from './quake-panel.js';
-import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT } from './display-settings.js';
+import { t, getLocale } from './i18n.js';
+import { escapeHtml, historyItemHtml, panelTheme } from './quake-panel.js';
+import { formatIntensity, getIntensityScale, getHistorySource, DISPLAY_SETTINGS_EVENT, PHONE_QUERY } from './display-settings.js';
 import { stationPhases } from './swarm-phases.js';
 import { clockTime, PHASE_COLORS, SwarmView, SWARM_WINDOW_SEC } from './swarm-view.js';
 import { clearSimulationClock, monitorNow, setSimulationClock } from './sim-clock.js';
@@ -23,7 +23,7 @@ import { stationArrival, synthTrace } from './quake-scenario.js';
 import { hideInfoMessage, showInfoMessage } from './info-messages.js';
 import { reloadForUpdate } from './welcome.js';
 
-const SWARM_MOBILE_QUERY = window.matchMedia('(max-width: 768px)');
+const phoneLayout = window.matchMedia(PHONE_QUERY);
 
 // Colores de las cifras del visor Swarm, los mismos de las barras de magnitud
 const SWARM_LEVEL_COLORS = { good: '#7ddc5c', warn: '#ffc928', bad: '#ff3b28', none: '#4b5160' };
@@ -123,7 +123,7 @@ export class SeedLinkUIManager {
     window.addEventListener('sismosmex:languagechange', () => {
       if (this.activeStation) this.renderSwarmHeader();
     });
-    SWARM_MOBILE_QUERY.addEventListener('change', (e) => {
+    phoneLayout.addEventListener('change', (e) => {
       if (e.matches && this.activeStation) this.closeSwarmViewer();
     });
   }
@@ -1174,7 +1174,7 @@ export class SeedLinkUIManager {
 
   openSwarmViewer(station) {
     // El oscilograma (swarm) está desactivado en la vista móvil
-    if (SWARM_MOBILE_QUERY.matches) return;
+    if (phoneLayout.matches) return;
     if (!this.isSwarmStation(station.code.trim().toUpperCase())) this.swarm.clear();
     // Las estaciones del mapa traen menos datos que las de la lista
     this.activeStation = this.stations.get(station.code) ?? station;
@@ -1708,7 +1708,7 @@ export class SeedLinkUIManager {
     toast.id = 'sismoCancelToast';
     toast.style.cssText = `
       position: fixed;
-      bottom: 24px;
+      bottom: calc(var(--nav-height, 0px) + 24px);
       left: 50%;
       transform: translateX(-50%);
       background: rgba(15, 23, 42, 0.95);
@@ -1916,84 +1916,6 @@ export class SeedLinkUIManager {
         }
       });
     });
-
-    // 2. Renderizado para la tarjeta de Historial Sísmico en teléfonos móviles (capturas)
-    const mobileListEl = document.getElementById('mobileHistoryList');
-    if (mobileListEl) {
-      if (!this.earthquakes || this.earthquakes.length === 0) {
-        mobileListEl.innerHTML = `
-          <div style="color: #64748b; font-size: 1.1rem; text-align: center; padding: 20px;">
-            ${t('sidebar.noEvents')}
-          </div>
-        `;
-      } else {
-        const lastSavedId = this.engine?.state?.lastSavedEvent?.id;
-        mobileListEl.innerHTML = sortedEvents.map((ev) => {
-          const intKnown = ev.intensityKnown !== false;
-          const intVal = Math.max(1, Math.min(10, Math.round(ev.maxIntensity || 1)));
-          const roman = intKnown ? formatIntensity(intVal) : '—';
-          const theme = panelTheme(intKnown ? intVal : 1);
-
-          const d = ev.time ? new Date(ev.time) : new Date();
-          const dateStr = formatEventDate(d);
-          const timeStr = '';
-
-          const isInter = Boolean(
-            ev.isInter ||
-            ev.category === 'inter' ||
-            (ev.source && (ev.source.toLowerCase().includes('inter') || ev.source.toLowerCase().includes('usgs')))
-          );
-          const isSelected = lastSavedId === ev.id;
-
-          return `
-            <div class="mob-history-card ${isSelected ? 'selected' : ''}" data-eq-id="${ev.id}">
-              <div class="mob-hist-int-badge" style="background: ${theme.bg}; color: ${theme.text}; box-shadow: 0 0 6px ${theme.bg}44;">
-                <span class="mob-hist-int-lbl" style="color: ${theme.text};">INT</span>
-                <span class="mob-hist-int-num" style="color: ${theme.text};">${roman}</span>
-              </div>
-              <div class="mob-hist-info">
-                <div class="mob-hist-top-line">
-                  <span class="mob-hist-title" title="${ev.location}">${ev.location}</span>
-                  ${isSelected ? `<span class="mob-btn-map-active">${t('map.viewOnMap')}</span>` : ''}
-                </div>
-                <div class="mob-hist-time">${dateStr} ${timeStr}</div>
-                <div class="mob-hist-metrics">
-                  <span class="mob-chip">
-                    <i class="quake-bar" style="background: ${depthColor(ev.depth)};"></i>
-                    ${ev.depth} km
-                  </span>
-                  <span class="mob-chip">
-                    <i class="quake-bar" style="background: ${magnitudeColor(ev.magnitude || ev.mag)};"></i>
-                    M ${Number(ev.magnitude || ev.mag || 0).toFixed(1)}
-                  </span>
-                  ${isInter ? '<span style="background: rgba(56, 189, 248, 0.22); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.55); padding: 0 3px; border-radius: 3px; font-size: 0.8rem; font-weight: 700;">🌐 INTER</span>' : ''}
-                </div>
-              </div>
-            </div>
-          `;
-        }).join('');
-
-        // Eventos táctiles y de clic para la tarjeta móvil
-        mobileListEl.querySelectorAll('.mob-history-card').forEach((item) => {
-          item.addEventListener('click', () => {
-            const id = item.getAttribute('data-eq-id');
-            const ev = this.earthquakes.find((e) => e.id === id);
-            if (ev) {
-              const isInter = Boolean(
-                ev.isInter ||
-                ev.category === 'inter' ||
-                (ev.source && (ev.source.toLowerCase().includes('inter') || ev.source.toLowerCase().includes('usgs')))
-              );
-              this.engine.clearActiveEvent();
-              this.engine.setLastSavedEvent({ ...ev, isManualClick: true });
-              if (isInter) this.engine.focusInternational(ev.latitude || ev.lat, ev.longitude || ev.lon, 2.8);
-              else this.engine.focusOnCoordinates(ev.latitude || ev.lat, ev.longitude || ev.lon, 1.4);
-              this.renderEarthquakeHistory();
-            }
-          });
-        });
-      }
-    }
   }
 
   simulateSeismicDetection() {

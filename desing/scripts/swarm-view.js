@@ -192,6 +192,8 @@ function strokeSeries(ctx, trace, values, w, yOf) {
 
 function drawTimeGrid({ ctx, w, h, rem, setFont }, trace, withLabels) {
   const stepMs = 10000;
+  // En una gráfica angosta la hora va cada 20 segundos
+  const labelStepMs = trace.xOf(trace.startMs + stepMs, w) < 5.5 * rem ? 2 * stepMs : stepMs;
   ctx.strokeStyle = COLORS.grid;
   ctx.lineWidth = 1;
   ctx.fillStyle = COLORS.text;
@@ -201,7 +203,7 @@ function drawTimeGrid({ ctx, w, h, rem, setFont }, trace, withLabels) {
     const x = trace.xOf(time, w);
     strokeLine(ctx, x, 0, x, h);
     // Los bordes quedan libres para la escala y para que la hora no se corte
-    if (withLabels && x > 10 * rem && x < w - 2.5 * rem) ctx.fillText(clockTime(time), x, h - 6);
+    if (withLabels && time % labelStepMs === 0 && x > 10 * rem && x < w - 2.5 * rem) ctx.fillText(clockTime(time), x, h - 6);
   }
 }
 
@@ -286,8 +288,9 @@ export class SwarmView {
     setFont(1.1);
     ctx.fillText(`+${scaleText} gal`, 8, 1.5 * rem);
     ctx.fillText(`-${scaleText} gal`, 8, h - 6);
+    const freeWidth = w - ctx.measureText(`+${scaleText} gal`).width - 26;
     ctx.textAlign = 'right';
-    ctx.fillText(t('seedlink.liveFooter', { n: SWARM_WINDOW_SEC }), w - 8, 1.5 * rem);
+    ctx.fillText(t('seedlink.liveFooter', { n: SWARM_WINDOW_SEC }), w - 8, 1.5 * rem, freeWidth);
   }
 
   drawStaLta(phases) {

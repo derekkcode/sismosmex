@@ -32,23 +32,29 @@ function infoCopy() {
   const { location, time, magnitude, depth, maxIntensity } = SAMPLE_QUAKE;
   const theme = panelTheme(maxIntensity);
   return `
-    <div class="event-hero-card">
-      <div class="panel-card-head"><span>ⓘ</span><span>${t('sidebar.intensityInfo')}</span></div>
-      <div class="jma-card-body">
-        <div class="jma-intensity-banner" style="background: ${theme.bg}; color: ${theme.text};">
-          <span class="jma-intensity-label">${t('sidebar.maxIntensity')}</span>
-          <span class="jma-intensity-num">${formatIntensity(maxIntensity)}</span>
+    <div class="panel-columns">
+      <div class="event-hero-card">
+        <div class="panel-card-head">
+          <span>ⓘ</span>
+          <span class="desktop-only">${t('sidebar.intensityInfo')}</span>
+          <span class="phone-only">${t('mobile.intensityCard')}</span>
         </div>
-        <div class="jma-time-text">${formatEventDate(time)}</div>
-        <div class="jma-location-text">${escapeHtml(localizedPlace(location))}</div>
-        <div class="jma-event-subtitle">${t('sidebar.occurred')}</div>
-        ${metricHtml(t('sidebar.magnitude'), magnitude.toFixed(1), '', magnitudeColor(magnitude))}
-        ${metricHtml(t('sidebar.depth'), depth, 'km', depthColor(depth))}
+        <div class="jma-card-body">
+          <div class="jma-intensity-banner" style="background: ${theme.bg}; color: ${theme.text};">
+            <span class="jma-intensity-label">${t('sidebar.maxIntensity')}</span>
+            <span class="jma-intensity-num">${formatIntensity(maxIntensity)}</span>
+          </div>
+          <div class="jma-time-text">${formatEventDate(time)}</div>
+          <div class="jma-location-text">${escapeHtml(localizedPlace(location))}</div>
+          <div class="jma-event-subtitle">${t('sidebar.occurred')}</div>
+          ${metricHtml(t('sidebar.magnitude'), magnitude.toFixed(1), '', magnitudeColor(magnitude))}
+          ${metricHtml(t('sidebar.depth'), depth, 'km', depthColor(depth))}
+        </div>
       </div>
-    </div>
-    <div class="sidebar-history-section">
-      <header class="panel-card-head">${t('sidebar.history')}</header>
-      <div class="history-scroll-list">${SAMPLE_HISTORY.map((quake) => historyItemHtml(quake, false)).join('')}</div>
+      <div class="sidebar-history-section">
+        <header class="panel-card-head">${t('sidebar.history')}</header>
+        <div class="history-scroll-list">${SAMPLE_HISTORY.map((quake) => historyItemHtml(quake, false)).join('')}</div>
+      </div>
     </div>`;
 }
 
@@ -56,7 +62,7 @@ function activityCopy() {
   const { location, time, magnitude, depth, maxIntensity } = SAMPLE_QUAKE;
   const quake = { location, depth, maxIntensity, mag: magnitude, startTimeEpoch: time.getTime(), status: 'CONFIRMED', clusterLevel: 3, reportNumber: 4 };
   const regions = [{ name: 'Guerrero', int: 5, pga: 54.3 }, { name: 'Oaxaca', int: 3, pga: 6.8 }, { name: 'Morelos', int: 2, pga: 2.4 }];
-  return quakeCardHtml(quake) + shakingCardHtml(regions, maxIntensity);
+  return `<div class="panel-columns">${quakeCardHtml(quake)}${shakingCardHtml(regions, maxIntensity)}</div>`;
 }
 
 /** Dónde está cada cosa en la foto del mapa (images/guia-mapa.webp), en % de su ancho y de su alto */
@@ -111,10 +117,7 @@ function settingsCopy() {
   const lists = original.querySelectorAll('select');
   copy.querySelectorAll('select').forEach((list, i) => { list.selectedIndex = lists[i].selectedIndex; }); // cloneNode no copia lo elegido
   copy.querySelectorAll('[id]').forEach((el) => el.removeAttribute('id'));
-  const head = document.createElement('div');
-  head.className = 'sidebar-section-header';
-  head.textContent = `⚙ ${t('settings.title')}`;
-  return [head, copy];
+  return [copy];
 }
 
 const PALETTE_ICON = `
@@ -127,6 +130,7 @@ const PALETTE_ICON = `
  * - `button`: botón de la barra de iconos que abre esa parte del monitor; la copia la muestra con ese icono activo
  * - `icon`: para lo que no tiene botón
  * - `name` y `phoneName`: cómo se llama en la computadora y en el teléfono
+ * - `only`: la explicación sale solo en la computadora ('desktop') o solo en el teléfono ('phone')
  * - `whole`: la copia se ve completa; en las demás se corta debajo de lo último que se explica, como en el panel real
  */
 export const GUIDE_PAGES = [
@@ -209,6 +213,7 @@ export const GUIDE_PAGES = [
           { text: 'guide.scale.switch', at: '.legend-scale-toggle' },
           { text: 'guide.scale.levels', at: '.legend-row:nth-child(5)' },
           { text: 'guide.scale.rest', at: '.legend-row-rest' },
+          { text: 'guide.scale.open', only: 'phone' },
         ],
       },
       {
@@ -249,10 +254,10 @@ export const GUIDE_PAGES = [
       {
         title: 'settings.title',
         items: [
-          { text: 'guide.settings.help', at: '[data-guide="help"]' },
-          { text: 'guide.settings.language', at: '[data-guide="language"]' },
-          { text: 'guide.settings.size', at: '[data-guide="size"]' },
-          { text: 'guide.settings.narrator', at: '[data-guide="narrator"] .settings-toggle-row' },
+          { text: 'guide.settings.help', at: '[data-guide="help"] .panel-card-head' },
+          { text: 'guide.settings.language', at: '[data-guide="language"] .panel-card-head' },
+          { text: 'guide.settings.size', at: '[data-guide="size"] .panel-card-head' },
+          { text: 'guide.settings.narrator', at: '[data-guide="narrator"] .panel-card-head' },
           { text: 'guide.settings.more' },
         ],
       },
@@ -260,7 +265,7 @@ export const GUIDE_PAGES = [
         title: 'guide.settings.map',
         items: [
           { text: 'guide.settings.buttons' },
-          { text: 'guide.settings.station', desktopOnly: true },
+          { text: 'guide.settings.station', only: 'desktop' },
           { text: 'guide.settings.clock' },
         ],
       },

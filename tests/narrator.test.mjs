@@ -201,6 +201,28 @@ test('habla aunque el navegador bloquee el almacenamiento y no tenga Web Locks',
   assert.deepEqual(spoken, ['Aviso sin almacenamiento']);
 });
 
+test('la velocidad elegida cambia la voz del servidor y la del navegador, y se puede probar varias veces seguidas', async (t) => {
+  const rates = [];
+  t.mock.method(globalThis.window.speechSynthesis, 'speak', (utterance) => {
+    rates.push(utterance.rate);
+    setTimeout(utterance.onend, 0);
+  });
+  audioDelayMs = () => 0;
+
+  const client = new SeismicNarratorClient();
+  assert.equal(client.audioElement.playbackRate, 1, 'sin elegir nada, la voz del servidor suena a su velocidad');
+  client.testVoice();
+  await wait(400);
+  const normal = rates.splice(0);
+  client.setRate(1.5);
+  assert.equal(client.audioElement.playbackRate, 1.5);
+  assert.equal(client.audioElement.defaultPlaybackRate, 1.5, 'cargar otro aviso no la regresa a 1');
+  client.testVoice();
+  await wait(400);
+  assert.ok(normal.length > 0 && rates.length > 0, 'la prueba suena aunque se repita enseguida');
+  assert.ok(rates.every((rate) => Math.abs(rate - normal[0] * 1.5) < 1e-9), rates.join(' '));
+});
+
 test('si el navegador bloquea el audio se avisa, y el aviso se repite con el primer toque', async (t) => {
   let allowed = false;
   const notAllowed = () => Object.assign(new Error('bloqueado'), { name: 'NotAllowedError' });

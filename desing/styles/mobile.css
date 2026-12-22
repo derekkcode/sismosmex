@@ -1,625 +1,817 @@
 /* ==========================================================================
-   DISEÑO MÓVIL DEL MONITOR SÍSMICO (ESTILO KYOSHIN / JQUAKE MÓVIL)
-   Réplica exacta de las capturas con dock inferior de 4 pestañas:
-   1. Información (Doble tarjeta: Información de Intensidad + Historial Sísmico)
-   2. Tiempo Real (Actividad y frentes de onda en vivo)
-   3. Tsunami (Boletín oficial de tsunami para costas)
-   4. Ajustes (SeedLink 25 servidores, Narrador, Audio, Ayuda)
+   VISTA DE TELÉFONO
+   Arriba el mapa; encima se desliza con el dedo un panel con las tarjetas en dos columnas, y abajo quedan fijas las
+   pestañas. Son los mismos elementos de la computadora: aquí solo cambian de lugar y de tamaño.
 
-   NOTA CRÍTICA:
-   Este archivo está 100% aislado dentro de @media (max-width: 768px).
-   En pantallas de escritorio (> 768px) no altera en lo absoluto la UI de PC.
+   - La condición de ancho es la misma de PHONE_QUERY (display-settings.js) y de guide.css
+   - Está dibujada para una pantalla de 412 px de ancho y crece o se achica completa con ella: --u es 1 px de ese dibujo
+     y --t, lo mismo para los textos, que además siguen el tamaño elegido en Ajustes
+   - Se carga después de los estilos de las tarjetas
    ========================================================================== */
 
-/* En escritorio (> 768px), ocultar por completo el contenedor móvil */
-@media (min-width: 769px) {
-  .mobile-bottom-container,
-  .mobile-clock-tag,
-  .mobile-only {
+@media not all and (max-width: 600px) {
+  .phone-only {
     display: none !important;
   }
 }
 
-/* ==========================================================================
-   ESTILOS PARA PANTALLAS MÓVILES (TELÉFONOS Y TABLETS PEQUEÑAS <= 768px)
-   ========================================================================== */
-@media (max-width: 768px) {
-  /* 1. Ocultar paneles laterales y barras verticales de PC */
-  .monitor-sidebar {
-    display: none !important;
-  }
-  .vertical-icon-toolbar {
-    display: none !important;
-  }
-  .top-right-telemetry {
-    display: none !important;
-  }
-  /* Oscilograma (swarm) desactivado en vista móvil */
-  .swarm-panel,
-  .btn-action-swarm {
-    display: none !important;
-  }
-  .mercalli-legend-card {
-    top: auto !important;
-    left: 56px !important;
-    right: 8px !important;
-    bottom: 6px !important;
-    width: auto !important;
-    min-width: 0 !important;
-    gap: 4px !important;
-    padding: 4px 6px !important;
-    background: rgba(10, 16, 26, 0.92) !important;
-  }
-
-  /* En el teléfono el selector MMI / Shindo va en la misma línea que el título */
-  .mercalli-legend-card .mercalli-legend-title {
-    flex-wrap: nowrap !important;
-    font-size: 0.9rem !important;
-  }
-
-  .mercalli-legend-card .legend-scale-toggle {
-    order: 0 !important;
-    flex: 0 0 auto !important;
-    margin-left: auto;
-  }
-
-  .mercalli-legend-card .legend-scale-btn {
-    padding: 2px 8px !important;
-    font-size: 0.85rem !important;
-  }
-
-  /* Solo las muestras de color, en renglón; el epicentro y el reposo conservan su nombre */
-  .mercalli-legend-card .legend-rows {
-    flex-direction: row !important;
-    flex-wrap: wrap !important;
-    align-items: center !important;
-    gap: 3px 8px !important;
-  }
-
-  .mercalli-legend-card .legend-row {
-    font-size: 0.9rem !important;
-    gap: 4px !important;
-  }
-
-  .mercalli-legend-card .legend-row-epicenter,
-  .mercalli-legend-card .legend-row-rest {
-    padding: 0 !important;
-    margin: 0 !important;
-    border: none !important;
-  }
-
-  .mercalli-legend-card .legend-row:not(.legend-row-epicenter):not(.legend-row-rest) .legend-desc {
+@media (max-width: 600px) {
+  .desktop-only {
     display: none !important;
   }
 
-  .mercalli-legend-card .legend-chip,
-  .mercalli-legend-card .legend-epicenter-icon {
-    width: 22px !important;
-    height: 13px !important;
-    font-size: 0.8rem !important;
+  :root {
+    --u: calc(min(100vw, 480px) / 412);
+    --t: calc(var(--u) * var(--text-scale));
+    --nav-height: calc(60 * var(--u) * var(--ui-scale));
+    /* Debajo del mapa se asoma el principio de las tarjetas */
+    --map-height: max(46dvh, 100dvh - var(--nav-height) - max(232 * var(--u) * var(--ui-scale), 27dvh));
   }
 
-  .mercalli-legend-card .legend-note {
-    display: none !important;
-  }
+  /* Acomodo general -------------------------------------------------------- */
 
-  .narrator-unlock-btn {
-    top: 52px !important;
-    font-size: 1.1rem !important;
-  }
-
-  /* 2. Disposición vertical de la aplicación para teléfonos */
+  /* Lo que se desplaza es toda la página, menos lo que está fijo: el mapa, el reloj y las pestañas */
   .monitor-app-layout {
-    display: flex !important;
-    flex-direction: column !important;
-    width: 100vw !important;
-    height: 100dvh !important;
-    overflow: hidden !important;
-    position: relative !important;
-    background-color: #0c131d !important;
+    display: block;
+    height: calc(100dvh - var(--nav-height));
+    overflow: hidden auto;
+    overscroll-behavior: none;
+    scrollbar-width: none;
+    background: var(--panel-bg);
   }
 
-  /* 3. Escenario del mapa en la mitad superior */
-  .monitor-map-stage {
-    flex: 0 0 44dvh !important;
-    height: 44dvh !important;
-    max-height: 44dvh !important;
-    width: 100vw !important;
-    position: relative !important;
-    overflow: hidden !important;
-    background: #090e17 !important;
-  }
-
-  .map-canvas-container {
-    width: 100% !important;
-    height: 100% !important;
-  }
-
-  /* 4. Reloj flotante superior (estilo cápsula oscura con etiqueta de actualización) */
-  .top-floating-header {
-    position: absolute !important;
-    top: 8px !important;
-    left: 8px !important;
-    right: auto !important;
-    z-index: 50 !important;
-    display: flex !important;
-    align-items: center !important;
-    gap: 6px !important;
-  }
-
-  .top-timestamp-pill {
-    background: rgba(10, 16, 26, 0.90) !important;
-    border: 1px solid rgba(255, 255, 255, 0.16) !important;
-    border-radius: 6px !important;
-    padding: 3px 8px !important;
-    display: inline-flex !important;
-    align-items: center !important;
-    gap: 6px !important;
-    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.5) !important;
-  }
-
-  /* El aviso bajo el reloj, un poco más chico que la hora */
-  .info-message {
-    max-width: 260px;
-    font-size: 1.05rem;
-    font-weight: 600;
-  }
-
-  #clockText {
-    font-size: 1.2rem !important;
-    font-weight: 700 !important;
-    color: #ffffff !important;
-    letter-spacing: 0.3px !important;
-  }
-
-  .mobile-clock-tag {
-    display: inline-block !important;
-    font-size: 1.05rem !important;
-    color: #94a3b8 !important;
-    font-weight: 600 !important;
-    letter-spacing: -0.2px !important;
-  }
-
-  /* 5. Controles de Zoom en la esquina inferior izquierda del mapa (como en captura 2 y 3) */
-  .map-control-buttons {
-    position: absolute !important;
-    top: auto !important;
-    bottom: calc(56dvh / var(--ui-scale) + 10px) !important;
-    left: 10px !important;
-    right: auto !important;
-    display: flex !important;
-    flex-direction: column !important;
-    gap: 4px !important;
-    z-index: 50 !important;
-  }
-
-  .map-control-btn {
-    width: 34px !important;
-    height: 34px !important;
-    background: rgba(14, 22, 33, 0.92) !important;
-    border: 1px solid rgba(255, 255, 255, 0.16) !important;
-    border-radius: 6px !important;
-    color: #f8fafc !important;
-    font-size: 1.6rem !important;
-    font-weight: 700 !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5) !important;
-    cursor: pointer !important;
-  }
-
-  .map-control-btn:active {
-    background: rgba(30, 48, 72, 0.95) !important;
-  }
-
-  /* 6. Contenedor inferior general para teléfonos */
-  .mobile-bottom-container {
-    display: flex !important;
-    flex-direction: column !important;
-    flex: 1 1 56dvh !important;
-    height: 56dvh !important;
-    max-height: 56dvh !important;
-    width: 100vw !important;
-    background: #0d141f !important;
-    border-top: 1px solid #1c2738 !important;
-    position: relative !important;
-    z-index: 60 !important;
-    overflow: hidden !important;
-  }
-
-  /* Viewport de las tarjetas */
-  .mobile-cards-viewport {
-    flex: 1 1 auto !important;
-    height: calc(100% - 56px * var(--ui-scale)) !important;
-    max-height: calc(100% - 56px * var(--ui-scale)) !important;
-    padding: 6px 7px 4px 7px !important;
-    overflow: hidden !important;
-    position: relative !important;
-    background: #0b111a !important;
-  }
-
-  /* Vistas conmutables */
-  .mobile-tab-view {
-    height: 100% !important;
-    width: 100% !important;
+  .monitor-app-layout::-webkit-scrollbar {
     display: none;
-    flex-direction: column !important;
-    overflow: hidden !important;
   }
 
-  .mobile-tab-view.active {
-    display: flex !important;
+  .monitor-map-stage {
+    position: fixed;
+    inset: 0 0 auto;
+    height: var(--map-height);
   }
 
-  /* Pestaña 1: Grilla de Dos Tarjetas Paralelas (Información de Intensidad + Historial Sísmico) */
-  .mobile-dual-cards-grid {
-    display: grid !important;
-    grid-template-columns: 1fr 1.05fr !important;
-    gap: 6px !important;
-    height: 100% !important;
-    width: 100% !important;
+  .monitor-sidebar {
+    position: relative;
+    display: block;
+    width: auto;
+    height: auto;
+    min-height: calc((100dvh - var(--nav-height) - var(--map-height)) / var(--ui-scale));
+    margin-top: calc(var(--map-height) / var(--ui-scale));
+    overflow: visible;
+    box-shadow: 0 0 calc(12 * var(--u)) rgba(0, 0, 0, 0.55);
   }
 
-  .mobile-card-col {
-    background: #141f2d !important;
-    border: 1px solid rgba(255, 255, 255, 0.09) !important;
-    border-radius: 8px !important;
-    display: flex !important;
-    flex-direction: column !important;
-    overflow: hidden !important;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+  .monitor-sidebar-panel {
+    height: auto;
+    overflow: visible;
   }
 
-  .mobile-card-header {
-    background: #253346 !important;
-    color: #ffffff !important;
-    padding: 5px 4px !important;
-    font-size: 1.1rem !important;
-    font-weight: 700 !important;
-    text-align: center !important;
-    border-bottom: 1px solid rgba(0, 0, 0, 0.3) !important;
-    display: flex !important;
-    align-items: center !important;
-    justify-content: center !important;
-    gap: 4px !important;
-    user-select: none !important;
-    flex-shrink: 0 !important;
-    letter-spacing: -0.2px !important;
+  #panelIntensities,
+  .activity-scroll,
+  .tsunami-scroll,
+  .settings-body {
+    gap: calc(7 * var(--u));
+    padding: calc(8 * var(--u)) calc(7 * var(--u)) calc(14 * var(--u));
+    overflow: visible;
   }
 
-  .mobile-card-body {
-    padding: 6px 7px !important;
-    display: flex !important;
-    flex-direction: column !important;
-    flex: 1 1 auto !important;
-    overflow-y: auto !important;
-    gap: 4px !important;
+  /* Dos columnas; si la letra o la interfaz son grandes y ya no caben, una sola */
+  .panel-columns {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 172 * var(--t)), 1fr));
+    align-items: start;
+    gap: calc(7 * var(--u));
   }
 
-  /* Banner de Intensidad Máxima */
-  .mobile-big-int-box {
-    background: #1e7d9b;
-    border-radius: 7px;
-    padding: 6px 9px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    color: #ffffff;
-    min-height: 46px;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-  }
-
-  .mobile-big-int-label {
-    font-size: 1.1rem;
-    font-weight: 800;
-    letter-spacing: -0.2px;
-    line-height: 1.15;
-  }
-
-  .mobile-big-int-num {
-    font-size: 2.7rem;
-    font-weight: 900;
-    line-height: 1;
-  }
-
-  .mobile-time-text {
-    font-size: 1rem;
-    color: #cbd5e1;
-    font-weight: 600;
-    margin-top: 2px;
-  }
-
-  .mobile-location-title {
-    flex-shrink: 0;
-    font-size: 1.2rem;
-    font-weight: 800;
-    color: #ffffff;
-    line-height: 1.25;
-    min-height: 28px;
-    display: -webkit-box;
-    -webkit-line-clamp: 2;
-    -webkit-box-orient: vertical;
-    overflow: hidden;
-  }
-
-  .mobile-event-subtitle {
-    font-size: 0.95rem;
-    color: #94a3b8;
-    font-weight: 600;
-  }
-
-  .mobile-metric-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-top: 1px;
-  }
-
-  .mobile-metric-lbl {
-    font-size: 1rem;
-    color: #cbd5e1;
-    font-weight: 600;
-  }
-
-  .mobile-metric-val-wrap {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-  }
-
-  .mobile-metric-val {
-    font-size: 1.55rem;
-    font-weight: 900;
-    color: #ffffff;
-    line-height: 1;
-  }
-
-  .mobile-metric-bar {
-    width: 4px;
-    height: 14px;
-    border-radius: 2px;
-  }
-
-  /* Lista de Historial Sísmico en Móvil */
-  .mobile-history-scroll {
-    flex: 1 1 auto;
-    overflow-y: auto;
+  .panel-column,
+  .activity-cards {
     display: flex;
     flex-direction: column;
-    gap: 4px;
-    padding: 4px;
-  }
-
-  .mob-history-card {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    padding: 4px 6px;
-    background: #182332;
-    border: 1px solid #202d3e;
-    border-radius: 6px;
-    cursor: pointer;
-    transition: border-color 0.15s, background 0.15s;
-    user-select: none;
-  }
-
-  .mob-history-card:active {
-    background: #1c2c3e;
-  }
-
-  .mob-history-card.selected {
-    border-color: #38bdf8 !important;
-    background: #1b2d42 !important;
-  }
-
-  .mob-hist-int-badge {
-    width: 32px;
-    height: 32px;
-    border-radius: 5px;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-
-  .mob-hist-int-lbl {
-    font-size: 0.65rem;
-    font-weight: 800;
-    opacity: 0.85;
-    line-height: 1;
-  }
-
-  .mob-hist-int-num {
-    font-size: 1.35rem;
-    font-weight: 900;
-    line-height: 1;
-  }
-
-  .mob-hist-info {
-    display: flex;
-    flex-direction: column;
-    gap: 1px;
-    flex: 1;
+    gap: calc(7 * var(--u));
     min-width: 0;
   }
 
-  .mob-hist-top-line {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 4px;
+  .activity-cards:empty {
+    display: none;
   }
 
-  .mob-hist-title {
-    font-size: 1rem;
-    font-weight: 700;
-    color: #ffffff;
+  /* Pestañas ---------------------------------------------------------------- */
+
+  .vertical-icon-toolbar {
+    position: fixed;
+    inset: auto 0 0;
+    flex-direction: row;
+    gap: 0;
+    height: calc(60 * var(--u));
+    padding: 0;
+    border-radius: 0;
+    background: #20242c;
+    box-shadow: 0 0 calc(10 * var(--u)) rgba(0, 0, 0, 0.45);
+  }
+
+  .vert-icon-btn {
+    flex: 1 1 0;
+    flex-direction: column;
+    gap: calc(2 * var(--u));
+    width: auto;
+    min-width: 0;
+    height: 100%;
+    border-radius: 0;
+    color: #8f949e;
+    /* Con letra o interfaz grandes, lo que quepa en un renglón */
+    font-size: min(12 * var(--t), 100vw / var(--ui-scale) / 27);
+    font-weight: 500;
+    line-height: 1.15;
     white-space: nowrap;
+  }
+
+  .vert-icon-btn:hover,
+  .vert-icon-btn.active {
+    background: none;
+  }
+
+  .vert-icon-btn.active {
+    color: #ffffff;
+  }
+
+  .vert-icon-btn svg {
+    width: calc(31 * var(--u));
+    height: calc(31 * var(--u));
+    padding: calc(4 * var(--u));
+    border-radius: calc(9 * var(--u));
+    transition: background-color 0.15s ease;
+  }
+
+  .vert-icon-btn.active svg {
+    background: #414b5a;
+  }
+
+  /* Solo aparece mientras habla el narrador; aquí movería las pestañas */
+  #btnToggleNarrator {
+    display: none !important;
+  }
+
+  .activity-badge-dot,
+  .tsunami-badge-dot {
+    top: calc(6 * var(--u));
+    right: auto;
+    left: calc(50% + 7 * var(--u));
+    width: calc(10 * var(--u));
+    height: calc(10 * var(--u));
+  }
+
+  /* Reloj, avisos y botones del mapa ------------------------------------------ */
+
+  /* Quedan sobre el mapa y debajo del panel */
+  .top-floating-header,
+  .top-right-telemetry {
+    position: fixed;
+    z-index: 50;
+  }
+
+  .top-floating-header {
+    top: calc(11 * var(--u));
+    left: calc(10 * var(--u));
+  }
+
+  .top-timestamp-pill {
+    gap: calc(7 * var(--u));
+    height: calc(38 * var(--u));
+    padding: 0 calc(12 * var(--u));
+    border-radius: calc(9 * var(--u));
+    box-shadow: none;
+    /* Con letra o interfaz grandes, lo que quepa a lo ancho */
+    font-size: min(19.5 * var(--t), 100vw / var(--ui-scale) / 13.6);
+    letter-spacing: 0;
+  }
+
+  .top-right-telemetry {
+    top: calc(4 * var(--u));
+    right: calc(7 * var(--u));
+    font-size: calc(10.5 * var(--t));
+  }
+
+  .info-message {
+    max-width: calc(290 * var(--u));
+    font-size: calc(12.5 * var(--t));
+  }
+
+  /* Abajo, entre los botones del mapa: arriba van los mensajes informativos */
+  .narrator-unlock-btn {
+    top: auto;
+    bottom: calc(10 * var(--u));
+    width: max-content;
+    max-width: calc(290 * var(--u));
+    border-radius: calc(20 * var(--u));
+    font-size: calc(12.5 * var(--t));
+  }
+
+  /* Con la leyenda abierta, en el lugar que deja libre */
+  .mercalli-legend-card:not(.legend-hidden) ~ .narrator-unlock-btn {
+    left: calc(58 * var(--u));
+    max-width: calc(336 * var(--u) - 172 * var(--t));
+    transform: none;
+  }
+
+  /* A la izquierda los de acercar, alejar y centrar; a la derecha el de la leyenda */
+  .map-control-buttons {
+    inset: auto calc(10 * var(--u)) calc(100% + 10 * var(--u));
+    display: grid;
+    grid-template-columns: repeat(2, calc(40 * var(--u)));
+    justify-content: space-between;
+    gap: 0;
+    pointer-events: none;
+    transition: opacity 0.15s ease, visibility 0.15s ease;
+  }
+
+  .map-control-buttons.is-covered {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  .map-control-btn {
+    grid-column: 1;
+    width: auto;
+    height: calc(40 * var(--u));
+    border-radius: calc(9 * var(--u));
+    box-shadow: none;
+    backdrop-filter: none;
+    font-size: calc(27 * var(--u));
+    pointer-events: auto;
+  }
+
+  .map-control-btn:hover {
+    background: var(--panel-bg);
+    color: #ffffff;
+  }
+
+  .map-control-btn:active {
+    background: #2a3342;
+  }
+
+  .map-control-btn svg {
+    width: calc(26 * var(--u));
+    height: calc(26 * var(--u));
+  }
+
+  #btnZoomIn {
+    border-radius: calc(9 * var(--u)) calc(9 * var(--u)) 0 0;
+  }
+
+  #btnZoomOut {
+    border-radius: 0 0 calc(9 * var(--u)) calc(9 * var(--u));
+  }
+
+  #btnRecenter,
+  #btnLegendOpen {
+    margin-top: calc(10 * var(--u));
+  }
+
+  #btnLegendOpen {
+    grid-column: 2;
+  }
+
+  /* Leyendas del mapa --------------------------------------------------------- */
+
+  .mercalli-legend-card {
+    right: calc(10 * var(--u));
+    bottom: calc(10 * var(--u));
+    width: calc(172 * var(--t));
+    gap: calc(6 * var(--u));
+    padding: calc(4 * var(--u)) calc(8 * var(--u)) calc(8 * var(--u));
+    border: none;
+    border-radius: calc(9 * var(--u));
+  }
+
+  .mercalli-legend-title {
+    font-size: calc(11 * var(--t));
+  }
+
+  /* Con lugar para el dedo */
+  .legend-close-btn {
+    width: calc(34 * var(--u));
+    height: calc(32 * var(--u));
+    margin-right: calc(-6 * var(--u));
+    font-size: calc(13 * var(--t));
+  }
+
+  .legend-scale-btn {
+    padding: calc(6 * var(--u)) 0;
+    font-size: calc(10.5 * var(--t));
+  }
+
+  .legend-row {
+    gap: calc(7 * var(--u));
+    min-height: calc(16 * var(--u));
+    font-size: calc(10.8 * var(--t));
+  }
+
+  .legend-chip {
+    width: calc(29 * var(--t));
+    height: calc(15.5 * var(--t));
+    font-size: calc(9.6 * var(--t));
+  }
+
+  .legend-epicenter-icon {
+    width: calc(29 * var(--t));
+  }
+
+  .legend-note {
+    font-size: calc(9.6 * var(--t));
+  }
+
+  .coast-legend {
+    top: calc(58 * var(--u));
+    right: calc(10 * var(--u));
+    bottom: auto;
+    min-width: 0;
+    font-size: calc(11.5 * var(--t));
+  }
+
+  .mercalli-legend-card:not(.legend-hidden) + .coast-legend {
+    top: calc(118 * var(--u));
+    right: calc(18 * var(--u) + 172 * var(--t));
+  }
+
+  /* Tarjetas ------------------------------------------------------------------ */
+
+  .quake-card,
+  .event-hero-card,
+  .sidebar-history-section,
+  .settings-section,
+  .activity-empty-screen {
+    border-radius: calc(9 * var(--u));
+  }
+
+  .panel-card-head {
+    gap: calc(5 * var(--u));
+    min-height: calc(28 * var(--u));
+    padding: calc(2 * var(--u)) calc(6 * var(--u));
+    font-size: calc(13.6 * var(--t));
+    line-height: 1.15;
+  }
+
+  .quake-card-body,
+  .jma-card-body {
+    padding: calc(7 * var(--u)) calc(7 * var(--u)) calc(9 * var(--u));
+  }
+
+  .quake-card-head {
+    height: calc(28 * var(--t));
+  }
+
+  .quake-head-title,
+  .quake-head-report {
+    padding: 0 calc(5 * var(--u));
+    font-size: calc(11.8 * var(--t));
+  }
+
+  .quake-place,
+  .jma-location-text {
+    font-size: calc(17.2 * var(--t));
+  }
+
+  .quake-time,
+  .jma-time-text {
+    margin-top: calc(3 * var(--u));
+    font-size: calc(12.6 * var(--t));
+  }
+
+  .quake-time small {
+    font-size: 0.82em;
+    white-space: nowrap;
+  }
+
+  .jma-time-text {
+    margin-top: calc(8 * var(--u));
+  }
+
+  .jma-location-text {
+    margin-top: calc(2 * var(--u));
+  }
+
+  .jma-event-subtitle {
+    margin-top: calc(2 * var(--u));
+    font-size: calc(11.8 * var(--t));
+  }
+
+  .quake-intensity,
+  .jma-intensity-banner {
+    min-height: calc(69 * var(--u));
+    padding: calc(4 * var(--u)) calc(6 * var(--u));
+    border-radius: calc(8 * var(--u));
+  }
+
+  .quake-intensity {
+    margin: calc(7 * var(--u)) 0 calc(4 * var(--u));
+  }
+
+  .quake-intensity.is-unknown {
+    font-size: calc(12.4 * var(--t));
+  }
+
+  .quake-intensity.is-unknown b {
+    font-size: calc(15 * var(--t));
+    white-space: normal;
+  }
+
+  .jma-intensity-label {
+    font-size: calc(15.6 * var(--t));
+  }
+
+  .quake-intensity-label {
+    font-size: calc(11.4 * var(--t));
+  }
+
+  .quake-intensity-label b {
+    font-size: calc(16 * var(--t));
+  }
+
+  .quake-intensity-num,
+  .jma-intensity-num {
+    min-width: calc(66 * var(--t));
+    font-size: calc(42 * var(--t));
+  }
+
+  .quake-metric {
+    gap: calc(6 * var(--u));
+    min-height: calc(41 * var(--u));
+  }
+
+  .quake-metric-label {
+    font-size: calc(13.6 * var(--t));
+  }
+
+  .quake-metric-value {
+    font-size: calc(29 * var(--t));
+  }
+
+  .quake-metric-value small {
+    font-size: 0.64em;
+  }
+
+  .quake-bar {
+    width: calc(12 * var(--u));
+    height: calc(30 * var(--u));
+  }
+
+  .quake-note {
+    margin-top: calc(5 * var(--u));
+    font-size: calc(11 * var(--t));
+  }
+
+  .quake-cancel-overlay {
+    gap: calc(7 * var(--u));
+    padding: calc(8 * var(--u));
+  }
+
+  .quake-cancel-overlay b {
+    font-size: calc(28 * var(--t));
+  }
+
+  .quake-cancel-overlay span {
+    font-size: calc(15 * var(--t));
+  }
+
+  /* Historial ----------------------------------------------------------------- */
+
+  /* Junto al historial, los datos del sismo se quedan a la vista mientras se recorre */
+  .sidebar-live-section {
+    align-self: stretch;
+  }
+
+  .event-hero-card {
+    position: sticky;
+    top: calc(8 * var(--u));
+  }
+
+  .sidebar-history-section {
+    display: block;
+  }
+
+  .history-scroll-list {
+    padding: calc(3 * var(--u)) calc(4 * var(--u)) calc(5 * var(--u));
+    overflow: visible;
+  }
+
+  .history-empty-state {
+    padding: calc(24 * var(--u)) calc(10 * var(--u));
+    font-size: calc(12.6 * var(--t));
+  }
+
+  .history-card-item {
+    gap: calc(7 * var(--u));
+    padding: calc(5 * var(--u)) calc(4 * var(--u));
+    border-radius: calc(7 * var(--u));
+  }
+
+  .history-badge {
+    flex-basis: calc(42 * var(--t));
+    height: calc(56 * var(--t));
+    gap: calc(3 * var(--u));
+    border-radius: calc(7 * var(--u));
+  }
+
+  .history-badge-label {
+    font-size: calc(8.4 * var(--t));
+  }
+
+  .history-badge-num {
+    font-size: calc(25.5 * var(--t));
+  }
+
+  .history-place {
+    font-size: calc(13.3 * var(--t));
+    -webkit-line-clamp: 3;
+  }
+
+  .history-time {
+    flex-wrap: wrap;
+    gap: 0 calc(5 * var(--u));
+    margin-top: calc(1 * var(--u));
+    font-size: calc(11.2 * var(--t));
+  }
+
+  .history-chip {
+    font-size: calc(9.4 * var(--t));
+  }
+
+  .history-metrics {
+    gap: calc(3 * var(--u));
+    margin-top: calc(2 * var(--u));
+  }
+
+  .history-depth-label {
+    font-size: calc(10.6 * var(--t));
+  }
+
+  .history-depth {
+    font-size: calc(12.6 * var(--t));
+  }
+
+  .history-mag {
+    font-size: calc(18 * var(--t));
+  }
+
+  .history-mag small {
+    margin-right: calc(3 * var(--u));
+    font-size: 0.74em;
+  }
+
+  .history-metrics .quake-bar {
+    width: calc(7 * var(--u));
+    height: calc(14 * var(--u));
+  }
+
+  .history-mag + .quake-bar {
+    height: calc(19 * var(--u));
+  }
+
+  /* Tiempo real --------------------------------------------------------------- */
+
+  .activity-empty-screen {
+    display: block;
+    height: auto;
+    padding: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
+    background: var(--panel-card);
   }
 
-  .mob-btn-map-active {
-    background: #1e3a5f;
-    color: #7dd3fc;
-    border: 1px solid #38bdf8;
-    border-radius: 3px;
-    padding: 0 4px;
-    font-size: 0.75rem;
-    font-weight: 800;
-    flex-shrink: 0;
-    letter-spacing: -0.2px;
+  .activity-empty-text {
+    padding: calc(20 * var(--u)) calc(12 * var(--u));
+    color: #cfdcf3;
+    font-size: calc(13.2 * var(--t));
+    line-height: 1.35;
   }
 
-  .mob-hist-time {
-    font-size: 0.85rem;
-    color: #94a3b8;
+  .shaking-top {
+    gap: calc(6 * var(--u));
+    margin-bottom: calc(5 * var(--u));
   }
 
-  .mob-hist-metrics {
-    display: flex;
-    align-items: center;
-    gap: 5px;
+  .shaking-label {
+    font-size: calc(12.2 * var(--t));
+  }
+
+  .shaking-square {
+    flex-basis: calc(60 * var(--t));
+    height: calc(54 * var(--t));
+    border-radius: calc(8 * var(--u));
+    font-size: calc(30 * var(--t));
+  }
+
+  .shaking-row {
+    gap: calc(6 * var(--u));
+    padding: calc(2.5 * var(--u)) 0;
+  }
+
+  .shaking-chip {
+    flex-basis: calc(27 * var(--t));
+    height: calc(23 * var(--t));
+    border-radius: calc(5 * var(--u));
+    font-size: calc(13 * var(--t));
+  }
+
+  .shaking-name {
+    display: -webkit-box;
+    font-size: calc(12 * var(--t));
+    line-height: 1.12;
+    white-space: normal;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+  }
+
+  .shaking-pga {
+    font-size: calc(10.6 * var(--t));
+  }
+
+  .network-label {
+    color: #b7ccf2;
+    font-size: calc(12 * var(--t));
+  }
+
+  .network-value {
+    font-size: calc(23 * var(--t));
+    font-weight: 500;
+    line-height: 1.2;
+  }
+
+  .network-value + .network-label {
+    margin-top: calc(7 * var(--u));
+  }
+
+  /* Tsunamis ------------------------------------------------------------------- */
+
+  .tsunami-head {
+    min-height: calc(32 * var(--u));
+    font-size: calc(15.6 * var(--t));
+  }
+
+  .tsunami-card .quake-card-body {
+    padding: calc(9 * var(--u));
+  }
+
+  /* El sismo: a la izquierda el lugar y a la derecha la magnitud y la profundidad */
+  .tsunami-summary {
+    display: grid;
+    grid-template-rows: auto 1fr;
+    grid-template-columns: 1fr 1fr;
+    column-gap: calc(12 * var(--u));
+  }
+
+  /* Debajo, las costas en dos columnas, o en una si la letra es grande */
+  .tsunami-areas {
+    display: block;
+    margin-top: calc(10 * var(--u));
+    columns: 2 calc(165 * var(--t));
+    column-gap: calc(12 * var(--u));
+  }
+
+  /* Cada nivel va entero en una columna; si solo hay uno, se reparte entre las dos */
+  .tsunami-level:not(:only-child),
+  .tsunami-area {
+    break-inside: avoid;
+  }
+
+  .tsunami-level-head {
+    break-after: avoid;
+  }
+
+  .tsunami-time {
+    font-size: calc(12 * var(--t));
+  }
+
+  .tsunami-place {
+    font-size: calc(15.6 * var(--t));
+  }
+
+  .tsunami-quake {
+    grid-area: 1 / 2 / 3;
+    align-self: start;
+    margin: 0;
+    padding: calc(1 * var(--u)) calc(8 * var(--u));
+    border-radius: calc(8 * var(--u));
+  }
+
+  .tsunami-quake .quake-metric {
+    min-height: calc(32 * var(--u));
+  }
+
+  .tsunami-quake .quake-metric-label {
+    font-size: calc(12.4 * var(--t));
+  }
+
+  .tsunami-quake .quake-metric-value {
+    font-size: calc(21 * var(--t));
+  }
+
+  .tsunami-quake .quake-bar {
+    width: calc(10 * var(--u));
+    height: calc(22 * var(--u));
+  }
+
+  .tsunami-level {
+    margin-top: calc(9 * var(--u));
+  }
+
+  .tsunami-level:first-child {
+    margin-top: 0;
+  }
+
+  .tsunami-level-head {
+    gap: calc(7 * var(--u));
+    font-size: calc(13.4 * var(--t));
+  }
+
+  .tsunami-badge {
+    min-width: calc(42 * var(--t));
+    padding: calc(2 * var(--u)) calc(6 * var(--u));
+    border-radius: calc(6 * var(--u));
+    font-size: calc(13.4 * var(--t));
+  }
+
+  .tsunami-area {
+    gap: calc(3 * var(--u));
+    padding: calc(5 * var(--u)) 0 calc(1 * var(--u)) calc(8 * var(--u));
+    border-left-width: calc(4 * var(--u));
+  }
+
+  .tsunami-area-name {
+    font-size: calc(13.4 * var(--t));
+  }
+
+  .tsunami-area-name small,
+  .tsunami-chip {
+    font-size: calc(10.8 * var(--t));
+  }
+
+  .tsunami-official,
+  .tsunami-bulletins {
+    font-size: calc(11.4 * var(--t));
+  }
+
+  .tsunami-bulletins a {
+    padding: calc(5 * var(--u)) 0;
+    font-size: calc(12 * var(--t));
+  }
+
+  .tsunami-status {
+    padding: calc(10 * var(--u));
+    font-size: calc(12.8 * var(--t));
+  }
+
+  /* Ajustes --------------------------------------------------------------------- */
+
+  .settings-body {
+    font-size: calc(12.8 * var(--t));
+  }
+
+  .settings-section {
+    --side: calc(9 * var(--u));
+  }
+
+  /* Ventana de estaciones ---------------------------------------------------------- */
+
+  .modal-overlay {
+    padding: 6px;
+  }
+
+  .seedlink-dialog-large {
+    width: 100%;
+    max-width: 100%;
+    height: calc(94dvh / var(--ui-scale));
+    max-height: calc(94dvh / var(--ui-scale));
+    border-radius: 8px;
+  }
+
+  .dialog-header {
+    padding: 8px 12px;
+  }
+
+  .dialog-title {
+    font-size: 1.2rem;
+  }
+
+  .dialog-subtitle {
+    font-size: 0.95rem;
+  }
+
+  .seedlink-stats-ribbon {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .ribbon-card {
+    padding: 4px 6px;
+  }
+
+  .ribbon-lbl {
     font-size: 0.9rem;
   }
 
-  .mob-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 3px;
-    color: #cbd5e1;
-  }
-
-  /* 7. Barra de Navegación Inferior Móvil (Dock) */
-  .mobile-bottom-nav {
-    height: 56px !important;
-    background: #080f18 !important;
-    border-top: 1px solid #182334 !important;
-    display: grid !important;
-    grid-template-columns: repeat(3, 1fr) !important;
-    align-items: center !important;
-    z-index: 100 !important;
-    flex-shrink: 0 !important;
-  }
-
-  .mobile-nav-btn {
-    all: unset;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    height: 100%;
-    cursor: pointer;
-    color: #64748b;
-    transition: color 0.15s;
-    text-align: center;
-    user-select: none;
-  }
-
-  .mobile-nav-btn.active {
-    color: #38bdf8 !important;
-  }
-
-  .mobile-nav-icon {
-    font-size: 1.7rem;
-    line-height: 1;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .mobile-nav-label {
-    font-size: 0.95rem;
-    font-weight: 700;
-    letter-spacing: -0.1px;
-  }
-
-  /* Paneles de Actividad en Móvil */
-  .mobile-single-card {
-    background: #141f2d;
-    border: 1px solid rgba(255, 255, 255, 0.09);
-    border-radius: 8px;
-    height: 100%;
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-  }
-
-  .mobile-card-scroll-body {
-    padding: 10px;
-    overflow-y: auto;
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .mobile-card-scroll-body .settings-body {
-    padding: 0;
-    overflow-y: visible;
-  }
-
-  /* 8. Modales en pantalla móvil */
-  .modal-overlay {
-    padding: 6px !important;
-  }
-  .seedlink-dialog-large {
-    width: 100% !important;
-    max-width: 100% !important;
-    height: calc(94dvh / var(--ui-scale)) !important;
-    max-height: calc(94dvh / var(--ui-scale)) !important;
-    border-radius: 8px !important;
-  }
-  .dialog-header {
-    padding: 8px 12px !important;
-  }
-  .dialog-title {
-    font-size: 1.2rem !important;
-  }
-  .dialog-subtitle {
-    font-size: 0.95rem !important;
-  }
-  .seedlink-stats-ribbon {
-    display: grid !important;
-    grid-template-columns: repeat(2, 1fr) !important;
-    gap: 4px !important;
-    padding: 6px 8px !important;
-  }
-  .ribbon-card {
-    padding: 4px 6px !important;
-  }
-  .ribbon-lbl {
-    font-size: 0.9rem !important;
-  }
   .ribbon-val {
-    font-size: 1.2rem !important;
-  }
-  .seedlink-filter-bar {
-    padding: 6px 8px !important;
-    gap: 6px !important;
-  }
-  .seedlink-search-input {
-    font-size: 1.1rem !important;
-    padding: 5px 8px !important;
-  }
-  .seedlink-station-grid {
-    grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)) !important;
-    gap: 4px !important;
-    padding: 6px !important;
-  }
-}
-
-/* Teléfonos estrechos: las dos tarjetas se apilan para que no se recorten */
-@media (max-width: 480px) {
-  .mobile-dual-cards-grid {
-    grid-template-columns: 1fr !important;
-    grid-template-rows: 1fr 1fr !important;
-  }
-  .mobile-card-col {
-    min-height: 0 !important;
+    font-size: 1.2rem;
   }
 }

@@ -16,6 +16,12 @@ const AUTO_ZOOM_KEY = 'sismosmex_auto_zoom';
 const HISTORY_SOURCE_KEY = 'sismosmex_history_source';
 export const DISPLAY_SETTINGS_EVENT = 'sismosmex:displaysettingschange';
 
+/**
+ * Cuándo se usa la vista de teléfono, la misma condición de mobile.css y guide.css. Un teléfono acostado o una tableta
+ * tienen lugar para la vista de computadora
+ */
+export const PHONE_QUERY = '(max-width: 600px)';
+
 /** Fuente de los textos que se dibujan en un canvas */
 export const UI_FONT = 'Ubuntu, "Segoe UI", sans-serif';
 

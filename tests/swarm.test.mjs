@@ -171,9 +171,10 @@ test('la onda P que detectó la estación manda sobre la calculada', () => {
   assert.ok(!stationPhases(STATION, { ...QUAKE, arrivals: [{ ...record, network: 'AM' }] })[0].detected);
 });
 
-/** Lienzo de prueba que anota las líneas verticales y los rótulos dibujados */
+/** Lienzo de prueba que anota las líneas verticales, los rótulos y la posición de las horas dibujadas */
 function fakeCanvas(w, h) {
   const marks = [];
+  const clocks = [];
   let from = null;
   let dash = [];
   const ctx = new Proxy({}, {
@@ -185,11 +186,15 @@ function fakeCanvas(w, h) {
         const phase = Object.keys(PHASE_COLORS).find((key) => PHASE_COLORS[key] === target.strokeStyle);
         if (phase && target.lineWidth === 2) marks.push({ phase, x: Math.round(from), solid: dash.length === 0 });
       };
-      if (name === 'fillText') return (text) => { if (text in PHASE_COLORS) marks.push({ tag: text }); };
+      if (name === 'fillText') return (text, x) => {
+        if (text in PHASE_COLORS) marks.push({ tag: text });
+        if (/^\d\d:\d\d:\d\d$/.test(text)) clocks.push(Math.round(x));
+      };
+      if (name === 'measureText') return () => ({ width: 60 });
       return () => {};
     },
   });
-  return { clientWidth: w, clientHeight: h, getBoundingClientRect: () => ({ width: w }), getContext: () => ctx, marks };
+  return { clientWidth: w, clientHeight: h, getBoundingClientRect: () => ({ width: w }), getContext: () => ctx, marks, clocks };
 }
 
 test('las ondas P y S se marcan en su hora en ambas gráficas, solo dentro de la ventana visible', () => {
@@ -209,4 +214,16 @@ test('las ondas P y S se marcan en su hora en ambas gráficas, solo dentro de la
   const lines = [{ phase: 'P', x: 150, solid: true }, { phase: 'S', x: 300, solid: false }];
   assert.deepEqual(wave.marks, [lines[0], { tag: 'P' }, lines[1], { tag: 'S' }]);
   assert.deepEqual(ratio.marks, lines);
+});
+
+test('en una gráfica angosta van menos horas para que no se encimen', () => {
+  const clocksAt = (w) => {
+    const wave = fakeCanvas(w, 140);
+    const view = new SwarmView(wave, fakeCanvas(w, 70));
+    view.trace.load('BHZ', [segment(0, 120, 20)]);
+    view.draw('');
+    return wave.clocks;
+  };
+  assert.deepEqual(clocksAt(540), [180, 270, 360, 450]);
+  assert.deepEqual(clocksAt(300), [100, 200]);
 });

@@ -51,15 +51,16 @@ select {
 .vertical-icon-toolbar,
 .top-floating-header,
 .top-right-telemetry,
-.map-control-buttons,
 .mercalli-legend-card,
 .coast-legend,
 .narrator-unlock-btn,
 .swarm-panel,
-.seedlink-dialog-large,
-.mobile-tab-view,
-.mobile-bottom-nav {
+.seedlink-dialog-large {
   zoom: var(--ui-scale);
+}
+
+[hidden] {
+  display: none !important;
 }
 
 * {
@@ -102,19 +103,6 @@ body {
   z-index: 100;
   box-shadow: 4px 0 20px rgba(0, 0, 0, 0.6);
   overflow: hidden;
-}
-
-/* Encabezado Superior de Sección */
-.sidebar-section-header {
-  background: #25374b;
-  color: #ffffff;
-  padding: 8px 12px;
-  font-size: 1.2rem;
-  font-weight: 700;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  border-bottom: 1px solid #1a2838;
 }
 
 .sidebar-live-section {
@@ -1459,10 +1447,6 @@ canvas#mapCanvas {
   color: #64748b;
 }
 
-.legend-note[hidden] {
-  display: none;
-}
-
 /* Aviso para tocar la página cuando el navegador no deja sonar al narrador */
 .narrator-unlock-btn {
   position: absolute;
@@ -1487,10 +1471,6 @@ canvas#mapCanvas {
   animation: narratorUnlockPulse 1.6s ease-in-out infinite;
 }
 
-.narrator-unlock-btn[hidden] {
-  display: none !important;
-}
-
 .narrator-unlock-btn svg {
   flex-shrink: 0;
   color: #38bdf8;
@@ -1503,134 +1483,6 @@ canvas#mapCanvas {
 @keyframes narratorUnlockPulse {
   0%, 100% { box-shadow: 0 0 0 0 rgba(56, 189, 248, 0.45), 0 4px 14px rgba(0, 0, 0, 0.5); }
   50% { box-shadow: 0 0 0 6px rgba(56, 189, 248, 0), 0 4px 14px rgba(0, 0, 0, 0.5); }
-}
-
-/* ==========================================================================
-   PANEL DE AJUSTES (MISMO LENGUAJE VISUAL QUE LAS SECCIONES DE LA BARRA LATERAL)
-   ========================================================================== */
-.settings-body {
-  flex: 1;
-  min-height: 0;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  overflow-y: auto;
-}
-
-.settings-section {
-  background: #101a27;
-  border: 1px solid #1f2f42;
-  border-radius: 8px;
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.settings-section-title {
-  font-size: 1.1rem;
-  font-weight: 800;
-  color: #94a3b8;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.settings-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.settings-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 1.2rem;
-  color: #cbd5e1;
-}
-
-.settings-toggle-row {
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  font-size: 1.2rem;
-  color: #e2e8f0;
-  cursor: pointer;
-}
-
-.settings-select {
-  background: #0a1019;
-  border: 1px solid #233448;
-  color: #e2e8f0;
-  border-radius: 6px;
-  padding: 6px 8px;
-  font-size: 1.2rem;
-}
-
-.settings-checkbox {
-  width: 16px;
-  height: 16px;
-  accent-color: #38bdf8;
-  cursor: pointer;
-}
-
-.settings-range {
-  width: 100%;
-  accent-color: #38bdf8;
-}
-
-.settings-range-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.settings-range-wrap .settings-range {
-  flex: 1;
-}
-
-.settings-range-value {
-  min-width: 46px;
-  text-align: right;
-  font-size: 1.1rem;
-  font-weight: 700;
-  color: #94a3b8;
-  font-variant-numeric: tabular-nums;
-}
-
-.settings-btn {
-  align-self: flex-start;
-  background: #1e2b3c;
-  border: 1px solid #2b3d55;
-  color: #e2e8f0;
-  border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 1.2rem;
-  font-weight: 700;
-  cursor: pointer;
-  transition: all 0.15s ease;
-}
-
-.settings-btn:hover:not(:disabled) {
-  background: #263850;
-  color: #ffffff;
-}
-
-.settings-btn:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
-
-.settings-buttons {
-  gap: 8px;
-}
-
-.settings-hint {
-  font-size: 1rem;
-  color: #64748b;
-  line-height: 1.4;
 }
 
 /* ==========================================================================
@@ -1826,11 +1678,22 @@ canvas#mapCanvas {
    ========================================================================== */
 
 .monitor-sidebar-panel {
-  display: flex;
+  display: none;
   flex-direction: column;
   height: 100%;
   width: 100%;
   overflow: hidden;
+}
+
+.monitor-sidebar-panel.active {
+  display: flex;
+}
+
+/* Columnas de las tarjetas en el teléfono; aquí todo va en una sola */
+.panel-columns,
+.panel-column,
+.activity-cards {
+  display: contents;
 }
 
 /* Estado Vacío cuando no hay actividad sísmica (Imagen 1) */

@@ -244,6 +244,16 @@ que cambian con ellos; los datos son inventados y llevan la etiqueta «Ejemplo»
 Un sismo, una alerta de tsunami o un simulacro nacional las quitan para no tapar el monitor. Tampoco salen cuando la
 página se recarga sola por una versión nueva.
 
+## Vista de teléfono y Ajustes
+
+En pantallas de hasta 600 px de ancho el monitor usa la vista de teléfono (`desing/styles/mobile.css`): el mapa arriba, un
+panel que se desliza sobre él con las tarjetas en dos columnas y las pestañas abajo. Un teléfono acostado y una tableta
+usan la vista de computadora. Son los mismos elementos en las dos vistas; el ancho está en `PHONE_QUERY`
+(`display-settings.js`) y se repite en `mobile.css` y `guide.css` (`tests/phone-view.test.mjs` revisa que coincidan).
+
+El panel de Ajustes es igual en las dos (`desing/styles/settings.css`). La leyenda del mapa se recuerda por separado: en
+la computadora empieza abierta y en el teléfono se abre con el botón de colores.
+
 ## Pruebas
 
 `npm test` ejecuta las pruebas de regresión y `npm run build` verifica la compilación del cliente. Las pruebas no

@@ -273,8 +273,7 @@
 }
 
 .guide-number,
-.guide-marks,
-.guide-phone-only {
+.guide-marks {
   display: none;
 }
 
@@ -415,16 +414,16 @@
   background: #3e5a8d;
 }
 
-@media (max-height: 700px) and (min-width: 769px) {
+@media (max-height: 700px) and (min-width: 601px) {
   .guide-next {
     height: 46px;
     font-size: 1.8rem;
   }
 }
 
-/* Teléfonos ----------------------------------------------------------------- */
+/* Teléfonos (la condición de mobile.css) -------------------------------------- */
 
-@media (max-width: 768px) {
+@media (max-width: 600px) {
   .guide-window {
     inset: 0;
     width: calc(100vw / var(--ui-scale));
@@ -465,13 +464,15 @@
 
   .guide-backdrop,
   .guide-lines,
-  .guide-toolbar,
-  .guide-stage .guide-desktop-only {
+  .guide-toolbar {
     display: none;
   }
 
-  .guide-phone-only {
-    display: inline;
+  /* La copia es tan ancha como el panel real y se achica completa */
+  .guide-copy {
+    gap: calc(7 * var(--u));
+    width: calc(412 * var(--u));
+    padding: calc(8 * var(--u)) calc(7 * var(--u));
   }
 
   .guide-intro,

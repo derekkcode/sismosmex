@@ -89,13 +89,15 @@ export function tsunamiCardHtml(alert, now = monitorNow()) {
     <section class="quake-card tsunami-card">
       <header class="tsunami-head" style="background: ${top.color}; color: ${top.text};">${t(alert.drill ? 'tsunami.drill' : 'tsunami.title')}</header>
       <div class="quake-card-body">
-        <div class="tsunami-time">${formatEventDate(new Date(quake.time))}</div>
-        <div class="tsunami-place">${escapeHtml(quake.place)}</div>
-        <div class="tsunami-quake">
-          ${metricHtml(t('sidebar.magnitude'), Number(quake.magnitude).toFixed(1), '', magnitudeColor(quake.magnitude))}
-          ${metricHtml(t('sidebar.depth'), depth, 'km', depthColor(depth))}
+        <div class="tsunami-summary">
+          <div class="tsunami-time">${formatEventDate(new Date(quake.time))}</div>
+          <div class="tsunami-place">${escapeHtml(quake.place)}</div>
+          <div class="tsunami-quake">
+            ${metricHtml(t('sidebar.magnitude'), Number(quake.magnitude).toFixed(1), '', magnitudeColor(quake.magnitude))}
+            ${metricHtml(t('sidebar.depth'), depth, 'km', depthColor(depth))}
+          </div>
         </div>
-        ${sections.join('')}
+        <div class="tsunami-areas">${sections.join('')}</div>
         ${official ? `<div class="tsunami-official">${official}</div>` : ''}
         <div class="tsunami-bulletins">${alert.bulletins.map(bulletinLink).join('')}</div>
       </div>

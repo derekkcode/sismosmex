@@ -20,68 +20,90 @@
   <meta property="og:description" content="Sistema de monitoreo e intensidad sísmica SismosMex">
 
   <!-- Estilos del Sistema de Diseño -->
-  <script type="module" crossorigin src="/assets/main-pKyIVEor.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/main-BDlftQpP.css">
+  <script type="module" crossorigin src="/assets/main-CaJhBv29.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/main-BhwJnvk8.css">
 </head>
 <body>
   <div class="monitor-app-layout" id="appRoot">
 
     <!-- ====================================================================
-         1. BARRA LATERAL IZQUIERDA (PANELES CONMUTABLES: INTENSIDADES Y ACTIVIDAD)
+         1. PANELES: INTENSIDADES, ACTIVIDAD, TSUNAMIS Y AJUSTES
+         En la computadora van en la barra lateral izquierda. En el teléfono son un panel que se desliza sobre el mapa,
+         con las tarjetas en dos columnas (.panel-columns y .panel-column); los estilos están en mobile.css
          ==================================================================== -->
     <aside class="monitor-sidebar" id="sidebarEl">
-      
+      <!-- Botones del mapa: van aquí para que en el teléfono suban junto con el panel -->
+      <div class="map-control-buttons" id="mapControls">
+        <button class="map-control-btn" id="btnZoomIn" data-i18n-title="map.zoomIn" title="Acercar (Zoom In)">+</button>
+        <button class="map-control-btn" id="btnZoomOut" data-i18n-title="map.zoomOut" title="Alejar (Zoom Out)">−</button>
+        <button class="map-control-btn" id="btnRecenter" data-i18n-title="map.recenter" title="Centrar en México">
+          <span class="desktop-only">⛶</span>
+          <svg class="phone-only" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4 9.5V4h5.5M20 14.5V20h-5.5M14 4h6v6M20 4l-6.6 6.6M10 20H4v-6M4 20l6.6-6.6" />
+          </svg>
+        </button>
+        <button class="map-control-btn phone-only" id="btnLegendOpen" data-i18n-title="settings.legendVisible" data-i18n-aria-label="settings.legendVisible" title="Mostrar leyenda" aria-label="Mostrar leyenda">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="3" y="3" width="8" height="8" rx="2" fill="#ff2626"/><rect x="13" y="3" width="8" height="8" rx="2" fill="#ffd200"/>
+            <rect x="3" y="13" width="8" height="8" rx="2" fill="#00d4ba"/><rect x="13" y="13" width="8" height="8" rx="2" fill="#007aff"/>
+          </svg>
+        </button>
+      </div>
+
       <!-- ------------------------------------------------------------------
            PANEL 1: VISTA DE INTENSIDADES (HISTORIAL Y ESTADO DE RED)
            (Eventos en progreso movidos a la sección Actividad)
            ------------------------------------------------------------------ -->
-      <div class="monitor-sidebar-panel" id="panelIntensities" style="display: flex;">
-        <!-- Tarjeta del Último Sismo Registrado en Vista de Intensidades (Diseño Réplica JQuake / Kyoshin) -->
-        <div class="sidebar-live-section">
-          <div class="event-hero-card" id="eventHeroCard">
-            <!-- Header superior de la tarjeta -->
-            <div class="panel-card-head">
-              <span>ⓘ</span>
-              <span data-i18n="sidebar.intensityInfo">Información de Intensidades</span>
-            </div>
-
-            <div class="jma-card-body">
-              <!-- Banner redondeado interior con Intensidad Máxima y Número -->
-              <div class="jma-intensity-banner" id="jquakeBigIntBox">
-                <span class="jma-intensity-label" id="jquakeIntensityLabel" data-i18n="sidebar.maxIntensity">Intensidad Máxima</span>
-                <span class="jma-intensity-num" id="jquakeIntensityNum">—</span>
+      <div class="monitor-sidebar-panel active" id="panelIntensities">
+        <div class="panel-columns">
+          <!-- Tarjeta del Último Sismo Registrado en Vista de Intensidades (Diseño Réplica JQuake / Kyoshin) -->
+          <div class="sidebar-live-section">
+            <div class="event-hero-card" id="eventHeroCard">
+              <!-- Header superior de la tarjeta -->
+              <div class="panel-card-head">
+                <span>ⓘ</span>
+                <span class="desktop-only" data-i18n="sidebar.intensityInfo">Información de Intensidades</span>
+                <span class="phone-only" data-i18n="mobile.intensityCard">Datos del sismo</span>
               </div>
 
-              <div class="jma-time-text" id="jquakeTimeInfo">—</div>
+              <div class="jma-card-body">
+                <!-- Banner redondeado interior con Intensidad Máxima y Número -->
+                <div class="jma-intensity-banner" id="jquakeBigIntBox">
+                  <span class="jma-intensity-label" id="jquakeIntensityLabel" data-i18n="sidebar.maxIntensity">Intensidad Máxima</span>
+                  <span class="jma-intensity-num" id="jquakeIntensityNum">—</span>
+                </div>
 
-              <!-- Epicentro en letras grandes: 沖縄本島近海 -->
-              <div class="jma-location-text" id="jquakeLocationTitle" data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</div>
+                <div class="jma-time-text" id="jquakeTimeInfo">—</div>
 
-              <!-- Subtítulo: で地震がありました -> Ocurrió un sismo -->
-              <div class="jma-event-subtitle" id="jquakeEventSubtitle"></div>
+                <!-- Epicentro en letras grandes: 沖縄本島近海 -->
+                <div class="jma-location-text" id="jquakeLocationTitle" data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</div>
 
-              <div class="quake-metric">
-                <span class="quake-metric-label" data-i18n="sidebar.magnitude">Magnitud</span>
-                <span class="quake-metric-value" id="jquakeMagVal">—</span>
-                <i class="quake-bar" id="jquakeMagBar"></i>
-              </div>
-              <div class="quake-metric">
-                <span class="quake-metric-label" data-i18n="sidebar.depth">Profundidad</span>
-                <span class="quake-metric-value" id="jquakeDepthVal">—</span>
-                <i class="quake-bar" id="jquakeDepthBar"></i>
+                <!-- Subtítulo: で地震がありました -> Ocurrió un sismo -->
+                <div class="jma-event-subtitle" id="jquakeEventSubtitle"></div>
+
+                <div class="quake-metric">
+                  <span class="quake-metric-label" data-i18n="sidebar.magnitude">Magnitud</span>
+                  <span class="quake-metric-value" id="jquakeMagVal">—</span>
+                  <i class="quake-bar" id="jquakeMagBar"></i>
+                </div>
+                <div class="quake-metric">
+                  <span class="quake-metric-label" data-i18n="sidebar.depth">Profundidad</span>
+                  <span class="quake-metric-value" id="jquakeDepthVal">—</span>
+                  <i class="quake-bar" id="jquakeDepthBar"></i>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <!-- Historial de Sismos Registrados -->
-        <div class="sidebar-history-section">
-          <header class="panel-card-head" data-i18n="sidebar.history">Historial de Sismos</header>
+          <!-- Historial de Sismos Registrados -->
+          <div class="sidebar-history-section">
+            <header class="panel-card-head" data-i18n="sidebar.history">Historial de Sismos</header>
 
-          <div class="history-scroll-list" id="historyList">
-            <div class="history-empty-state" id="historyEmpty">
-              <span style="font-size: 2rem; opacity: 0.6;">📡</span>
-              <span data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</span>
+            <div class="history-scroll-list" id="historyList">
+              <div class="history-empty-state" id="historyEmpty">
+                <span style="font-size: 2rem; opacity: 0.6;">📡</span>
+                <span data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</span>
+              </div>
             </div>
           </div>
         </div>
@@ -90,20 +112,39 @@
       <!-- ------------------------------------------------------------------
            PANEL 2: ACTIVIDAD (EVENTOS SÍSMICOS EN VIVO Y SACUDIDA EN TIEMPO REAL)
            ------------------------------------------------------------------ -->
-      <div class="monitor-sidebar-panel" id="panelActivity" style="display: none;">
-        <!-- Estado Vacío cuando no hay actividad sísmica (En Español) -->
-        <div class="activity-empty-screen" id="activityEmptyScreen">
-          <div class="activity-empty-text" data-i18n="sidebar.noActivity">Sin actividad sísmica para mostrar</div>
+      <div class="monitor-sidebar-panel" id="panelActivity">
+        <div class="activity-scroll">
+          <div class="panel-columns">
+            <div class="panel-column">
+              <!-- Estado Vacío cuando no hay actividad sísmica -->
+              <section class="activity-empty-screen" id="activityEmptyScreen">
+                <header class="panel-card-head phone-only" data-i18n="mobile.nav.live">Tiempo Real</header>
+                <p class="activity-empty-text" data-i18n="sidebar.noActivity">Sin actividad sísmica para mostrar</p>
+              </section>
+              <!-- Tarjetas de los sismos en curso o, si no hay, la de la sacudida detectada -->
+              <div class="activity-cards" id="activityMain"></div>
+            </div>
+            <div class="panel-column">
+              <!-- Con un sismo en curso, la tarjeta de la sacudida va junto a él -->
+              <div class="activity-cards" id="activitySide"></div>
+              <section class="quake-card network-card phone-only">
+                <header class="panel-card-head" data-i18n="mobile.network">Red de estaciones</header>
+                <div class="quake-card-body">
+                  <span class="network-label" data-i18n="mobile.onlineStations">Estaciones en línea</span>
+                  <b class="network-value" id="networkStations">—</b>
+                  <span class="network-label" data-i18n="mobile.maxAcceleration">Aceleración máxima</span>
+                  <b class="network-value" id="networkMaxPga">—</b>
+                </div>
+              </section>
+            </div>
+          </div>
         </div>
-
-        <!-- Tarjetas de los sismos en curso y de la sacudida detectada -->
-        <div class="activity-active-scroll" id="activityActiveScroll" style="display: none;"></div>
       </div>
 
       <!-- ------------------------------------------------------------------
            PANEL DE TSUNAMIS (ALERTAS OFICIALES DEL CAT-SEMAR Y DEL PTWC)
            ------------------------------------------------------------------ -->
-      <div class="monitor-sidebar-panel" id="panelTsunami" style="display: none;">
+      <div class="monitor-sidebar-panel" id="panelTsunami">
         <div class="tsunami-scroll" id="tsunamiScroll"></div>
       </div>
 
@@ -111,148 +152,140 @@
            PANEL 3: AJUSTES (IDIOMA, NARRADOR Y LEYENDA)
            Se muestra en el mismo lugar que Vista de Intensidades y Actividad
            ------------------------------------------------------------------ -->
-      <div class="monitor-sidebar-panel" id="panelSettings" style="display: none;">
-        <div class="sidebar-section-header" style="display: flex; align-items: center;">
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <span style="font-size: 1.5rem;">⚙</span>
-            <span data-i18n="settings.title">Ajustes</span>
-          </div>
-        </div>
-
+      <div class="monitor-sidebar-panel" id="panelSettings">
         <div class="settings-body">
-          <section class="settings-section" data-guide="help">
-            <h3 class="settings-section-title" data-i18n="settings.help">Ayuda</h3>
-            <div class="settings-row settings-buttons">
-              <button class="settings-btn" id="btnSettingsGuide" data-i18n="settings.openGuide">Cómo usar el monitor</button>
-              <button class="settings-btn" id="btnSettingsCommunity" data-i18n="settings.openCommunity">Discord y WhatsApp</button>
-            </div>
-          </section>
+          <div class="panel-columns">
+            <div class="panel-column">
+              <section class="settings-section" data-guide="help">
+                <h3 class="panel-card-head" data-i18n="settings.help">Ayuda</h3>
+                <div class="settings-row settings-buttons">
+                  <button class="settings-btn" id="btnSettingsGuide" data-i18n="settings.openGuide">Cómo usar el monitor</button>
+                  <button class="settings-btn" id="btnSettingsCommunity" data-i18n="settings.openCommunity">Discord y WhatsApp</button>
+                </div>
+              </section>
 
-          <section class="settings-section" data-guide="language">
-            <h3 class="settings-section-title" data-i18n="settings.language">Idioma</h3>
-            <div class="settings-row">
-              <select id="settingsLanguage" class="settings-select" data-i18n-aria-label="settings.language" aria-label="Idioma">
-                <option value="es">Español</option>
-                <option value="en">English</option>
-                <option value="ja">日本語</option>
-              </select>
-            </div>
-            <p class="settings-hint" data-i18n="settings.languageHint">Cambia los textos de la interfaz al instante.</p>
-          </section>
+              <section class="settings-section" data-guide="language">
+                <h3 class="panel-card-head" data-i18n="settings.language">Idioma</h3>
+                <div class="settings-row">
+                  <select id="settingsLanguage" class="settings-select" data-i18n-aria-label="settings.language" aria-label="Idioma">
+                    <option value="es">Español</option>
+                    <option value="en">English</option>
+                    <option value="ja">日本語</option>
+                  </select>
+                </div>
+                <p class="settings-hint" data-i18n="settings.languageHint">Cambia los textos de la interfaz al instante.</p>
+              </section>
 
-          <section class="settings-section" data-guide="size">
-            <h3 class="settings-section-title" data-i18n="settings.size">Tamaño</h3>
-            <div class="settings-row settings-field">
-              <span data-i18n="settings.uiSize">Tamaño de la interfaz</span>
-              <div class="settings-range-wrap">
-                <input type="range" id="settingsUiSize" class="settings-range" min="70" max="150" step="5" data-i18n-aria-label="settings.uiSize" aria-label="Tamaño de la interfaz">
-                <span id="settingsUiSizeValue" class="settings-range-value"></span>
-              </div>
-            </div>
-            <div class="settings-row settings-field">
-              <span data-i18n="settings.textSize">Tamaño del texto</span>
-              <div class="settings-range-wrap">
-                <input type="range" id="settingsTextSize" class="settings-range" min="80" max="140" step="5" data-i18n-aria-label="settings.textSize" aria-label="Tamaño del texto">
-                <span id="settingsTextSizeValue" class="settings-range-value"></span>
-              </div>
-            </div>
-            <div class="settings-row">
-              <button class="settings-btn" id="btnSettingsResetSize" data-i18n="settings.resetSize">Restablecer tamaños</button>
-            </div>
-          </section>
+              <section class="settings-section" data-guide="size">
+                <h3 class="panel-card-head" data-i18n="settings.size">Tamaño</h3>
+                <label class="settings-row settings-slider">
+                  <span data-i18n="settings.uiSize">Tamaño de la interfaz</span>
+                  <output id="settingsUiSizeValue"></output>
+                  <input type="range" id="settingsUiSize" class="settings-range" min="70" max="150" step="5">
+                </label>
+                <label class="settings-row settings-slider">
+                  <span data-i18n="settings.textSize">Tamaño del texto</span>
+                  <output id="settingsTextSizeValue"></output>
+                  <input type="range" id="settingsTextSize" class="settings-range" min="80" max="140" step="5">
+                </label>
+                <div class="settings-row">
+                  <button class="settings-btn" id="btnSettingsResetSize" data-i18n="settings.resetSize">Restablecer tamaños</button>
+                </div>
+              </section>
 
-          <section class="settings-section" data-guide="narrator">
-            <h3 class="settings-section-title" data-i18n="settings.narrator">Narrador</h3>
-            <label class="settings-row settings-toggle-row">
-              <span data-i18n="settings.narratorEnabled">Narrador activo</span>
-              <input type="checkbox" id="settingsNarratorEnabled" class="settings-checkbox">
-            </label>
-            <div class="settings-row settings-field">
-              <span data-i18n="settings.voice">Voz</span>
-              <select id="settingsVoice" class="settings-select">
-                <option value="" data-i18n="settings.voiceAuto">Automática (según idioma)</option>
-              </select>
+              <section class="settings-section" data-guide="narrator">
+                <h3 class="panel-card-head" data-i18n="settings.narrator">Narrador</h3>
+                <label class="settings-row settings-toggle-row">
+                  <span data-i18n="settings.narratorEnabled">Narrador activo</span>
+                  <input type="checkbox" id="settingsNarratorEnabled" class="settings-checkbox">
+                </label>
+                <div class="settings-row settings-field">
+                  <span data-i18n="settings.voice">Voz</span>
+                  <select id="settingsVoice" class="settings-select">
+                    <option value="" data-i18n="settings.voiceAuto">Automática (según idioma)</option>
+                  </select>
+                </div>
+                <label class="settings-row settings-slider">
+                  <span data-i18n="settings.rate">Velocidad</span>
+                  <output id="settingsRateValue"></output>
+                  <input type="range" id="settingsRate" class="settings-range" min="0.5" max="1.5" step="0.05">
+                </label>
+                <label class="settings-row settings-slider">
+                  <span data-i18n="settings.volume">Volumen</span>
+                  <output id="settingsVolumeValue"></output>
+                  <input type="range" id="settingsVolume" class="settings-range" min="0" max="1" step="0.05">
+                </label>
+                <div class="settings-row">
+                  <button class="settings-btn" id="btnSettingsTestVoice" data-i18n="settings.test">Probar narrador</button>
+                </div>
+                <p class="settings-hint" data-i18n="settings.narratorNote">En español, inglés y japonés se usa la voz del servidor si está disponible. Si no, se usa la voz del navegador.</p>
+              </section>
             </div>
-            <div class="settings-row settings-field">
-              <span data-i18n="settings.rate">Velocidad</span>
-              <div class="settings-range-wrap">
-                <input type="range" id="settingsRate" class="settings-range" min="0.5" max="1.5" step="0.05">
-                <span id="settingsRateValue" class="settings-range-value"></span>
-              </div>
-            </div>
-            <div class="settings-row settings-field">
-              <span data-i18n="settings.volume">Volumen</span>
-              <div class="settings-range-wrap">
-                <input type="range" id="settingsVolume" class="settings-range" min="0" max="1" step="0.05">
-                <span id="settingsVolumeValue" class="settings-range-value"></span>
-              </div>
-            </div>
-            <div class="settings-row">
-              <button class="settings-btn" id="btnSettingsTestVoice" data-i18n="settings.test">Probar narrador</button>
-            </div>
-            <p class="settings-hint" data-i18n="settings.narratorNote">En español, inglés y japonés se usa la voz del servidor si está disponible. Si no, se usa la voz del navegador.</p>
-          </section>
+            <div class="panel-column">
+              <section class="settings-section">
+                <h3 class="panel-card-head" data-i18n="settings.legend">Leyenda del mapa</h3>
+                <label class="settings-row settings-toggle-row">
+                  <span data-i18n="settings.legendVisible">Mostrar leyenda</span>
+                  <input type="checkbox" id="settingsLegendVisible" class="settings-checkbox">
+                </label>
+              </section>
 
-          <section class="settings-section">
-            <h3 class="settings-section-title" data-i18n="settings.legend">Leyenda del mapa</h3>
-            <label class="settings-row settings-toggle-row">
-              <span data-i18n="settings.legendVisible">Mostrar leyenda</span>
-              <input type="checkbox" id="settingsLegendVisible" class="settings-checkbox">
-            </label>
-          </section>
+              <section class="settings-section">
+                <h3 class="panel-card-head" data-i18n="settings.display">Mapa y escalas</h3>
+                <label class="settings-row settings-toggle-row">
+                  <span data-i18n="settings.autoZoom">Zoom automático</span>
+                  <input type="checkbox" id="settingsAutoZoom" class="settings-checkbox">
+                </label>
+                <p class="settings-hint" data-i18n="settings.autoZoomHint">Acerca el mapa a la estación con mayor aceleración anormal y regresa a la vista normal cuando no hay actividad.</p>
+                <div class="settings-row settings-field">
+                  <span data-i18n="settings.intensityScale">Escala de intensidad</span>
+                  <select id="settingsIntensityScale" class="settings-select">
+                    <option value="mercalli" data-i18n="settings.scaleMercalli">Mercalli (MMI)</option>
+                    <option value="shindo" data-i18n="settings.scaleShindo">Shindo (JMA)</option>
+                  </select>
+                </div>
+                <p class="settings-hint" data-i18n="settings.shindoNote">La equivalencia Shindo es aproximada.</p>
+                <label class="settings-row settings-toggle-row" id="settingsRomanRow">
+                  <span data-i18n="settings.romanNumerals">Números romanos (I, II, III…)</span>
+                  <input type="checkbox" id="settingsRomanNumerals" class="settings-checkbox">
+                </label>
+              </section>
 
-          <section class="settings-section">
-            <h3 class="settings-section-title" data-i18n="settings.display">Mapa y escalas</h3>
-            <label class="settings-row settings-toggle-row">
-              <span data-i18n="settings.autoZoom">Zoom automático</span>
-              <input type="checkbox" id="settingsAutoZoom" class="settings-checkbox">
-            </label>
-            <p class="settings-hint" data-i18n="settings.autoZoomHint">Acerca el mapa a la estación con mayor aceleración anormal y regresa a la vista normal cuando no hay actividad.</p>
-            <div class="settings-row settings-field">
-              <span data-i18n="settings.intensityScale">Escala de intensidad</span>
-              <select id="settingsIntensityScale" class="settings-select">
-                <option value="mercalli" data-i18n="settings.scaleMercalli">Mercalli (MMI)</option>
-                <option value="shindo" data-i18n="settings.scaleShindo">Shindo (JMA)</option>
-              </select>
+              <section class="settings-section">
+                <h3 class="panel-card-head" data-i18n="settings.history">Historial de sismos</h3>
+                <div class="settings-row settings-field">
+                  <span data-i18n="settings.historySource">Cargar historial desde</span>
+                  <select id="settingsHistorySource" class="settings-select">
+                    <option value="monitor" data-i18n="settings.historyMonitor">Historial del monitor</option>
+                    <option value="ssn" data-i18n="settings.historySsn">Historial del SSN</option>
+                  </select>
+                </div>
+                <p class="settings-hint" data-i18n="settings.historyHint">Los sismos del SSN no incluyen intensidad por estación; se muestran sin intensidad en el mapa y en el historial.</p>
+              </section>
             </div>
-            <p class="settings-hint" data-i18n="settings.shindoNote">La equivalencia Shindo es aproximada.</p>
-            <label class="settings-row settings-toggle-row" id="settingsRomanRow">
-              <span data-i18n="settings.romanNumerals">Números romanos (I, II, III…)</span>
-              <input type="checkbox" id="settingsRomanNumerals" class="settings-checkbox">
-            </label>
-          </section>
-
-          <section class="settings-section">
-            <h3 class="settings-section-title" data-i18n="settings.history">Historial de sismos</h3>
-            <div class="settings-row settings-field">
-              <span data-i18n="settings.historySource">Cargar historial desde</span>
-              <select id="settingsHistorySource" class="settings-select">
-                <option value="monitor" data-i18n="settings.historyMonitor">Historial del monitor (MongoDB)</option>
-                <option value="ssn" data-i18n="settings.historySsn">Historial del SSN</option>
-              </select>
-            </div>
-            <p class="settings-hint" data-i18n="settings.historyHint">Los sismos del SSN no incluyen intensidad por estación; se muestran sin intensidad en el mapa y en el historial.</p>
-          </section>
+          </div>
         </div>
       </div>
 
     </aside>
 
     <!-- ====================================================================
-         2. BARRA DE HERRAMIENTAS VERTICAL FLOTANTE
+         2. BARRA DE ICONOS (EN EL TELÉFONO, LA BARRA DE ABAJO CON EL NOMBRE DE CADA PESTAÑA)
          ==================================================================== -->
-    <div class="vertical-icon-toolbar">
+    <nav class="vertical-icon-toolbar">
       <button class="vert-icon-btn active" id="btnLive" data-i18n-title="sidebar.intensitiesView" title="Vista de Intensidades">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
           <circle cx="12" cy="12" r="9"></circle>
           <path d="M12 11v5M12 7.6v.1" />
         </svg>
+        <span class="phone-only" data-i18n="mobile.nav.info">Información</span>
       </button>
-            <button class="vert-icon-btn" id="btnActivity" data-i18n-title="toolbar.activity" title="Actividad">
+      <button class="vert-icon-btn" id="btnActivity" data-i18n-title="toolbar.activity" title="Actividad">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M2 12h4l2-6 4 13 3-9 2 4 1-2h4" />
         </svg>
         <span class="activity-badge-dot" id="activityBadgeDot" style="display: none;"></span>
+        <span class="phone-only" data-i18n="mobile.nav.live">Tiempo Real</span>
       </button>
       <button class="vert-icon-btn" id="btnTsunami" data-i18n-title="toolbar.tsunami" title="Tsunamis">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -260,6 +293,7 @@
           <path d="M7.4 16.2c1.1-1.5 2.1-1.5 3.1 0s2 1.5 3 0 2-1.5 3.1 0" />
         </svg>
         <span class="tsunami-badge-dot" id="tsunamiBadgeDot" style="display: none;"></span>
+        <span class="phone-only" data-i18n="mobile.nav.tsunami">Tsunami</span>
       </button>
       <button class="vert-icon-btn" id="btnToggleNarrator" data-i18n-title="toolbar.narrator" title="Narrador Activo" style="display: none; color: #38bdf8;">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -272,9 +306,10 @@
           <circle cx="12" cy="12" r="3"></circle>
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
         </svg>
+        <span class="phone-only" data-i18n="mobile.nav.settings">Ajustes</span>
       </button>
       <button class="vert-icon-btn menu-seedlink-icon-btn" id="btnToolbarSeedlink" data-i18n-title="toolbar.seedlink" title="Monitor de Red de Estaciones" style="display: none !important;">📡</button>
-    </div>
+    </nav>
 
     <!-- ====================================================================
          3. RELOJ SUPERIOR FLOTANTE & TELEMETRÍA
@@ -282,7 +317,6 @@
     <div class="top-floating-header" id="topFloatingHeader">
       <div class="top-timestamp-pill" id="liveClockPill">
         <span id="clockText">2026/09/17 17:04:22</span>
-        <span class="mobile-clock-tag" data-i18n="mobile.updated">Actualizado</span>
       </div>
     </div>
 
@@ -291,16 +325,7 @@
     </div>
 
     <!-- ====================================================================
-         4. CONTROLES DE ZOOM Y MAPA
-         ==================================================================== -->
-    <div class="map-control-buttons">
-      <button class="map-control-btn" id="btnZoomIn" data-i18n-title="map.zoomIn" title="Acercar (Zoom In)">+</button>
-            <button class="map-control-btn" id="btnZoomOut" data-i18n-title="map.zoomOut" title="Alejar (Zoom Out)">−</button>
-            <button class="map-control-btn" id="btnRecenter" data-i18n-title="map.recenter" title="Centrar en México">⛶</button>
-    </div>
-
-    <!-- ====================================================================
-         5. ÁREA DEL MAPA CANVAS (MÉXICO) CON LEYENDA JQUAKE (SOLO EN DETECCIÓN)
+         4. ÁREA DEL MAPA CANVAS (MÉXICO) CON LEYENDA JQUAKE (SOLO EN DETECCIÓN)
          ==================================================================== -->
     <main class="monitor-map-stage">
       <div class="map-canvas-container">
@@ -336,144 +361,7 @@
     </main>
 
     <!-- ====================================================================
-         5.B CONTENEDOR INFERIOR PARA TELÉFONOS (RÉPLICA EXACTA DE CAPTURAS)
-         (En pantallas de escritorio > 768px está oculto al 100% mediante CSS)
-         ==================================================================== -->
-    <div class="mobile-bottom-container" id="mobileBottomContainer">
-      <div class="mobile-cards-viewport">
-        <!-- PESTAÑA 1: INFORMACIÓN (DOBLE TARJETA: INFORMACIÓN DE INTENSIDAD + HISTORIAL SÍSMICO) -->
-        <div class="mobile-tab-view active" id="mobileViewInfo">
-          <div class="mobile-dual-cards-grid">
-            <!-- TARJETA IZQUIERDA: INFORMACIÓN DE INTENSIDAD -->
-            <div class="mobile-card-col" id="mobileCardIntensity">
-              <div class="mobile-card-header">
-                <span>ⓘ</span>
-                <span data-i18n="mobile.intensityCard">Información de Intensidad</span>
-              </div>
-              <div class="mobile-card-body">
-                <!-- Banner de Intensidad Máxima estilo Kyoshin / JMA -->
-                <div class="mobile-big-int-box" id="mobileBigIntBox">
-                  <span class="mobile-big-int-label" id="mobileIntensityLabel" data-i18n-html="mobile.intensityLabel">INTENSIDAD<br>MÁXIMA</span>
-                  <span class="mobile-big-int-num" id="mobileIntensityNum">—</span>
-                </div>
-                <!-- Fecha y hora -->
-                <div class="mobile-time-text" id="mobileTimeInfo">—</div>
-                <!-- Ubicación -->
-                <div class="mobile-location-title" id="mobileLocationTitle" data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</div>
-                <!-- Subtítulo -->
-                <div class="mobile-event-subtitle" id="mobileEventSubtitle"></div>
-                <!-- Métricas -->
-                <div class="mobile-metric-row">
-                  <span class="mobile-metric-lbl" data-i18n="sidebar.magnitude">Magnitud</span>
-                  <div class="mobile-metric-val-wrap">
-                    <span class="mobile-metric-val" id="mobileMagVal">—</span>
-                    <span class="mobile-metric-bar" id="mobileMagBar"></span>
-                  </div>
-                </div>
-                <div class="mobile-metric-row">
-                  <span class="mobile-metric-lbl" data-i18n="sidebar.depth">Profundidad</span>
-                  <div class="mobile-metric-val-wrap">
-                    <span class="mobile-metric-val" id="mobileDepthVal">—</span>
-                    <span class="mobile-metric-bar" id="mobileDepthBar"></span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <!-- TARJETA DERECHA: HISTORIAL SÍSMICO -->
-            <div class="mobile-card-col" id="mobileCardHistory">
-              <div class="mobile-card-header">
-                <span data-i18n="mobile.historyCard">Historial Sísmico</span>
-              </div>
-              <div class="mobile-history-scroll" id="mobileHistoryList">
-                <!-- Se llena dinámicamente con SeedLinkUIManager -->
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- PESTAÑA 2: TIEMPO REAL (ACTIVIDAD / EEW EN VIVO) -->
-        <div class="mobile-tab-view" id="mobileViewLive">
-          <div class="mobile-single-card">
-            <div class="mobile-card-header" style="justify-content: space-between; padding: 6px 10px;">
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3">
-                  <path d="M2 12h4l2-6 4 13 3-9 2 4 1-2h4" />
-                </svg>
-                <span data-i18n="mobile.liveCard">Tiempo Real • Monitoreo de Ondas</span>
-              </div>
-              <span data-i18n="sidebar.live" style="font-size: 0.9rem; font-weight: 800; color: #38bdf8; background: rgba(56,189,248,0.15); padding: 1px 5px; border-radius: 3px;">EN VIVO</span>
-            </div>
-            <div class="mobile-card-scroll-body" id="mobileActivityScroll">
-              <!-- Si no hay sismo activo se muestra panel limpio con telemetría en vivo -->
-              <div id="mobileActivityEmptyScreen" style="text-align: center; padding: 10px 4px;">
-                <div data-i18n="sidebar.noActivity" style="font-size: 1.3rem; font-weight: 700; color: #f1f5f9; margin-bottom: 3px;">Sin actividad sísmica para mostrar</div>
-                <div data-i18n="mobile.liveDesc" style="font-size: 1rem; color: #94a3b8; margin-bottom: 10px;">Monitoreo en tiempo real activo en estaciones sísmicas</div>
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 6px; text-align: left;">
-                  <div style="background: #182332; border: 1px solid #202d3e; border-radius: 6px; padding: 6px 8px;">
-                    <div data-i18n="mobile.onlineStations" style="font-size: 0.9rem; color: #94a3b8; font-weight: 700;">ESTACIONES EN LÍNEA</div>
-                    <div style="font-size: 1.6rem; font-weight: 900; color: #38bdf8;" id="mobOnlineStations">124</div>
-                  </div>
-                  <div style="background: #182332; border: 1px solid #202d3e; border-radius: 6px; padding: 6px 8px;">
-                    <div data-i18n="mobile.maxAcceleration" style="font-size: 0.9rem; color: #94a3b8; font-weight: 700;">ACELERACIÓN MÁXIMA</div>
-                    <div style="font-size: 1.6rem; font-weight: 900; color: #22c55e;" id="mobMaxPga">0.000 gal</div>
-                  </div>
-                </div>
-              </div>
-              <!-- Contenedor dinámico si hay evento en vivo -->
-              <div id="mobileActivityActiveContainer" style="display: none; flex-direction: column; gap: 6px;"></div>
-            </div>
-          </div>
-        </div>
-        <!-- PESTAÑA 3: AJUSTES (EL CONTENIDO SE REUBICA AQUÍ EN MÓVIL, Y EN EL PANEL LATERAL EN ESCRITORIO) -->
-        <div class="mobile-tab-view" id="mobileViewTsunami">
-          <div class="mobile-card-scroll-body" id="mobileTsunamiScroll"></div>
-        </div>
-
-        <div class="mobile-tab-view" id="mobileViewSettings">
-          <div class="mobile-single-card">
-            <div class="mobile-card-header" style="padding: 6px 10px;">
-              <span>⚙</span>
-              <span data-i18n="settings.title">Ajustes</span>
-            </div>
-            <div class="mobile-card-scroll-body" id="mobileSettingsHost"></div>
-          </div>
-        </div>
-      </div>
-
-      <!-- BARRA DE NAVEGACIÓN INFERIOR MÓVIL (DOCK DE 2 PESTAÑAS: INFORMACIÓN Y TIEMPO REAL) -->
-      <nav class="mobile-bottom-nav" id="mobileBottomNav">
-        <button class="mobile-nav-btn active" data-tab="info" id="mobNavBtnInfo">
-          <div class="mobile-nav-icon">ⓘ</div>
-          <span class="mobile-nav-label" data-i18n="mobile.nav.info">Información</span>
-        </button>
-        <button class="mobile-nav-btn" data-tab="live" id="mobNavBtnLive">
-          <div class="mobile-nav-icon">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3">
-              <path d="M2 12h4l2-6 4 13 3-9 2 4 1-2h4" />
-            </svg>
-          </div>
-          <span class="mobile-nav-label" data-i18n="mobile.nav.live">Tiempo Real</span>
-        </button>
-        <button class="mobile-nav-btn" data-tab="tsunami" id="mobNavBtnTsunami">
-          <div class="mobile-nav-icon">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 3.2 2.4 20h19.2z" />
-              <path d="M7.4 16.2c1.1-1.5 2.1-1.5 3.1 0s2 1.5 3 0 2-1.5 3.1 0" />
-            </svg>
-            <span class="tsunami-badge-dot" id="mobileTsunamiBadgeDot" style="display: none;"></span>
-          </div>
-          <span class="mobile-nav-label" data-i18n="mobile.nav.tsunami">Tsunami</span>
-        </button>
-        <button class="mobile-nav-btn" data-tab="settings" id="mobNavBtnSettings">
-          <div class="mobile-nav-icon">⚙</div>
-          <span class="mobile-nav-label" data-i18n="mobile.nav.settings">Ajustes</span>
-        </button>
-      </nav>
-    </div>
-
-    <!-- ====================================================================
-         6. MODAL Y MONITOR DE RED DE ESTACIONES (25 SERVIDORES)
+         5. MODAL Y MONITOR DE RED DE ESTACIONES (25 SERVIDORES)
          ==================================================================== -->
     <div class="modal-overlay" id="seedlinkModal">
       <div class="seedlink-dialog-large">
@@ -601,7 +489,7 @@
     </div>
 
     <!-- ====================================================================
-         7. VISOR DE OSCILOGRAMA SÍSMICO Y STA/LTA (ESTILO USGS SWARM)
+         6. VISOR DE OSCILOGRAMA SÍSMICO Y STA/LTA (ESTILO USGS SWARM)
          ==================================================================== -->
     <div class="swarm-panel" id="swarmPanel">
       <div class="panel-card-head swarm-head">

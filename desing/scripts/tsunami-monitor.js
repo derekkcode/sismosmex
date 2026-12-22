@@ -121,13 +121,10 @@ export class TsunamiMonitor {
   }
 
   render() {
-    const html = tsunamiPanelHtml(this.state);
-    for (const id of ['tsunamiScroll', 'mobileTsunamiScroll']) this.setHtml(id, html);
+    this.setHtml('tsunamiScroll', tsunamiPanelHtml(this.state));
     this.setHtml('coastLegend', coastLegendHtml(this.state.alerts));
-    for (const id of ['tsunamiBadgeDot', 'mobileTsunamiBadgeDot']) {
-      const dot = document.getElementById(id);
-      if (dot) dot.style.display = this.isActive ? 'block' : 'none';
-    }
+    const dot = document.getElementById('tsunamiBadgeDot');
+    if (dot) dot.style.display = this.isActive ? 'block' : 'none';
   }
 
   // Solo reescribe el contenido si cambió, para no perder el desplazamiento
