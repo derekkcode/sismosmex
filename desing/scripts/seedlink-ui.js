@@ -21,6 +21,7 @@ import { clockTime, PHASE_COLORS, SwarmView, SWARM_WINDOW_SEC } from './swarm-vi
 import { clearSimulationClock, monitorNow, setSimulationClock } from './sim-clock.js';
 import { stationArrival, synthTrace } from './quake-scenario.js';
 import { hideInfoMessage, showInfoMessage } from './info-messages.js';
+import { reloadForUpdate } from './welcome.js';
 
 const SWARM_MOBILE_QUERY = window.matchMedia('(max-width: 768px)');
 
@@ -1806,9 +1807,7 @@ export class SeedLinkUIManager {
       } catch (_) {}
 
       this.showUpdateReloadNotification(t('seedlink.updatingSite'));
-      setTimeout(() => {
-        window.location.reload();
-      }, RELOAD_NOTICE_MS);
+      setTimeout(reloadForUpdate, RELOAD_NOTICE_MS);
     }
   }
 
@@ -1820,9 +1819,7 @@ export class SeedLinkUIManager {
     this.isReloadingDueToUpdate = true;
     console.log(`[SeedLinkUI] 🔄 Orden de refresco recibida del servidor (${reason}). Actualizando sitio...`);
     this.showUpdateReloadNotification(t('seedlink.updatingSite'));
-    setTimeout(() => {
-      window.location.reload();
-    }, RELOAD_NOTICE_MS);
+    setTimeout(reloadForUpdate, RELOAD_NOTICE_MS);
   }
 
   /**

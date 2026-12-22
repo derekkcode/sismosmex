@@ -150,7 +150,7 @@ test('el sismo de la simulación sigue los reportes del servidor, sin variacione
   const before = quake.startTime;
   engine.updateEventEstimation({ ...report, reportNumber: 2, latitude: 18.4, longitude: -98.72, magnitude: 6.8, depth: 41, timeEpoch: NOW });
   assert.deepEqual([quake.lat, quake.lon, quake.mag, quake.depth, quake.reportNumber], [18.4, -98.72, 6.8, 41, 2]);
-  assert.equal(before - quake.startTime, 300);
+  assert.ok(Math.abs(before - quake.startTime - 300) < 0.001); // con decimales: no siempre da 300 exacto
   t.mock.timers.tick(2000);
   assert.deepEqual(engine.sounds, [], 'mientras se calcula el epicentro no suena la detección');
 

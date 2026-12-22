@@ -21,6 +21,7 @@ import { StationReceptionQc } from './station-qc';
 import { StationWaveform, WaveformSegment, WaveformStore } from './waveform-store';
 import { WhatsAppReports } from '../whatsapp/whatsapp-reports';
 import { distanceToMexicoKm } from '../whatsapp/report-image';
+import { DiscordReports } from '../discord/discord-reports';
 import { loadHistoryBefore, QuakeSimulation, SimStation } from './quake-simulation';
 import { QuakeCatalog } from './quake-catalog';
 import { EventRecorder } from './event-recorder';
@@ -108,15 +109,19 @@ export class SeedLinkService {
   public readonly serverBootId: string = `boot_${Date.now()}_${Math.random().toString(36).substring(2, 8)}`;
   public readonly serverStartTime: string = new Date().toISOString();
 
-  // Alertas oficiales de tsunami (CAT-SEMAR y PTWC), difundidas a todos los monitores y a los grupos de WhatsApp
+  // Alertas oficiales de tsunami (CAT-SEMAR y PTWC), difundidas a todos los monitores, a WhatsApp y a Discord
   public readonly tsunami = new TsunamiService((state) => {
     this.broadcastWebSocket({ type: 'tsunami_state', state });
     this.whatsapp.handleTsunami(state);
+    this.discord.handleTsunami(state);
     this.recorder?.captureTsunami(state);
   });
 
   // Reportes de sismos y alertas de tsunami en grupos de WhatsApp (inactivos hasta que el servidor los inicia)
   public readonly whatsapp = new WhatsAppReports();
+
+  // Los mismos reportes en canales de Discord (variable DISCORD_WEBHOOK_URL)
+  public readonly discord = new DiscordReports();
 
   // Mensaje informativo bajo el reloj de los monitores (comando info de la consola y de WhatsApp)
   public readonly info = new InfoMessages((message) => this.broadcastWebSocket(message));
@@ -186,9 +191,14 @@ export class SeedLinkService {
         event,
       });
       this.whatsapp.handleEvent(event);
+      this.discord.handleEvent(event);
     });
-    // El monitor no lo detectó, pero los grupos de WhatsApp también quieren saber de él
-    this.detector.setOnSsnOnly((event) => this.whatsapp.handleEvent({ ...event, confirmationBasis: 'SSN' }));
+    // El monitor no lo detectó, pero en WhatsApp y en Discord también quieren saber de él
+    this.detector.setOnSsnOnly((event) => {
+      const report = { ...event, confirmationBasis: 'SSN' as const };
+      this.whatsapp.handleEvent(report);
+      this.discord.handleEvent(report);
+    });
     // Sismo M7+ en otro país (USGS): solo a los monitores, que lo muestran en el mapa del mundo y lo narran
     this.detector.setOnInternationalQuake((event) => {
       console.log(`[SeedLinkService] Sismo internacional M${event.magnitude}: ${event.location}`);
@@ -198,6 +208,8 @@ export class SeedLinkService {
     this.whatsapp.onSeismicAlert = (seconds) => this.broadcastSeismicAlert(seconds);
     // El comando "info" de WhatsApp pone el mensaje en los monitores (tampoco llega a los grupos)
     this.whatsapp.infoMessages = this.info;
+    // Los reportes de Discord también se manejan por WhatsApp: en Railway no hay consola
+    this.whatsapp.onDiscord = (values) => this.discord.command(values, this.detector.getEarthquakeHistory());
     // Los comandos "sismos", "cancelar" y "borrar" de WhatsApp: los mismos que la consola
     this.whatsapp.quakeControl = {
       active: () => this.detector.getActiveEarthquakes(),
@@ -1365,7 +1377,10 @@ export class SeedLinkService {
     message: string;
   } {
     const res = this.detector.cancelEarthquake(identifier);
-    for (const event of res.removed) this.whatsapp.handleCancelled(event.id);
+    for (const event of res.removed) {
+      this.whatsapp.handleCancelled(event.id);
+      this.discord.handleCancelled(event.id);
+    }
     const eventId = res.event?.id || identifier || null;
     const displayId = res.event?.displayId || (res.event ? generateDisplayId(res.event.id) : (identifier || ''));
 

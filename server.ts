@@ -91,9 +91,11 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`   * replay          -> Sismos reales grabados para reproducirlos tal como pasaron (replay 1)`);
   console.log(`   * alerta [stop]   -> Dispara o detiene la Alerta Sísmica`);
   console.log(`   * whatsapp        -> Reportes de sismos en grupos de WhatsApp`);
+  console.log(`   * discord         -> Reportes de sismos en un canal de Discord`);
   console.log(`   * help / ayuda    -> Muestra la lista de comandos`);
   console.log(`===================================================================`);
   seedLinkService.whatsapp.start(() => seedLinkService.getDetector().getEarthquakeHistory());
+  seedLinkService.discord.start();
 });
 
 /** Inicia una simulación (comandos sim y tsunami) y explica en la consola cómo sigue */
@@ -376,6 +378,12 @@ try {
           break;
         }
 
+        case 'discord': {
+          void seedLinkService.discord.command(args, seedLinkService.getDetector().getEarthquakeHistory())
+            .then((answer) => console.log(`\n[Discord] ${answer.replace(/^Discord: /, '')}`));
+          break;
+        }
+
         case 'narrar':
         case 'voz':
         case 'speak': {
@@ -415,6 +423,7 @@ try {
           console.log(`  replay [lista]      - Sismos reales grabados (se graban solos al detectarse)`);
           console.log(`  replay 1            - Reproduce el sismo grabado 1 tal como pasó; replay stop lo termina`);
           console.log(`  whatsapp            - Estado y comandos de los reportes de WhatsApp`);
+          console.log(`  discord             - Estado y comandos de los reportes de Discord`);
           console.log(`  narrar [frase]      - Emite locución robótica del narrador sísmico`);
           console.log(`  clear               - Limpia la pantalla de la consola`);
           console.log(`=====================================================================`);

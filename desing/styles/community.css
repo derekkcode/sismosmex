@@ -1,0 +1,294 @@
+/* ==========================================================================
+   VENTANA DE LA COMUNIDAD (DISCORD Y WHATSAPP)
+   Pequeña y blanca, con los colores y medidas del tema claro de la página de presentación (sismosmex.com)
+   ========================================================================== */
+
+.community-window {
+  inset: 0;
+  width: min(460px, (100vw - 32px) / var(--ui-scale));
+  height: fit-content;
+  max-width: none;
+  max-height: calc(92dvh / var(--ui-scale));
+  margin: auto;
+  padding: 0;
+  border: 1px solid #e4e4e7;
+  border-radius: 16px;
+  outline: none;
+  background: #ffffff;
+  color: #09090b;
+  color-scheme: light;
+  box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.45);
+  overflow-y: auto;
+  zoom: var(--ui-scale);
+  animation: community-in 0.18s ease-out;
+}
+
+.community-window::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+}
+
+@keyframes community-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+}
+
+.community-box {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 24px;
+}
+
+.community-window button,
+.community-window a,
+.community-window label {
+  cursor: pointer;
+}
+
+.community-window :focus-visible {
+  outline: 2px solid #09090b;
+  outline-offset: 2px;
+}
+
+/* Título y cerrar ---------------------------------------------------------- */
+
+.community-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid #e4e4e7;
+}
+
+.community-head > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.community-head h2 {
+  font-size: 1.6rem;
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.community-head p {
+  margin-top: 2px;
+  color: #71717a;
+  font-size: 1.2rem;
+}
+
+.community-badge,
+.community-close,
+.community-done {
+  border: 1px solid #e4e4e7;
+  background: #fafafa;
+}
+
+.community-badge,
+.community-close {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+}
+
+.community-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+.community-close {
+  align-self: flex-start;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  color: #52525b;
+}
+
+.community-badge svg,
+.community-close svg {
+  width: 17px;
+  height: 17px;
+}
+
+.community-close,
+.community-done,
+.community-btn {
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.community-close:hover,
+.community-done:hover {
+  border-color: #a1a1aa;
+  background: #f4f4f5;
+  color: #09090b;
+}
+
+.community-text {
+  color: #52525b;
+  font-size: 1.3rem;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+
+.community-window :lang(ja),
+.community-window:lang(ja) {
+  word-break: auto-phrase;
+}
+
+/* Discord y WhatsApp ------------------------------------------------------- */
+
+.community-links {
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  background: #fafafa;
+  list-style: none;
+}
+
+.community-link {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+}
+
+.community-link + .community-link {
+  border-top: 1px solid #e4e4e7;
+}
+
+.community-icon {
+  --pixel: 2px;
+
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  border: 1px solid #e4e4e7;
+  border-radius: 12px;
+  background: #ffffff;
+}
+
+.pixel-icon {
+  display: block;
+  width: calc(var(--cols) * var(--pixel));
+  height: calc(var(--rows) * var(--pixel));
+}
+
+/* Brinca de cuadrito en cuadrito, como en los juegos viejos */
+.community-link:hover .pixel-icon {
+  animation: pixel-hop 0.5s steps(1) 1;
+}
+
+@keyframes pixel-hop {
+  0%, 100% { transform: none; }
+  20%, 60% { transform: translateY(calc(-1 * var(--pixel))); }
+  40% { transform: translateY(calc(-2 * var(--pixel))); }
+}
+
+.community-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.community-name b,
+.community-name small {
+  display: block;
+}
+
+.community-name b {
+  font-size: 1.4rem;
+}
+
+.community-name small {
+  margin-top: 2px;
+  color: #71717a;
+  font-size: 1.2rem;
+}
+
+.community-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 38px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #09090b;
+  color: #ffffff;
+  font-size: 1.2rem;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.community-btn:hover {
+  background: #27272a;
+}
+
+.community-btn svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+/* Pie ----------------------------------------------------------------------- */
+
+.community-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.community-hide {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 38px;
+  color: #52525b;
+  font-size: 1.2rem;
+}
+
+.community-hide input {
+  width: 15px;
+  height: 15px;
+  accent-color: #09090b;
+}
+
+.community-done {
+  min-height: 38px;
+  padding: 0 18px;
+  border-radius: 999px;
+  color: #3f3f46;
+  font-size: 1.2rem;
+  font-weight: 500;
+}
+
+/* Teléfonos: el botón baja a su propio renglón */
+@media (max-width: 480px) {
+  .community-box {
+    gap: 16px;
+    padding: 18px;
+  }
+
+  .community-btn {
+    flex: 1 0 100%;
+    min-height: 44px;
+    font-size: 1.3rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .community-window,
+  .community-link:hover .pixel-icon {
+    animation: none;
+  }
+}

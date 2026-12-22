@@ -27,6 +27,8 @@
   <link rel="stylesheet" href="/desing/styles/quake-panel.css">
   <link rel="stylesheet" href="/desing/styles/tsunami.css">
   <link rel="stylesheet" href="/desing/styles/swarm.css">
+  <link rel="stylesheet" href="/desing/styles/community.css">
+  <link rel="stylesheet" href="/desing/styles/guide.css">
 </head>
 <body>
   <div class="monitor-app-layout" id="appRoot">
@@ -125,7 +127,15 @@
         </div>
 
         <div class="settings-body">
-          <section class="settings-section">
+          <section class="settings-section" data-guide="help">
+            <h3 class="settings-section-title" data-i18n="settings.help">Ayuda</h3>
+            <div class="settings-row settings-buttons">
+              <button class="settings-btn" id="btnSettingsGuide" data-i18n="settings.openGuide">Cómo usar el monitor</button>
+              <button class="settings-btn" id="btnSettingsCommunity" data-i18n="settings.openCommunity">Discord y WhatsApp</button>
+            </div>
+          </section>
+
+          <section class="settings-section" data-guide="language">
             <h3 class="settings-section-title" data-i18n="settings.language">Idioma</h3>
             <div class="settings-row">
               <select id="settingsLanguage" class="settings-select" data-i18n-aria-label="settings.language" aria-label="Idioma">
@@ -137,7 +147,7 @@
             <p class="settings-hint" data-i18n="settings.languageHint">Cambia los textos de la interfaz al instante.</p>
           </section>
 
-          <section class="settings-section">
+          <section class="settings-section" data-guide="size">
             <h3 class="settings-section-title" data-i18n="settings.size">Tamaño</h3>
             <div class="settings-row settings-field">
               <span data-i18n="settings.uiSize">Tamaño de la interfaz</span>
@@ -158,7 +168,7 @@
             </div>
           </section>
 
-          <section class="settings-section">
+          <section class="settings-section" data-guide="narrator">
             <h3 class="settings-section-title" data-i18n="settings.narrator">Narrador</h3>
             <label class="settings-row settings-toggle-row">
               <span data-i18n="settings.narratorEnabled">Narrador activo</span>
@@ -598,35 +608,6 @@
     </div>
 
     <!-- ====================================================================
-         7. MODAL DE ACTUALIZACIONES (ESTILO SIMPLE JQUAKE / KYOSHIN)
-         ==================================================================== -->
-    <div class="updates-modal-overlay" id="updatesModal" style="display: none;">
-      <div class="updates-dialog" role="dialog" aria-modal="true" aria-labelledby="updatesModalTitle">
-        <!-- Botón de cierre superior derecho ✕ -->
-        <button class="updates-close-btn" id="btnUpdatesClose" data-i18n-title="common.close" title="Cerrar">✕</button>
-
-        <!-- Encabezado centrado -->
-        <div class="updates-header">
-          <div class="updates-title" id="updatesModalTitle" data-i18n="updates.title">Actualizaciones</div>
-          <div class="updates-page-controls" id="updatesPageControls" style="display: none;"></div>
-        </div>
-
-        <!-- Cuerpo de versiones y cambios en dos columnas -->
-        <div class="updates-body" id="updatesModalBody">
-        </div>
-
-        <!-- Botón centrado OK y opción No volver a mostrar -->
-        <div class="updates-footer">
-          <button class="updates-ok-btn" id="btnUpdatesOk">OK</button>
-          <label class="updates-pref-label">
-            <input type="checkbox" id="updatesDontShowAgain">
-            <span data-i18n="updates.dontShow">No volver a mostrar</span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- ====================================================================
          7. VISOR DE OSCILOGRAMA SÍSMICO Y STA/LTA (ESTILO USGS SWARM)
          ==================================================================== -->
     <div class="swarm-panel" id="swarmPanel">
@@ -685,7 +666,9 @@
     import { panelTheme, magnitudeColor, depthColor, quakeCardHtml, shakingCardHtml, shakingRegions, displayedMotion } from '/desing/scripts/quake-panel.js';
     import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
     import { renderMapLegend } from '/desing/scripts/map-legend.js';
-    import { UpdatesUIManager } from '/desing/scripts/updates-ui.js';
+    import { closeWelcome, startWelcome } from '/desing/scripts/welcome.js';
+    import { openCommunity } from '/desing/scripts/community-ui.js';
+    import { openGuide } from '/desing/scripts/guide-ui.js';
     import { applyTranslations, setLanguage, getLanguage, formatEventDate, t, localizedPlace } from '/desing/scripts/i18n.js';
     import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize } from '/desing/scripts/display-settings.js';
 
@@ -701,12 +684,10 @@
     // 2. Inicializar Gestor de Adquisición y Visor Swarm
     const seedlinkUI = new SeedLinkUIManager(engine);
 
-    // 3. Inicializar Gestor de Actualizaciones (UI al inicio del monitor con paginación)
-    const updatesUI = new UpdatesUIManager();
-
-    // 4. Alertas oficiales de tsunami
+    // 3. Alertas oficiales de tsunami
     const tsunami = new TsunamiMonitor(engine, {
       onShow: () => {
+        closeWelcome();
         switchSidebarTab('tsunami');
         switchMobileTab('tsunami');
       },
@@ -724,6 +705,7 @@
     // =========================================================================
     let currentSidebarTab = 'intensities';
     let hadActivityBefore = false;
+    let hadQuakeBefore = false;
     const narratedHighPgaStations = new Map(); // stCode -> timestamp de última locución por >= 3 gal
 
     // Historial dinámico de aceleración por estación para validación de consistencia y supresión de falsos positivos
@@ -939,6 +921,9 @@
       // Un sismo recién cancelado deja su tarjeta en gris unos segundos: Actividad sigue abierta mientras se ve
       const cancelledEvents = snapshot.cancelledEvents || [];
       const isCurrentlyActive = hasAbnormal || hasActiveEvent || cancelledEvents.length > 0;
+      // Al empezar un sismo se quita la bienvenida o la guía si tapan el monitor
+      if (hasActiveEvent && !hadQuakeBefore) closeWelcome();
+      hadQuakeBefore = hasActiveEvent;
 
       // REGLA SOLICITADA POR EL USUARIO:
       // "activa el narrador cuando una estacion detecte 3gal o superior en actividad (estacion independiente)"
@@ -1418,6 +1403,9 @@
       for (const name of Object.keys(settingsSizes)) setSize(name, 100);
     });
 
+    document.getElementById('btnSettingsGuide')?.addEventListener('click', openGuide);
+    document.getElementById('btnSettingsCommunity')?.addEventListener('click', () => openCommunity());
+
     if (narrator) {
       settingsNarratorEnabled?.addEventListener('change', (e) => {
         narrator.setEnabled(e.target.checked);
@@ -1485,6 +1473,7 @@
 
       // Limpiar cualquier alerta previa activa
       detenerAlertaSismica(false);
+      closeWelcome();
 
       // 1. Mostrar banner en la parte superior central al lado del reloj
       const bannerEl = document.getElementById('alertaSismicaTopBanner');
@@ -1708,11 +1697,12 @@
 
     window.SeismicEngineInstance = engine;
     window.SeedLinkUIInstance = seedlinkUI;
-    window.UpdatesUIInstance = updatesUI;
-    window.abrirActualizaciones = (pageIndex) => updatesUI.open(pageIndex);
     window.switchSidebarTab = switchSidebarTab;
     window.reproducirMeow = () => engine.audioManager.playMeowOnce();
     window.verificarIntensidadModerada = (ev, intVal) => engine.checkAndPlayModerateMeow(ev, intVal);
+
+    syncSettingsForm(); // la guía enseña una copia de los ajustes
+    startWelcome();
   </script>
 </body>
 </html>

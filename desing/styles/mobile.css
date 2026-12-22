@@ -4,7 +4,7 @@
    1. Información (Doble tarjeta: Información de Intensidad + Historial Sísmico)
    2. Tiempo Real (Actividad y frentes de onda en vivo)
    3. Tsunami (Boletín oficial de tsunami para costas)
-   4. Ajustes (SeedLink 25 servidores, Narrador, Audio, Actualizaciones)
+   4. Ajustes (SeedLink 25 servidores, Narrador, Audio, Ayuda)
 
    NOTA CRÍTICA:
    Este archivo está 100% aislado dentro de @media (max-width: 768px).
@@ -610,25 +610,6 @@
     grid-template-columns: repeat(auto-fill, minmax(135px, 1fr)) !important;
     gap: 4px !important;
     padding: 6px !important;
-  }
-
-  .updates-modal-overlay {
-    padding: 8px !important;
-  }
-  .updates-dialog {
-    width: calc(96vw / var(--ui-scale)) !important;
-    max-width: calc(96vw / var(--ui-scale)) !important;
-    max-height: calc(92dvh / var(--ui-scale)) !important;
-    padding: 12px 10px !important;
-    border-radius: 8px !important;
-  }
-  .updates-body {
-    max-height: calc(68dvh / var(--ui-scale)) !important;
-    padding-right: 4px !important;
-  }
-  .updates-columns {
-    grid-template-columns: 1fr !important;
-    gap: 10px !important;
   }
 }
 

@@ -393,35 +393,6 @@
     </div>
 
     <!-- ====================================================================
-         7. MODAL DE ACTUALIZACIONES (ESTILO SIMPLE JQUAKE / KYOSHIN)
-         ==================================================================== -->
-    <div class="updates-modal-overlay" id="updatesModal" style="display: none;">
-      <div class="updates-dialog" role="dialog" aria-modal="true" aria-labelledby="updatesModalTitle">
-        <!-- Botón de cierre superior derecho ✕ -->
-        <button class="updates-close-btn" id="btnUpdatesClose" title="Cerrar">✕</button>
-
-        <!-- Encabezado centrado -->
-        <div class="updates-header">
-          <div class="updates-title" id="updatesModalTitle">Actualizaciones</div>
-          <div class="updates-page-controls" id="updatesPageControls" style="display: none;"></div>
-        </div>
-
-        <!-- Cuerpo de versiones y cambios en dos columnas -->
-        <div class="updates-body" id="updatesModalBody">
-        </div>
-
-        <!-- Botón centrado OK y opción No volver a mostrar -->
-        <div class="updates-footer">
-          <button class="updates-ok-btn" id="btnUpdatesOk">OK</button>
-          <label class="updates-pref-label">
-            <input type="checkbox" id="updatesDontShowAgain">
-            <span>No volver a mostrar</span>
-          </label>
-        </div>
-      </div>
-    </div>
-
-    <!-- ====================================================================
          7. VISOR DE OSCILOGRAMA SÍSMICO Y STA/LTA (ESTILO USGS SWARM)
          ==================================================================== -->
     <div class="swarm-panel" id="swarmPanel">
@@ -490,7 +461,6 @@
      */
     import { SeismicMonitorEngine, MERCALLI_ROMAN } from '/desing/scripts/monitor-engine.js';
     import { SeedLinkUIManager } from '/desing/scripts/seedlink-ui.js';
-    import { UpdatesUIManager } from '/desing/scripts/updates-ui.js';
 
     // 1. Inicializar Motor de Mapa
     const mapCanvas = document.getElementById('mapCanvas');
@@ -501,8 +471,6 @@
     // 2. Inicializar Gestor de Adquisición y Visor Swarm
     const seedlinkUI = new SeedLinkUIManager(engine);
 
-    // 3. Inicializar Gestor de Actualizaciones (UI al inicio del monitor con paginación)
-    const updatesUI = new UpdatesUIManager();
 
     // =========================================================================
     // CONTROL DE PESTAÑAS (VISTA DE INTENSIDADES VS ACTIVIDAD)
@@ -923,8 +891,6 @@
 
     window.SeismicEngineInstance = engine;
     window.SeedLinkUIInstance = seedlinkUI;
-    window.UpdatesUIInstance = updatesUI;
-    window.abrirActualizaciones = (pageIndex) => updatesUI.open(pageIndex);
     window.switchSidebarTab = switchSidebarTab;
 
     window.simularSismo = (lat = 16.85, lon = -99.90, mag = 6.8, depth = 15, location = 'Costa de Guerrero') => {

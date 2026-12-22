@@ -11,7 +11,7 @@ import path from 'path';
 import { generateDisplayId, type DetectedEarthquake } from '../seedlink/earthquake-types';
 import { infoCommand, InfoMessages } from '../seedlink/info-messages';
 import { buildDrill, type TsunamiState } from '../tsunami/tsunami-service';
-import { buildReport, channelAudience, QuakeReporter, type ReporterState } from './quake-reporter';
+import { buildReport, channelAudience, QuakeReporter, testQuake, type ReporterState } from './quake-reporter';
 import { buildTsunamiMessage, channelTsunamiAudience, TsunamiReporter } from './tsunami-reporter';
 import { WhatsAppClient, type WhatsAppGroup } from './whatsapp-client';
 
@@ -19,7 +19,7 @@ const DEFAULT_STATE = { enabled: false, minMagnitude: 4.5 };
 const MAX_GROUPS = 3;
 // Servidor en la nube (Railway): ahí no hay consola y es el que debe enviar los reportes
 const HOSTED = Boolean(process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_NAME);
-const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular', 'alerta', 'info', 'sismos', 'cancelar', 'borrar'];
+const CHAT_ACTIONS = ['estado', 'ayuda', 'vincular', 'grupos', 'grupo', 'magnitud', 'prueba', 'activar', 'pausar', 'canal', 'admins', 'admin', 'desvincular', 'alerta', 'info', 'sismos', 'cancelar', 'borrar', 'discord'];
 // Duración de la alerta sísmica que se dispara por WhatsApp (segundos)
 const ALERT_SECONDS = { default: 45, min: 5, max: 300 };
 // Sismos del historial que lista el comando "sismos"
@@ -27,9 +27,6 @@ const LIST_RECENT = 10;
 const SHORT_DATE = new Intl.DateTimeFormat('es-MX', { timeZone: 'America/Mexico_City', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 // Los títulos de los reportes que se envían a los grupos
 const REPORT_TITLE = /^\*(Sismo M|Actualización: (sismo|alerta de tsunami)|Corrección\*|Alerta de tsunami|Fin de la alerta de tsunami)/;
-
-// Para la prueba, si aún no hay sismos en el historial
-const EXAMPLE_QUAKE: Partial<DetectedEarthquake> = { latitude: 15.95, longitude: -98.47, depth: 18, magnitude: 5.2, maxIntensity: 4, location: 'Sismo de ejemplo, costa de Oaxaca' };
 
 const CHANNEL_HELP = `  whatsapp canal [enlace] - Elige el canal del número con su enlace (https://whatsapp.com/channel/...)
   whatsapp canal activar - Publica en el canal todos los sismos de México, los preliminares del monitor y los del extranjero desde M 6.5
@@ -84,6 +81,12 @@ const CHAT_HELP = `*Comandos* (escríbelos tal cual)
 • \`canal magnitud [m]\` — magnitud mínima del canal (0: todos los sismos)
 • \`canal prueba\` — publica un reporte de prueba
 
+*Discord*
+• \`discord\` — estado de los reportes de Discord
+• \`discord activar\` / \`discord pausar\` — publica o deja de publicar
+• \`discord magnitud [m]\` — magnitud mínima (0: todos los sismos)
+• \`discord prueba\` / \`discord prueba tsunami\` — publica una prueba
+
 *Número*
 • \`estado\` o \`ayuda\` — muestra este mensaje
 • \`admins\` — quién puede dar comandos
@@ -121,11 +124,6 @@ export function parseChatCommand(text: string, strict = false): { action: string
   const action = (words.shift() ?? 'estado').toLowerCase();
   if (!CHAT_ACTIONS.includes(action) && !addressed) return null;
   return { action, values: words };
-}
-
-/** El último sismo confirmado del historial o, si no hay, uno de ejemplo */
-function testQuake(history: DetectedEarthquake[]): DetectedEarthquake {
-  return history.find(({ status, isInter }) => status === 'CONFIRMED' && !isInter) ?? { ...EXAMPLE_QUAKE, timeEpoch: Date.now() } as DetectedEarthquake;
 }
 
 export interface RunningSimulation {
@@ -173,6 +171,8 @@ export class WhatsAppReports {
   onSeismicAlert: (seconds: number) => void = () => {};
   /** El mensaje informativo de los monitores (comando info); lo conecta el servidor */
   infoMessages = new InfoMessages(() => {});
+  /** El comando discord, para manejar esos reportes sin consola; lo conecta el servidor */
+  onDiscord: (values: string[]) => Promise<string> = async () => 'El servidor no está listo.';
   /** Sismos del monitor para los comandos sismos, cancelar y borrar; lo conecta el servidor */
   quakeControl: QuakeControl = {
     active: () => [],
@@ -350,6 +350,9 @@ export class WhatsAppReports {
 
       case 'info':
         return `[WhatsApp] ${infoCommand(values, this.infoMessages)}`;
+
+      case 'discord':
+        return `[WhatsApp] ${await this.onDiscord(values)}`;
 
       case 'sismos':
         return this.quakeList();

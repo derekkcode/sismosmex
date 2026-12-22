@@ -15,7 +15,7 @@ import { formatIntensity, getIntensityScale, shindoLevel } from './display-setti
 import { INTENSITY_COLORS, panelTheme, ZERO_INTENSITY_COLOR } from './quake-colors.js';
 
 // La X del epicentro como se dibuja en el mapa durante un sismo: roja con contorno blanco, de puntas redondeadas
-const EPICENTER_ICON = `
+export const EPICENTER_ICON = `
   <svg viewBox="0 0 20 20" width="15" height="15" aria-hidden="true">
     <path d="M5 5l10 10M15 5l-10 10" stroke="rgba(52, 44, 18, 0.6)" stroke-width="7" stroke-linecap="round"/>
     <path d="M5 5l10 10M15 5l-10 10" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>

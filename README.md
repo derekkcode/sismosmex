@@ -134,6 +134,26 @@ mayor a M 5.0 se adelanta un reporte preliminar, 45 s después de confirmarse pa
 actualiza cuando llegan los datos del SSN. Si un sismo enviado se cancela se envía una corrección. Las simulaciones nunca
 se envían, y como máximo se reportan 10 sismos por hora, salvo los de M 5.5 o más.
 
+## Reportes en Discord
+
+El servidor puede publicar los mismos reportes en canales de Discord (`src/server/discord`) con un webhook, que es la forma
+oficial y no necesita vincular ninguna cuenta:
+
+1. En Discord, en el canal: Editar canal > Integraciones > Webhooks > Nuevo webhook. Ahí se eligen el nombre y la foto con
+   los que se publica. Copia su enlace.
+2. Ponlo en la variable `DISCORD_WEBHOOK_URL` del servidor (en Railway, en las variables del servicio). Para varios canales,
+   separa los enlaces con comas. El enlace es como una contraseña: quien lo tenga puede publicar en el canal.
+3. `discord prueba` publica un reporte de muestra.
+
+Se publican todos los sismos de México, también los preliminares del monitor, los del extranjero desde M 6.5 y las alertas de
+tsunami, con las mismas reglas que el canal de WhatsApp. Cuando llegan los datos del SSN, el reporte preliminar se corrige en
+el mismo mensaje. Las simulaciones y los simulacros nunca se publican.
+
+En Railway empieza a publicar al arrancar; en una computadora queda en pausa hasta escribir `discord activar`, para no repetir
+los reportes. `discord magnitud [m]` y `discord pausar` cambian la magnitud mínima (0: todos) y detienen las publicaciones.
+Los comandos se escriben en la consola o por WhatsApp. Los reportes ya enviados se recuerdan en el volumen de Railway
+(`discord/`) o en `~/.sismosmex/discord`.
+
 ## Simulación de sismos
 
 En la consola del servidor, `sim` simula un sismo en todos los monitores conectados, con la magnitud, las coordenadas,
@@ -208,6 +228,21 @@ da el catálogo y `GET /api/recordings`, las grabaciones.
 
 Si un endpoint se abre directo en el navegador, solo sale la posdata en letras verdes de 8 bits; el iconito `{}` de la
 esquina (o agregar `?raw=1`) abre el JSON. Las apps, `fetch` y `curl` reciben el JSON de siempre.
+
+## Ventana de la comunidad y guía de uso
+
+Al abrir el monitor sale una ventana pequeña que invita al Discord y al WhatsApp oficiales
+(`desing/scripts/community-ui.js`; los enlaces están en `COMMUNITY_LINKS` y los iconos en pixel art, en
+`pixel-icons.js`). Aparece siempre, a menos que se marque «No volver a mostrar».
+
+La primera vez, al cerrarla se abre la guía «Cómo usar el monitor» (`guide-ui.js`): seis páginas con una copia de cada
+parte del monitor y líneas punteadas hacia su explicación, o números en el teléfono. El contenido está en
+`guide-pages.js` y los textos en `i18n.js`. Las copias usan las mismas funciones y estilos que los paneles reales, así
+que cambian con ellos; los datos son inventados y llevan la etiqueta «Ejemplo». Las dos se pueden volver a abrir en
+**Ajustes > Ayuda**.
+
+Un sismo, una alerta de tsunami o un simulacro nacional las quitan para no tapar el monitor. Tampoco salen cuando la
+página se recarga sola por una versión nueva.
 
 ## Pruebas
 

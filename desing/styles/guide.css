@@ -1,0 +1,581 @@
+/* ==========================================================================
+   GUÍA "CÓMO USAR EL MONITOR"
+   Ventana oscura sobre el monitor atenuado: a la izquierda una copia de esa parte con un borde amarillo que brilla y a
+   la derecha su explicación, unidas con líneas punteadas. En teléfonos ocupa toda la pantalla y usa números
+   ========================================================================== */
+
+.guide-window {
+  --guide-bg: #0a0d13;
+  --guide-mark: #ffe04a;
+
+  /* Abajo sobresale el botón; en pantallas bajas aprovecha casi todo el alto */
+  inset: 0 0 34px;
+  width: min(1130px, 92vw / var(--ui-scale));
+  height: min(810px, max(82dvh / var(--ui-scale), min(560px, 100dvh / var(--ui-scale) - 70px)));
+  max-width: none;
+  max-height: none;
+  margin: auto;
+  padding: 0;
+  border: none;
+  outline: none;
+  background: none;
+  color: #ffffff;
+  overflow: visible;
+  zoom: var(--ui-scale);
+}
+
+.guide-window[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.guide-window::backdrop {
+  background: rgba(2, 4, 8, 0.64);
+}
+
+.guide-box {
+  position: absolute;
+  inset: 0;
+  border-radius: 34px;
+  background: var(--guide-bg);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+.guide-window button {
+  cursor: pointer;
+}
+
+.guide-window :focus-visible {
+  outline: 2px solid var(--guide-mark);
+  outline-offset: 3px;
+}
+
+/* Título y cerrar --------------------------------------------------------- */
+
+.guide-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: clamp(58px, 10dvh / var(--ui-scale), 104px);
+  padding: 0 80px;
+}
+
+.guide-head h2 {
+  font-size: clamp(2.2rem, 3.7dvh / var(--ui-scale), 3.6rem);
+  font-weight: 500;
+  line-height: 1.15;
+  text-align: center;
+}
+
+.guide-close {
+  position: absolute;
+  top: 50%;
+  right: 20px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-top: -24px;
+  border: none;
+  border-radius: 14px;
+  background: none;
+  color: #ffffff;
+}
+
+.guide-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.guide-close svg {
+  width: 29px;
+  height: 29px;
+}
+
+/* Copia del monitor y explicación ------------------------------------------ */
+
+.guide-stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  margin: 0 clamp(26px, 6.4%, 72px);
+  container-type: size;
+}
+
+/* El mapa muy desenfocado detrás de la explicación */
+.guide-backdrop {
+  position: absolute;
+  inset: 0 0 0 22%;
+  overflow: hidden;
+  -webkit-mask-image: linear-gradient(90deg, #000000 72%, transparent);
+  mask-image: linear-gradient(90deg, #000000 72%, transparent);
+}
+
+.guide-backdrop::before {
+  content: "";
+  position: absolute;
+  inset: -40px;
+  background: url("../images/fondo-mapa.webp") 30% 60% / 190%;
+  filter: blur(17px) brightness(0.42) saturate(1.1);
+}
+
+.guide-preview {
+  position: relative;
+  grid-row: 1 / 3;
+  margin-right: 58px;
+}
+
+/* La barra de iconos queda pegada a la derecha del panel, como en el monitor */
+.guide-preview:has(.guide-toolbar) {
+  margin-right: calc(48px * var(--copy-scale) + 48px);
+}
+
+.guide-frame {
+  overflow: hidden;
+  border-radius: 3px;
+  background: var(--panel-bg);
+  box-shadow: 0 0 0 4px var(--guide-mark), 0 0 20px 6px rgba(255, 224, 74, 0.5);
+}
+
+.guide-copy {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: var(--sidebar-width);
+  padding: 8px;
+  background: var(--panel-bg);
+  transform-origin: 0 0;
+}
+
+.guide-sample {
+  position: absolute;
+  top: -14px;
+  left: 12px;
+  padding: 2px 11px;
+  border-radius: 7px;
+  background: var(--guide-mark);
+  color: #17140a;
+  font-size: 1.25rem;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.guide-toolbar {
+  position: absolute;
+  top: 0;
+  left: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 0 0 10px 0;
+  background: var(--panel-bg);
+  transform: scale(var(--copy-scale));
+  transform-origin: 0 0;
+}
+
+.guide-intro,
+.guide-list {
+  position: relative;
+  font-size: clamp(1.35rem, min(3.35cqh, 2.4cqw) * var(--text-scale), 2.1rem);
+}
+
+.guide-intro {
+  padding-top: 0.5em;
+}
+
+.guide-intro h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+  font-size: 1.6em;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.guide-intro h3 svg {
+  flex-shrink: 0;
+  width: 1.45em;
+  height: 1.45em;
+}
+
+.guide-intro p {
+  margin-top: 0.55em;
+  font-size: 1.08em;
+  line-height: 1.35;
+}
+
+.guide-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.7em;
+  min-height: 0;
+  margin-top: 1em;
+  overflow-y: auto;
+  list-style: none;
+}
+
+/* Reparte los grupos en el alto que sobra; si no caben, se desplaza */
+.guide-group {
+  margin: auto 0;
+}
+
+.guide-group > p {
+  position: relative;
+  padding-left: 0.85em;
+  font-size: 1.12em;
+  font-weight: 500;
+  line-height: 1.3;
+}
+
+.guide-group > p::before {
+  content: "";
+  position: absolute;
+  top: 0.55em;
+  left: 0.2em;
+  width: 0.24em;
+  height: 0.24em;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.guide-group ul {
+  display: flex;
+  flex-direction: column;
+  gap: 0.38em;
+  margin-top: 0.45em;
+  padding-left: 1.35em;
+  list-style: none;
+}
+
+.guide-item {
+  color: #dfe7f5;
+  line-height: 1.32;
+}
+
+.guide-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.guide-lines line {
+  stroke: #ffffff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 0.1 6;
+  opacity: 0.9;
+}
+
+.guide-number,
+.guide-marks,
+.guide-phone-only {
+  display: none;
+}
+
+/* Copias que no son un panel ------------------------------------------------ */
+
+.guide-stage[data-page="map"] .guide-preview,
+.guide-stage[data-page="scale"] .guide-preview {
+  align-self: center;
+}
+
+.guide-stage[data-page="map"] .guide-copy {
+  width: 460px;
+  height: 460px;
+  padding: 0;
+  background: url("../images/guia-mapa.webp") center / cover;
+}
+
+.guide-spot {
+  position: absolute;
+}
+
+.guide-stage[data-page="scale"] .guide-copy {
+  width: calc(196px * max(1, var(--text-scale)));
+  gap: 12px;
+  padding: 11px 12px 12px;
+}
+
+.guide-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guide-legend .legend-close-btn {
+  visibility: hidden;
+}
+
+.guide-keys {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding-top: 10px;
+  border-top: 1px solid #1e2d40;
+}
+
+.guide-key b {
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.guide-key div {
+  display: grid;
+  grid-auto-columns: 1fr;
+  grid-auto-flow: column;
+  gap: 2px;
+  margin-top: 4px;
+}
+
+.guide-key span {
+  color: #cbd5e1;
+  font-size: 0.8rem;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.guide-key i {
+  display: block;
+  height: 13px;
+}
+
+.guide-stage[data-page="settings"] .guide-copy {
+  gap: 0;
+  padding: 0;
+}
+
+/* Botones ------------------------------------------------------------------ */
+
+.guide-foot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: clamp(48px, 8dvh / var(--ui-scale), 66px);
+  padding: 0 clamp(26px, 6.4%, 72px);
+}
+
+.guide-prev {
+  min-height: 38px;
+  margin-left: -14px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  background: none;
+  color: #b7ccf2;
+  font-size: 1.6rem;
+}
+
+.guide-prev:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+}
+
+.guide-prev:disabled {
+  visibility: hidden;
+}
+
+.guide-count {
+  color: #8fa3c4;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Sale por debajo de la ventana, sobre su propio fondo */
+.guide-next-base {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  padding: 10px 12px 12px;
+  border-radius: 22px;
+  background: var(--guide-bg);
+  transform: translate(-50%, 58%);
+}
+
+.guide-next {
+  min-width: 152px;
+  height: 56px;
+  padding: 0 24px;
+  border: none;
+  border-radius: 13px;
+  background: var(--panel-head);
+  color: #ffffff;
+  font-size: 2.1rem;
+  font-weight: 500;
+  transition: background-color 0.15s ease;
+}
+
+.guide-next:hover {
+  background: #3e5a8d;
+}
+
+@media (max-height: 700px) and (min-width: 769px) {
+  .guide-next {
+    height: 46px;
+    font-size: 1.8rem;
+  }
+}
+
+/* Teléfonos ----------------------------------------------------------------- */
+
+@media (max-width: 768px) {
+  .guide-window {
+    inset: 0;
+    width: calc(100vw / var(--ui-scale));
+    height: calc(100dvh / var(--ui-scale));
+    background: var(--guide-bg);
+    overflow: hidden;
+  }
+
+  .guide-box {
+    display: none;
+  }
+
+  .guide-head {
+    height: 58px;
+    padding: 0 62px;
+  }
+
+  .guide-head h2 {
+    font-size: 1.9rem;
+  }
+
+  .guide-close {
+    right: 8px;
+  }
+
+  .guide-close svg {
+    width: 24px;
+    height: 24px;
+  }
+
+  .guide-stage {
+    display: block;
+    margin: 0;
+    padding: 4px 18px 20px;
+    overflow-y: auto;
+    container-type: normal;
+  }
+
+  .guide-backdrop,
+  .guide-lines,
+  .guide-toolbar,
+  .guide-stage .guide-desktop-only {
+    display: none;
+  }
+
+  .guide-phone-only {
+    display: inline;
+  }
+
+  .guide-intro,
+  .guide-list {
+    font-size: 1.5rem;
+  }
+
+  .guide-intro h3 {
+    font-size: 2rem;
+  }
+
+  .guide-preview,
+  .guide-preview:has(.guide-toolbar) {
+    width: fit-content;
+    margin: 26px auto 24px;
+  }
+
+  .guide-list {
+    display: block;
+    margin: 0;
+    overflow: visible;
+  }
+
+  .guide-group {
+    margin: 0 0 14px;
+  }
+
+  .guide-group ul {
+    gap: 7px;
+    margin-top: 7px;
+    padding-left: 2px;
+  }
+
+  .guide-item {
+    display: flex;
+    gap: 9px;
+    padding-left: 11px;
+  }
+
+  .guide-item[data-at] {
+    padding-left: 0;
+  }
+
+  .guide-number {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+    width: 21px;
+    height: 21px;
+    border-radius: 50%;
+    background: var(--guide-mark);
+    color: #17140a;
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1;
+  }
+
+  .guide-marks {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+
+  .guide-marks .guide-number {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    box-shadow: 0 0 0 2px #17140a;
+  }
+
+  .guide-foot {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 10px;
+    height: auto;
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+    border-top: 1px solid #1c2738;
+  }
+
+  .guide-prev {
+    order: 1;
+    min-height: 46px;
+    margin: 0;
+    border: 1px solid #2b3d55;
+    border-radius: 12px;
+    font-size: 1.6rem;
+  }
+
+  .guide-count {
+    order: 2;
+    min-width: 52px;
+    text-align: center;
+  }
+
+  .guide-next-base {
+    position: static;
+    order: 3;
+    padding: 0;
+    transform: none;
+  }
+
+  .guide-next {
+    width: 100%;
+    min-width: 0;
+    height: 46px;
+    font-size: 1.7rem;
+  }
+}

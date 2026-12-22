@@ -1,5 +1,5 @@
 /**
- * ALERTAS DE TSUNAMI EN LOS GRUPOS DE WHATSAPP
+ * ALERTAS DE TSUNAMI EN LOS GRUPOS Y EL CANAL DE WHATSAPP Y EN DISCORD
  *
  * Se difunden las alertas oficiales (CAT-SEMAR y PTWC) que incluyen costas de México: el aviso, cada boletín nuevo y el
  * fin de la alerta. Los simulacros nunca se envían a los grupos.
@@ -118,8 +118,10 @@ function bulletinKey(alert: TsunamiAlert): string {
   return `${main?.source}-${main?.kind}-${main?.number}-${mexicanLevel(alert)}`;
 }
 
-/** Los grupos o el canal, y las alertas que ya recibieron */
+/** Los grupos, el canal o Discord, y las alertas que ya recibieron */
 export interface TsunamiAudience {
+  // Al inicio de los registros; por omisión, WhatsApp
+  tag?: string;
   isEnabled: () => boolean;
   sent: () => SentTsunami[];
 }
@@ -141,15 +143,19 @@ export class TsunamiReporter {
   /**
    * @param state ajustes y alertas ya enviadas; `save` los guarda
    * @param broadcast pone un mensaje en la cola de los grupos o del canal
-   * @param audience los grupos (por omisión) o el canal
+   * @param audience los grupos (por omisión), el canal o Discord
    */
   constructor(
-    state: ReporterState,
+    state: ReporterState | null,
     private readonly save: () => void,
     private readonly broadcast: (message: OutgoingMessage) => void,
     private readonly settleMs = SETTLE_MS,
-    private readonly audience: TsunamiAudience = groupsTsunamiAudience(state)
+    private readonly audience: TsunamiAudience = groupsTsunamiAudience(state!)
   ) {}
+
+  private get tag(): string {
+    return `[${this.audience.tag ?? 'WhatsApp'}]`;
+  }
 
   handleState({ alerts }: TsunamiState): void {
     if (!this.isEnabled) return;
@@ -168,7 +174,7 @@ export class TsunamiReporter {
       if (sent.bulletin === bulletin && !sent.ended) continue;
       Object.assign(sent, { bulletin, ended: false });
       this.save();
-      console.log(`[WhatsApp] Enviando actualización de la alerta de tsunami: M ${alert.quake.magnitude}, ${alert.quake.place}.`);
+      console.log(`${this.tag} Enviando actualización de la alerta de tsunami: M ${alert.quake.magnitude}, ${alert.quake.place}.`);
       this.broadcast(buildTsunamiMessage(alert, 'Actualización: alerta de tsunami'));
     }
 
@@ -177,7 +183,7 @@ export class TsunamiReporter {
       this.present.delete(sent);
       sent.ended = true;
       this.save();
-      console.log(`[WhatsApp] Terminó la alerta de tsunami del sismo M ${sent.magnitude}, ${sent.place}.`);
+      console.log(`${this.tag} Terminó la alerta de tsunami del sismo M ${sent.magnitude}, ${sent.place}.`);
       this.broadcast(endMessage(sent));
     }
     for (const [ms, timer] of this.waiting) {
@@ -231,7 +237,7 @@ export class TsunamiReporter {
     this.sent.splice(0, Math.max(0, this.sent.length - MAX_REMEMBERED));
     this.present.add(sent);
     this.save();
-    console.log(`[WhatsApp] Enviando alerta de tsunami: M ${alert.quake.magnitude}, ${alert.quake.place}.`);
+    console.log(`${this.tag} Enviando alerta de tsunami: M ${alert.quake.magnitude}, ${alert.quake.place}.`);
     this.broadcast(buildTsunamiMessage(alert));
   }
 }
