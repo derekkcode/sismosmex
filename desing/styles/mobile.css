@@ -181,7 +181,7 @@
     border-radius: calc(9 * var(--u));
     box-shadow: none;
     /* Con letra o interfaz grandes, lo que quepa a lo ancho */
-    font-size: min(19.5 * var(--t), 100vw / var(--ui-scale) / 13.6);
+    font-size: min(19.5 * var(--t), 100vw / var(--ui-scale) / 14.8);
     letter-spacing: 0;
   }
 

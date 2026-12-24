@@ -339,6 +339,12 @@
     <div class="top-floating-header" id="topFloatingHeader">
       <div class="top-timestamp-pill" id="liveClockPill">
         <span id="clockText">2026/09/17 17:04:22</span>
+        <!-- Ping al servidor (ping-signal.js) -->
+        <svg class="ping-signal" id="pingSignal" viewBox="0 0 16 12" aria-hidden="true">
+          <rect y="8" width="4" height="4" rx="1" />
+          <rect x="6" y="4" width="4" height="8" rx="1" />
+          <rect x="12" width="4" height="12" rx="1" />
+        </svg>
       </div>
     </div>
 
@@ -566,6 +572,7 @@
     import { SeismicMonitorEngine } from '/desing/scripts/monitor-engine.js';
     import { SeedLinkUIManager } from '/desing/scripts/seedlink-ui.js';
     import { monitorNow } from '/desing/scripts/sim-clock.js';
+    import { signalBars, watchPing } from '/desing/scripts/ping-signal.js';
     import { panelTheme, magnitudeColor, depthColor, quakeCardHtml, shakingCardHtml, shakingRegions, displayedMotion } from '/desing/scripts/quake-panel.js';
     import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
     import { renderMapLegend } from '/desing/scripts/map-legend.js';
@@ -983,23 +990,23 @@
       }
     }
 
-    // Reloj en tiempo real dinámico y color de texto según estado de conexión
+    // Reloj en tiempo real: sin conexión su texto se pone rojo y se apagan las rayitas del ping
     const liveClockPill = document.getElementById('liveClockPill');
-    function updateClockConnectionState(status) {
-      if (!liveClockPill) return;
-      liveClockPill.classList.remove('conn-lost');
-      if (status === 'disconnected') {
-        liveClockPill.classList.add('conn-lost');
-        liveClockPill.title = t('clock.connLost');
-      } else {
-        liveClockPill.title = t('clock.connActive');
-      }
+    const pingSignal = document.getElementById('pingSignal');
+    let pingMs = null;
+    function renderConnection() {
+      const isLost = seedlinkUI.connectionState === 'disconnected';
+      const bars = isLost ? 0 : signalBars(pingMs);
+      pingSignal.dataset.bars = bars;
+      liveClockPill.classList.toggle('conn-lost', isLost);
+      liveClockPill.title = t(isLost ? 'clock.connLost' : 'clock.connActive') + (bars > 0 ? ` · ${t('clock.ping', { ms: Math.round(pingMs) })}` : '');
     }
-
-    if (seedlinkUI) {
-      seedlinkUI.onConnectionStatusChange = updateClockConnectionState;
-      updateClockConnectionState(seedlinkUI.connectionState);
-    }
+    seedlinkUI.onConnectionStatusChange = renderConnection;
+    watchPing((ms) => {
+      pingMs = ms;
+      renderConnection();
+    });
+    renderConnection();
 
     // Durante una simulación el reloj marca la hora simulada (con fecha pasada, la de ese día)
     function updateLiveClock() {

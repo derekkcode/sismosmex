@@ -265,6 +265,14 @@ vuelve a dibujar cuando cambia lo que muestra o cuando el mapa se queda quieto e
 **Ajustes > Mapa y escalas > Mapa clásico** regresa al mapa anterior (`map-classic.js`), que descarga sus propios archivos
 solo si se elige. La imagen de los reportes de WhatsApp y Discord usa ese mapa.
 
+## Reloj y señal
+
+Junto a la hora hay tres rayitas con el ping, lo que tarda una consulta en ir al servidor y volver
+(`desing/scripts/ping-signal.js`): 3 verdes hasta 300 ms, 2 amarillas hasta 800 ms y 1 roja si tarda más. Se apagan si el
+servidor no contesta en 9 s o si se pierde la conexión, que además pone la hora en rojo. En la computadora, al dejar el
+cursor sobre el reloj se lee el ping en milisegundos. Se mide con la consulta de versión que la página ya hacía cada 4 s,
+así que no gasta datos de más.
+
 ## Vista de teléfono y Ajustes
 
 En pantallas de hasta 600 px de ancho el monitor usa la vista de teléfono (`desing/styles/mobile.css`): el mapa arriba, un

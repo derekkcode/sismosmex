@@ -22,6 +22,7 @@ import { clearSimulationClock, monitorNow, setSimulationClock } from './sim-cloc
 import { stationArrival, synthTrace } from './quake-scenario.js';
 import { hideInfoMessage, showInfoMessage } from './info-messages.js';
 import { reloadForUpdate } from './welcome.js';
+import { PING_URL } from './ping-signal.js';
 
 const phoneLayout = window.matchMedia(PHONE_QUERY);
 
@@ -359,7 +360,19 @@ export class SeedLinkUIManager {
       }
     }, 180000);
 
-    // Sondeo de versión del servidor para auto-refresco de clientes cuando el servidor se actualiza
+    // Sondeo de versión del servidor para auto-refresco de clientes cuando el servidor se actualiza.
+    // Lo que tarda en contestar es el ping que marcan las rayitas junto al reloj (ping-signal.js)
+    const askServerVersion = () => {
+      fetch(PING_URL)
+        .then((r) => r.json())
+        .then((data) => {
+          if (data && data.serverBootId) {
+            this.handleServerUpdate(data.serverBootId, 'sondeo_http');
+          }
+        })
+        .catch(() => {});
+    };
+    setTimeout(askServerVersion, 2000); // antes compite con las descargas del inicio y el ping sale inflado
     setInterval(() => {
       // Si no han entrado paquetes en los últimos 7 segundos y el WS dice open, marcar conexión lenta
       const now = Date.now();
@@ -374,14 +387,7 @@ export class SeedLinkUIManager {
         this.setConnectionState('slow');
       }
 
-      fetch('/api/server/version')
-        .then((r) => r.json())
-        .then((data) => {
-          if (data && data.serverBootId) {
-            this.handleServerUpdate(data.serverBootId, 'sondeo_http');
-          }
-        })
-        .catch(() => {});
+      askServerVersion();
     }, 4000);
   }
 

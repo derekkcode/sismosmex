@@ -57,6 +57,7 @@ const DICTIONARIES = {
     'activity.defaultLocation': 'México',
     'clock.connLost': 'Conexión perdida con la red sísmica',
     'clock.connActive': 'Conexión en tiempo real activa',
+    'clock.ping': 'Ping: {ms} ms',
 
     'telemetry.activeStations': 'Estaciones activas en red',
 
@@ -442,6 +443,7 @@ const DICTIONARIES = {
     'activity.defaultLocation': 'Mexico',
     'clock.connLost': 'Connection to the seismic network lost',
     'clock.connActive': 'Real-time connection active',
+    'clock.ping': 'Ping: {ms} ms',
 
     'telemetry.activeStations': 'Active stations on the network',
 
@@ -828,6 +830,7 @@ const DICTIONARIES = {
     'activity.defaultLocation': 'メキシコ',
     'clock.connLost': '地震観測網との接続が失われました',
     'clock.connActive': 'リアルタイム接続が有効です',
+    'clock.ping': 'Ping値: {ms} ms',
 
     'telemetry.activeStations': '観測網で稼働中の観測点',
 

@@ -265,6 +265,30 @@ body {
   color: #ef4444 !important;
 }
 
+/* Tres rayitas con el ping: verdes, amarillas o rojas según cuántas se encienden; sin conexión, ninguna */
+.ping-signal {
+  flex: none;
+  width: 1em;
+  height: 0.75em;
+}
+
+.ping-signal rect {
+  fill: var(--icon-active);
+  transition: fill 0.3s ease;
+}
+
+.ping-signal[data-bars="1"] rect:nth-child(-n + 1) {
+  fill: #ff3b28;
+}
+
+.ping-signal[data-bars="2"] rect:nth-child(-n + 2) {
+  fill: #ffc928;
+}
+
+.ping-signal[data-bars="3"] rect {
+  fill: #45bf64;
+}
+
 /* Mensajes informativos bajo el reloj: comando info (consola o WhatsApp) y aviso de versión nueva */
 .info-message-stack {
   position: absolute;
