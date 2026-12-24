@@ -271,7 +271,7 @@ Junto a la hora hay tres rayitas con el ping, lo que tarda una consulta en ir al
 (`desing/scripts/ping-signal.js`): 3 verdes hasta 300 ms, 2 amarillas hasta 800 ms y 1 roja si tarda más. Se apagan si el
 servidor no contesta en 9 s o si se pierde la conexión, que además pone la hora en rojo. En la computadora, al dejar el
 cursor sobre el reloj se lee el ping en milisegundos. Se mide con la consulta de versión que la página ya hacía cada 4 s,
-así que no gasta datos de más.
+así que no gasta datos de más, y cuenta el mejor de los últimos tres: una respuesta lenta suelta no mueve las rayitas.
 
 ## Vista de teléfono y Ajustes
 

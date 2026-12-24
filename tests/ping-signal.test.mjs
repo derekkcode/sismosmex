@@ -10,7 +10,7 @@ test('three bars with a good ping, fewer as it gets slower and none without an a
   assert.equal(signalBars(null), 0);
 });
 
-test('the ping comes from the version requests: one slow answer is ignored and silence turns it off', (t) => {
+test('the ping comes from the version requests: only three slow answers in a row count and silence turns it off', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   let observer;
   globalThis.PerformanceObserver = class {
@@ -23,25 +23,28 @@ test('the ping comes from the version requests: one slow answer is ignored and s
   watchPing((ms) => pings.push(ms));
   assert.deepEqual(observer.options, { entryTypes: ['resource'] });
   const answer = (ms, name = `https://monitor.example${PING_URL}`) => {
+    pings.length = 0;
     observer.callback({ getEntries: () => [{ name, requestStart: 1000, responseStart: 1000 + ms }] });
     return pings.at(-1);
   };
 
-  assert.equal(answer(150), 150);
-  assert.equal(answer(2000), 150, 'a single slow answer does not lower the bars');
+  assert.equal(answer(1000), undefined, 'while the page is still downloading nothing is shown');
+  assert.equal(answer(150), 150, 'a good answer is shown at once');
+  assert.equal(answer(2000), 150);
+  assert.equal(answer(900), 150, 'two slow answers do not lower the bars');
+  assert.equal(answer(1200), 900, 'three in a row do');
   assert.equal(answer(160), 160);
-  assert.equal(answer(900), 900, 'two slow answers in the last three do');
 
-  const { length } = pings;
-  answer(20, 'https://monitor.example/api/stations');
+  assert.equal(answer(20, 'https://monitor.example/api/stations'), undefined, 'other requests are not a ping');
   observer.callback({ getEntries: () => [{ name: `https://monitor.example${PING_URL}`, requestStart: 0, responseStart: 0 }] });
-  assert.equal(pings.length, length, 'other requests and failed ones are not a ping');
+  assert.deepEqual(pings, [], 'neither is a failed one');
 
-  t.mock.timers.tick(8000);
-  assert.equal(pings.at(-1), 900, 'one missing answer is not enough');
-  t.mock.timers.tick(1000);
-  assert.equal(pings.at(-1), null);
-  assert.equal(answer(140), 140, 'when it answers again it starts from zero');
+  t.mock.timers.tick(8999);
+  assert.deepEqual(pings, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(pings, [null], 'two missing answers turn it off');
+  assert.equal(answer(900), undefined, 'and then it starts from zero');
+  assert.equal(answer(140), 140);
 });
 
 test('the clock has the three bars and the monitor measures with the request it already makes', () => {

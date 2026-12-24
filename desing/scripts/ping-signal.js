@@ -31,8 +31,9 @@ export function signalBars(pingMs) {
 }
 
 /**
- * Avisa el ping (ms) con cada respuesta del servidor, y `null` cuando deja de contestar. Es el valor de en medio de las
- * últimas tres, para que una sola consulta lenta no baje las rayitas.
+ * Avisa el ping (ms) con cada respuesta del servidor, y `null` cuando deja de contestar. Es el mejor de las últimas tres:
+ * una respuesta lenta pudo competir con otra descarga (como las del inicio de la página), así que cuenta cuando son tres
+ * seguidas.
  *
  * El tiempo lo toma el navegador: medido desde la página, un teléfono ocupado en dibujar parecería una conexión lenta
  */
@@ -49,7 +50,8 @@ export function watchPing(onPing) {
         samples = [];
         onPing(null);
       }, SILENCE_MS);
-      onPing([...samples].sort((a, b) => a - b)[(samples.length - 1) >> 1]);
+      const best = Math.min(...samples);
+      if (best <= GOOD_MS || samples.length === SAMPLES) onPing(best);
     }
   }).observe({ entryTypes: ['resource'] });
 }

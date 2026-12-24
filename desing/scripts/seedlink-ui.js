@@ -372,7 +372,7 @@ export class SeedLinkUIManager {
         })
         .catch(() => {});
     };
-    setTimeout(askServerVersion, 2000); // antes compite con las descargas del inicio y el ping sale inflado
+    setTimeout(askServerVersion, 2000); // antes compite con lo más pesado de la descarga inicial
     setInterval(() => {
       // Si no han entrado paquetes en los últimos 7 segundos y el WS dice open, marcar conexión lenta
       const now = Date.now();
