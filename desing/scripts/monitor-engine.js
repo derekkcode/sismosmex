@@ -15,11 +15,12 @@
 import { SeismicAudioManager } from '/desing/scripts/audio-manager.js';
 import { regionFromPlace } from '/desing/scripts/narrator-client.js';
 import { getLocale, t } from '/desing/scripts/i18n.js';
-import { formatIntensity, getAutoZoomEnabled, isZeroIntensity, PHONE_QUERY, UI_FONT } from '/desing/scripts/display-settings.js';
+import { DISPLAY_SETTINGS_EVENT, formatIntensity, getAutoZoomEnabled, getClassicMapEnabled, getIgnoreLoneShakingEnabled, isZeroIntensity, PHONE_QUERY, UI_FONT } from '/desing/scripts/display-settings.js';
 import { estimatedIntensity, STRONG_INTENSITY } from '/desing/scripts/quake-panel.js';
 import { eventMaxIntensity, INTENSITY_COLORS, intensityLevel, isIntensityUnknown, isSsnReport, magnitudeColor, ZERO_INTENSITY_COLOR } from '/desing/scripts/quake-colors.js';
 import { intensitySoundId } from '/desing/scripts/audio-manager.js';
-import { CoastlineFinder } from '/desing/scripts/tsunami-coasts.js';
+import { ClassicMap } from '/desing/scripts/map-classic.js';
+import { MapLayers } from '/desing/scripts/map-layers.js';
 import { tsunamiLevel, tsunamiRank } from '/desing/scripts/tsunami-panel.js';
 import {
   expectedPgaGal, frontRadiusKm, greatCircleKm, MAX_SCENARIO_DISTANCE_KM, MEXICO_VALLEY, P_AMPLITUDE_RATIO, shakingFraction, sWaveAscent,
@@ -162,8 +163,6 @@ const inMotionWave = (ev, station) => motionDistanceKm(ev, station) <= pReachKm(
 // Pulso de la estación que registra un movimiento, o una intensidad mayor que las anteriores de ese movimiento
 const STATION_PULSE = { durationMs: 1200, alpha: 0.6, radiusKm: 65, minHeight: 0.06, maxHeight: 0.2, deferredMaxMs: 120000 }; // límites según el alto del mapa
 
-// Estados y países coloreados según la intensidad máxima que les produce un sismo confirmado
-const LAND_COLOR = '#27342b';
 // Mapa de intensidades de un sismo confirmado: se colorea solo la zona donde se siente, no estados completos
 const SHAKE_MAP = {
   minIntensity: 2,
@@ -174,9 +173,7 @@ const SHAKE_MAP = {
   hexKm: 15, // radio de los hexágonos con los que se colorea
   maxHexes: 12000, // en sismos muy grandes los hexágonos crecen para no pasar de esta cantidad
   opacity: 1, // colores exactos de la leyenda
-  stroke: 'rgba(180, 205, 190, 0.40)',
   refreshMs: 500,
-  countries: new Set(['Guatemala', 'Belize', 'El Salvador', 'Honduras', 'Nicaragua', 'Costa Rica', 'Panama']),
 };
 const KM_PER_DEG = 111.32;
 // Encuadre de un sismo en curso, como los monitores japoneses: al declararse, la cámara se aleja hasta ver toda la
@@ -195,12 +192,20 @@ const AUTO_ZOOM_DETECTION = 3.4;
 const AUTO_ZOOM_STEADY = 0.25;
 // Un sismo cancelado deja su tarjeta en gris con el aviso "Cancelado" este tiempo, como en los avisos japoneses
 const CANCELLED_CARD_MS = 12000;
+// El mapa base se guarda en una imagen más grande que la vista: al moverlo se desliza y al cambiar el zoom se estira, sin
+// dibujar otra vez miles de líneas en cada cuadro
+const MAP_CACHE = {
+  margin: 0.25, // lo que sobra de cada lado, como fracción del ancho y del alto
+  maxStretch: 1.5, // cuánto se estira o se encoge antes de dibujarse otra vez
+  settleMs: 120, // al llevar quieto este tiempo se dibuja nítido
+  maxPixelRatio: 2, // en pantallas con más resolución no se nota y la imagen pesaría mucho
+};
 // Mapa del mundo centrado en América: lo que está al este de 80° E (Asia y Oceanía) se dibuja al oeste, del otro lado
 // del Pacífico. El mapa de los demás países (Natural Earth 110m, dominio público) se carga solo al alejarse de América
 const WORLD = {
   seamLon: 80,
   bounds: { minLon: -280, maxLon: 80, minLat: -62, maxLat: 82 },
-  americas: { minLon: -170, maxLon: -30, minLat: -56, maxLat: 72 }, // lo que ya cubre america.json
+  americas: { minLon: -170, maxLon: -30, minLat: -56, maxLat: 72 }, // lo que ya cubre geography.json
   minZoom: 0.12, // todo el mundo a la vista
   quakeZoom: 1.4, // sismo internacional: el epicentro con la región alrededor
   path: '/desing/map/world.json',
@@ -295,6 +300,9 @@ export class SeismicMonitorEngine {
     // Animación de cámara suave (FlyTo)
     this.cameraAnim = null;
 
+    // Ignorar las estaciones que se sacuden sin un sismo detectado (se elige en Ajustes)
+    this.ignoreLoneShaking = getIgnoreLoneShakingEnabled();
+
     // Zoom automático que sigue la actividad sísmica (se activa/desactiva en Ajustes)
     this.autoZoom = {
       lastCheck: 0,
@@ -311,7 +319,6 @@ export class SeismicMonitorEngine {
     // Alertas oficiales de tsunami: las costas afectadas se colorean según la altura esperada
     this.tsunamiAlerts = [];
     this.tsunamiCoasts = [];
-    this.coastlineFinder = null;
 
     // Mapa de intensidades de los sismos confirmados (malla geográfica) y su imagen para dibujarlo
     this.shakeMap = null;
@@ -354,25 +361,25 @@ export class SeismicMonitorEngine {
     this.animationFrameId = null;
     this.lastFrameTime = performance.now();
 
-    // Mapas en formato GeoJSON
-    this.maps = {
-      america: null,
-      mexico: null,
-      centroamerica: null,
-      usa: null,
-      cuba: null,
-      japan: null,
-      boxes: null,
-    };
+    // Mapa base (mar, tierra y límites) y mapas aparte en formato GeoJSON
+    this.baseMaps = new Map();
+    this.maps = { japan: null, world: null, boxes: null };
 
-    // Caché de mapa en Offscreen Canvas para garantizar 60 FPS fijos sin saturar la CPU
+    // Imagen del mapa base (MAP_CACHE), la vista con la que se dibujó y la del cuadro anterior
     this.mapCacheCanvas = document.createElement("canvas");
-    this.mapCacheCtx = this.mapCacheCanvas.getContext("2d");
+    this.mapCacheView = null;
+    this.lastMapView = null;
+    this.mapMovedAt = 0;
     this.mapCacheDirty = true;
 
     // Cargar mapas y estaciones
-    this.loadAllMaps();
+    this.chooseBaseMap();
+    this.loadMap('boxes', '/desing/map/box.json');
     this.loadStations();
+    window.addEventListener(DISPLAY_SETTINGS_EVENT, ({ detail }) => {
+      if (detail?.classicMap !== undefined) this.chooseBaseMap();
+      if (detail?.ignoreLoneShaking !== undefined) this.ignoreLoneShaking = detail.ignoreLoneShaking;
+    });
 
     this.initResizeObserver();
     this.initInteractions();
@@ -455,32 +462,31 @@ export class SeismicMonitorEngine {
     }
   }
 
-  async loadAllMaps() {
-    const mapConfigs = [
-      { key: 'america', paths: ['/desing/map/america.json', './desing/map/america.json', './map/america.json'] },
-      { key: 'mexico', paths: ['/desing/map/mx_states.json', './desing/map/mx_states.json', './map/mx_states.json'] },
-      { key: 'centroamerica', paths: ['/desing/map/centroamerica.json', './desing/map/centroamerica.json', './map/centroamerica.json'] },
-      { key: 'usa', paths: ['/desing/map/usa.json', './desing/map/usa.json', './map/usa.json'] },
-      { key: 'cuba', paths: ['/desing/map/cuba.json', './desing/map/cuba.json', './map/cuba.json'] },
-      { key: 'japan', paths: ['/desing/map/jp.json', './desing/map/jp.json', './map/jp.json'] },
-      { key: 'boxes', paths: ['/desing/map/box.json', './desing/map/box.json', './map/box.json'] },
-    ];
+  /** Usa el mapa que se eligió en Ajustes: el normal o el clásico. Cada uno se descarga la primera vez que se ve */
+  chooseBaseMap() {
+    const Layers = getClassicMapEnabled() ? ClassicMap : MapLayers;
+    if (!this.baseMaps.has(Layers)) {
+      const layers = new Layers(() => this.updateTsunamiCoasts());
+      this.baseMaps.set(Layers, layers);
+      layers.load();
+    }
+    this.mapLayers = this.baseMaps.get(Layers);
+    this.updateTsunamiCoasts();
+  }
 
-    await Promise.all(
-      mapConfigs.map(async (cfg) => {
-        for (const p of cfg.paths) {
-          try {
-            const res = await fetch(p);
-            if (res.ok) {
-              this.maps[cfg.key] = await res.json();
-              this.updateTsunamiCoasts();
-              break;
-            }
-          } catch (_) {}
-        }
+  /** Descarga una sola vez un mapa aparte */
+  loadMap(key, path, prepare = (map) => map) {
+    this.mapDownloads ??= new Map();
+    if (this.maps[key] || this.mapDownloads.has(key)) return;
+    this.mapDownloads.set(key, fetch(path)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((map) => {
+        if (!map?.features && !map?.geometries) return; // el de Japón es una GeometryCollection
+        this.maps[key] = prepare(map);
+        this.mapCacheDirty = true;
       })
-    );
-    this.mapCacheDirty = true;
+      .catch(() => {})
+      .finally(() => this.mapDownloads.delete(key)));
   }
 
   /**
@@ -596,7 +602,6 @@ export class SeismicMonitorEngine {
     this.panY -= dy * (newZoom / oldZoom - 1);
     this.zoom = newZoom;
     this.clampPan();
-    this.mapCacheDirty = true;
   }
 
   zoomIn() {
@@ -616,7 +621,6 @@ export class SeismicMonitorEngine {
     this.panX = 0;
     this.panY = 0;
     this.clampPan();
-    this.mapCacheDirty = true;
   }
 
   focusOnCoordinates(lat, lon, targetZoom = 1.4) {
@@ -709,16 +713,7 @@ export class SeismicMonitorEngine {
 
   /** Carga una sola vez el mapa de los países fuera de América */
   loadWorldMap() {
-    if (this.maps.world || this.worldMapLoading) return;
-    this.worldMapLoading = fetch(WORLD.path)
-      .then((res) => (res.ok ? res.json() : null))
-      .then((world) => {
-        if (!world?.features) return;
-        this.maps.world = SeismicMonitorEngine.continuousRings(world);
-        this.mapCacheDirty = true;
-      })
-      .catch(() => {})
-      .finally(() => { this.worldMapLoading = null; });
+    this.loadMap('world', WORLD.path, SeismicMonitorEngine.continuousRings);
   }
 
   /**
@@ -747,14 +742,24 @@ export class SeismicMonitorEngine {
     return world;
   }
 
-  /** true si la vista sale de lo que cubre el mapa de América: hace falta el mapa del mundo */
-  showsBeyondAmericas(w, h) {
-    const { refLon, refLat, cosFactor, baseScale } = this.mapProjection(false);
+  /**
+   * Vista del mapa para dibujarlo (map-layers.js): posición de 0° N 0° E en el lienzo, píxeles por grado y límites, en
+   * píxeles y en grados. `marginX` y `marginY` la agrandan por cada lado
+   */
+  mapView(w, h, marginX = 0, marginY = 0) {
+    const { refLon, refLat, cosFactor: cos, baseScale } = this.mapProjection(this.activeMapRegion === 'japan');
     const scale = baseScale * this.zoom;
-    const west = refLon + (-w / 2 - this.panX) / (scale * cosFactor);
-    const east = refLon + (w / 2 - this.panX) / (scale * cosFactor);
-    const north = refLat + (h / 2 + this.panY) / scale;
-    const south = refLat - (h / 2 - this.panY) / scale;
+    const x = w / 2 + this.panX - refLon * cos * scale;
+    const y = h / 2 + this.panY + refLat * scale;
+    const [left, top, right, bottom] = [-marginX, -marginY, w + marginX, h + marginY];
+    return {
+      x, y, scale, cos, left, top, right, bottom,
+      west: (left - x) / (scale * cos), east: (right - x) / (scale * cos), north: (y - top) / scale, south: (y - bottom) / scale,
+    };
+  }
+
+  /** true si la vista sale de lo que cubre el mapa de América: hace falta el mapa del mundo */
+  showsBeyondAmericas({ west, east, north, south }) {
     const { americas } = WORLD;
     return west < americas.minLon || east > americas.maxLon || north > americas.maxLat || south < americas.minLat;
   }
@@ -911,7 +916,6 @@ export class SeismicMonitorEngine {
       this.panX += dx;
       this.panY += dy;
       this.clampPan();
-      this.mapCacheDirty = true;
       this.lastMouseX = e.clientX;
       this.lastMouseY = e.clientY;
     });
@@ -966,7 +970,6 @@ export class SeismicMonitorEngine {
         this.panX += dx;
         this.panY += dy;
         this.clampPan();
-        this.mapCacheDirty = true;
         this.lastMouseX = e.touches[0].clientX;
         this.lastMouseY = e.touches[0].clientY;
       } else if (e.touches.length === 2 && this.pinchDist) {
@@ -1987,7 +1990,7 @@ export class SeismicMonitorEngine {
     for (const st of this.stations) {
       if (!st.autoZoomActiveAt || now - st.autoZoomActiveAt > 3000) continue;
       if (typeof st.lat !== 'number' || typeof st.lon !== 'number') continue;
-      if (!SeismicMonitorEngine.isAutoZoomAllowed(st, this.state.activeEvents)) continue;
+      if (!SeismicMonitorEngine.isAutoZoomAllowed(st, this.state.activeEvents) || this.ignoresShaking(st, now)) continue;
       if (!best || st.pga > best.pga) best = st;
     }
 
@@ -2037,7 +2040,6 @@ export class SeismicMonitorEngine {
     this.panY = startPanY + (targetPanY - startPanY) * t;
     this.zoom = startZoom + (targetZoom - startZoom) * t;
     this.clampPan();
-    this.mapCacheDirty = true;
 
     if (progress >= 1.0) {
       this.cameraAnim = null;
@@ -2620,16 +2622,8 @@ export class SeismicMonitorEngine {
 
     this.updateShakeMap(performance.now());
 
-    // 1. Renderizar capa cartográfica base desde el canvas offscreen (Caché ultrarrápida: ~0.1ms)
-    if (this.mapCacheDirty) {
-      this.updateMapCache();
-    }
-    ctx.drawImage(this.mapCacheCanvas, 0, 0);
-
-    // 1.1. Costas con alerta de tsunami: aparecen y desaparecen, encendidas el doble que la X del epicentro
-    if (this.tsunamiCoasts.length > 0 && this.tsunamiLayer?.width > 0 && isTsunamiBlinkVisible()) {
-      ctx.drawImage(this.tsunamiLayer, 0, 0, w, h);
-    }
+    // 1. Mapa base y costas con alerta de tsunami
+    this.renderMap(ctx, w, h, performance.now());
 
     // 1.5. Cajas Delimitadoras de Alerta Sísmica (Bounding Boxes / Polígonos de Sectorización)
     // Parpadean intensamente en fase preliminar/alerta y desaparecen al confirmarse
@@ -2664,109 +2658,100 @@ export class SeismicMonitorEngine {
     }
   }
 
-  updateMapCache() {
-    this.mapCacheCanvas.width = this.width;
-    this.mapCacheCanvas.height = this.height;
-    const mctx = this.mapCacheCtx;
-    const w = this.width;
-    const h = this.height;
+  /** Coloca la imagen del mapa donde va en la vista y, encima, las costas con alerta de tsunami */
+  renderMap(ctx, w, h, now) {
+    const view = this.mapView(w, h);
+    if (this.needsMapRedraw(view, now)) this.updateMapCache(w, h);
+    const { x, y, scale, left, top, pixelRatio } = this.mapCacheView;
+    const stretch = view.scale / scale;
+    // En píxeles enteros de la pantalla, para que las líneas no pierdan nitidez al mover el mapa
+    const dpr = window.devicePixelRatio || 1;
+    const snap = (value) => Math.round(value * dpr) / dpr;
+    const place = (layer) => ctx.drawImage(layer, snap(view.x + (left - x) * stretch), snap(view.y + (top - y) * stretch),
+      (layer.width / pixelRatio) * stretch, (layer.height / pixelRatio) * stretch);
+    place(this.mapCacheCanvas);
+    // Aparecen y desaparecen, encendidas el doble que la X del epicentro
+    if (this.tsunamiCoasts.length > 0 && this.tsunamiLayer?.width > 0 && isTsunamiBlinkVisible()) place(this.tsunamiLayer);
+  }
 
-    // Fondo del Océano (Estilo JQuake nocturno: #0e141e)
-    mctx.fillStyle = "#0e141e";
-    mctx.fillRect(0, 0, w, h);
+  /**
+   * true si ya no sirve la imagen del mapa: cambió lo que muestra, la vista se salió de ella, el zoom cambió mucho o el
+   * mapa se quedó quieto en otro lugar
+   */
+  needsMapRedraw(view, now) {
+    const differs = (other) => !other || other.x !== view.x || other.y !== view.y || other.scale !== view.scale;
+    if (differs(this.lastMapView)) this.mapMovedAt = now;
+    this.lastMapView = view;
 
-    // Capa de tierra y estados
-    this.renderMapBase(mctx, w, h);
-    this.updateTsunamiLayer(w, h);
+    const drawn = this.mapCacheView;
+    if (this.mapCacheDirty || !drawn) return true;
+    const stretch = view.scale / drawn.scale;
+    if (Math.max(stretch, 1 / stretch) > MAP_CACHE.maxStretch) return true;
+    if (view.west < drawn.west || view.east > drawn.east || view.north > drawn.north || view.south < drawn.south) return true;
+    return differs(drawn) && now - this.mapMovedAt >= MAP_CACHE.settleMs;
+  }
+
+  updateMapCache(w, h) {
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, MAP_CACHE.maxPixelRatio);
+    const margin = (size) => Math.ceil(size * MAP_CACHE.margin * pixelRatio) / pixelRatio;
+    const view = this.mapView(w, h, margin(w), margin(h));
+    const prepare = (canvas) => {
+      const width = Math.max(1, Math.ceil((view.right - view.left) * pixelRatio));
+      const height = Math.max(1, Math.ceil((view.bottom - view.top) * pixelRatio));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, -view.left * pixelRatio, -view.top * pixelRatio);
+      return ctx;
+    };
+    this.renderMapBase(prepare(this.mapCacheCanvas), w, h, view);
+    // Las costas con alerta de tsunami van en su propia capa para poder parpadear
+    if (this.tsunamiCoasts.length > 0) {
+      this.tsunamiLayer ??= document.createElement('canvas');
+      const ctx = prepare(this.tsunamiLayer);
+      ctx.clearRect(view.left, view.top, view.right - view.left, view.bottom - view.top);
+      this.renderTsunamiCoasts(ctx, w, h);
+    } else if (this.tsunamiLayer) {
+      this.tsunamiLayer.width = 0; // sin alertas se libera su memoria
+    }
+    this.mapCacheView = { ...view, pixelRatio };
     this.mapCacheDirty = false;
   }
 
-  /** Las costas con alerta de tsunami van en su propia capa (a la resolución de la pantalla) para poder parpadear */
-  updateTsunamiLayer(w, h) {
-    if (this.tsunamiCoasts.length === 0) {
-      // Sin alertas se libera la memoria de la capa
-      if (this.tsunamiLayer) this.tsunamiLayer.width = 0;
-      return;
-    }
-    const dpr = window.devicePixelRatio || 1;
-    if (!this.tsunamiLayer) this.tsunamiLayer = document.createElement('canvas');
-    this.tsunamiLayer.width = Math.max(1, Math.round(w * dpr));
-    this.tsunamiLayer.height = Math.max(1, Math.round(h * dpr));
-    const ctx = this.tsunamiLayer.getContext('2d');
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    this.renderTsunamiCoasts(ctx, w, h);
-  }
-
-  renderMapBase(ctx, w, h) {
+  /** Dibuja el mapa base en toda la vista `view`, que abarca más que el lienzo de `w` por `h` */
+  renderMapBase(ctx, w, h, view) {
+    const { colors } = this.mapLayers;
     ctx.save();
-
-    const landFill = LAND_COLOR; // Verde oliva oscuro
-    const stateStroke = "rgba(180, 205, 190, 0.40)"; // Líneas de frontera y estados
+    this.mapLayers.drawSea(ctx, view, this.mapView(w, h));
 
     if (this.activeMapRegion === 'japan') {
-      // Cobertura cartográfica de Japón (Tohoku, Kanto, etc.)
+      // Cobertura cartográfica de Japón (Tohoku, Kanto, etc.); se descarga la primera vez que se ve
       if (this.maps.japan) {
-        ctx.fillStyle = landFill;
-        ctx.strokeStyle = stateStroke;
-        ctx.lineWidth = 0.85;
+        ctx.fillStyle = colors.land;
+        ctx.strokeStyle = colors.line;
+        ctx.lineWidth = this.mapLayers.lineWidth(view);
+        ctx.lineJoin = 'round';
         this.renderFeatureCollection(ctx, this.maps.japan, w, h);
+      } else {
+        this.loadMap('japan', '/desing/map/jp.json');
       }
     } else {
-      // -1. Resto del mundo: solo con un sismo de otro país; se descarga la primera vez que la vista sale de América
+      // Resto del mundo: solo con un sismo de otro país; se descarga la primera vez que la vista sale de América
       if (this.isInternationalView()) {
         if (this.maps.world) {
-          ctx.fillStyle = "#222c24";
-          ctx.strokeStyle = "rgba(150, 180, 165, 0.25)";
+          ctx.fillStyle = colors.nearLand;
+          ctx.strokeStyle = colors.nearLine;
           ctx.lineWidth = 0.75;
           this.renderWorldLayer(ctx, w, h);
-        } else if (this.showsBeyondAmericas(w, h)) {
+        } else if (this.showsBeyondAmericas(view)) {
           this.loadWorldMap();
         }
       }
-
-      // 0. Continente Americano Completo (Norte, Centro, Sudamérica y Caribe)
-      if (this.maps.america && this.maps.america.features) {
-        ctx.fillStyle = "#222c24";
-        ctx.strokeStyle = "rgba(150, 180, 165, 0.25)";
-        ctx.lineWidth = 0.75;
-        this.renderFeatureCollection(ctx, this.maps.america, w, h);
-      }
-
-      // 1. Estados Unidos
-      if (this.maps.usa && this.maps.usa.features) {
-        ctx.fillStyle = "#202a22";
-        ctx.strokeStyle = "rgba(160, 185, 170, 0.20)";
-        ctx.lineWidth = 0.75;
-        this.renderFeatureCollection(ctx, this.maps.usa, w, h);
-      }
-
-      // 2. Centroamérica
-      if (this.maps.centroamerica && this.maps.centroamerica.features) {
-        ctx.fillStyle = landFill;
-        ctx.strokeStyle = stateStroke;
-        ctx.lineWidth = 0.8;
-        this.renderFeatureCollection(ctx, this.maps.centroamerica, w, h);
-      }
-
-      // 3. Cuba / Caribe
-      if (this.maps.cuba && this.maps.cuba.features) {
-        ctx.fillStyle = landFill;
-        ctx.strokeStyle = stateStroke;
-        ctx.lineWidth = 0.8;
-        this.renderFeatureCollection(ctx, this.maps.cuba, w, h);
-      }
-
-      // 4. República Mexicana (División Estatal Principal)
-      if (this.maps.mexico && this.maps.mexico.features) {
-        ctx.fillStyle = landFill;
-        ctx.strokeStyle = stateStroke;
-        ctx.lineWidth = 0.95;
-        this.renderFeatureCollection(ctx, this.maps.mexico, w, h);
-      }
-
-      // 5. Intensidades del sismo en curso, solo en tierra y debajo de las fronteras
-      if (this.shakeHexes?.hexes.length) this.renderShakeMap(ctx, w, h);
+      this.mapLayers.drawLand(ctx, view);
+      // Intensidades del sismo en curso, solo en tierra y debajo de los estados y las fronteras
+      const shaking = this.shakeHexes?.hexes.length > 0;
+      if (shaking) this.renderShakeMap(ctx, w, h, view);
+      this.mapLayers.drawLines(ctx, view, shaking);
     }
 
     ctx.restore();
@@ -2800,12 +2785,9 @@ export class SeismicMonitorEngine {
   }
 
   updateTsunamiCoasts() {
-    if (this.tsunamiAlerts.length > 0 && !this.coastlineFinder && this.maps.mexico && this.maps.america) {
-      this.coastlineFinder = new CoastlineFinder(this.maps.mexico, this.maps.america);
-    }
     // Los niveles más peligrosos se dibujan al final, encima de los demás
-    this.tsunamiCoasts = !this.coastlineFinder ? [] : this.tsunamiAlerts
-      .flatMap((alert) => alert.areas.map((area) => ({ level: area.level, lines: this.coastlineFinder.find(area, alert.coast) })))
+    this.tsunamiCoasts = this.tsunamiAlerts
+      .flatMap((alert) => alert.areas.map((area) => ({ level: area.level, lines: this.mapLayers.coastOf(area, alert.coast) })))
       .sort((a, b) => tsunamiRank(a.level) - tsunamiRank(b.level));
     this.mapCacheDirty = true;
   }
@@ -3026,31 +3008,9 @@ export class SeismicMonitorEngine {
     this.mapCacheDirty = true;
   }
 
-  /** Dibuja los hexágonos recortados a México y Centroamérica, y encima las fronteras de los estados */
-  renderShakeMap(ctx, w, h) {
+  /** Dibuja los hexágonos recortados a la tierra de México y Centroamérica */
+  renderShakeMap(ctx, w, h, view) {
     const { radiusDeg, hexes } = this.shakeHexes;
-    const land = [
-      ...(this.maps.mexico?.features || []),
-      ...(this.maps.america?.features || []).filter((f) => SHAKE_MAP.countries.has(f.properties?.name)),
-    ];
-    const tracePath = () => {
-      ctx.beginPath();
-      for (const feature of land) {
-        const geom = feature.geometry || feature;
-        const polygons = geom?.type === 'Polygon' ? [geom.coordinates] : geom?.type === 'MultiPolygon' ? geom.coordinates : [];
-        for (const rings of polygons) {
-          for (const ring of rings) {
-            if (!ring || ring.length < 3) continue;
-            ring.forEach(([lon, lat], i) => {
-              const pt = this.geoToCanvas(lon, lat, w, h);
-              if (i === 0) ctx.moveTo(pt.x, pt.y);
-              else ctx.lineTo(pt.x, pt.y);
-            });
-            ctx.closePath();
-          }
-        }
-      }
-    };
     // Radio en pantalla: la proyección es uniforme, así que basta medirlo en vertical
     const origin = this.geoToCanvas(-100, 20, w, h);
     // Medio píxel de más para que no se vea ninguna línea entre hexágonos vecinos
@@ -3066,29 +3026,24 @@ export class SeismicMonitorEngine {
     }
 
     ctx.save();
-    tracePath();
-    ctx.clip();
+    if (!this.mapLayers.clipToLand(ctx, view)) {
+      ctx.restore();
+      return;
+    }
     // De menor a mayor intensidad: donde se tocan, queda encima la mayor
     for (const [level, group] of [...byLevel].sort((x, y) => x[0] - y[0])) {
-      const [r, g, b] = mixRgb(getIntensityTheme(level).bg, LAND_COLOR, SHAKE_MAP.opacity);
+      const [r, g, b] = mixRgb(getIntensityTheme(level).bg, this.mapLayers.colors.land, SHAKE_MAP.opacity);
       ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
       ctx.beginPath();
       for (const hex of group) {
         const { x, y } = this.geoToCanvas(hex.lon, hex.lat, w, h);
-        if (x < -radiusPx || y < -radiusPx || x > w + radiusPx || y > h + radiusPx) continue;
+        if (x < view.left - radiusPx || y < view.top - radiusPx || x > view.right + radiusPx || y > view.bottom + radiusPx) continue;
         ctx.moveTo(x + corners[0][0], y + corners[0][1]);
         for (let k = 1; k < 6; k++) ctx.lineTo(x + corners[k][0], y + corners[k][1]);
         ctx.closePath();
       }
       ctx.fill();
     }
-    ctx.restore();
-
-    ctx.save();
-    tracePath();
-    ctx.strokeStyle = SHAKE_MAP.stroke;
-    ctx.lineWidth = 0.95;
-    ctx.stroke();
     ctx.restore();
   }
 
@@ -4178,6 +4133,14 @@ export class SeismicMonitorEngine {
   }
 
   /**
+   * true si la sacudida de la estación no abre el panel ni mueve el mapa: así está elegido en Ajustes y no hay un sismo
+   * detectado, ni uno que el servidor ya esté ubicando y la haya alcanzado
+   */
+  ignoresShaking(station, now = performance.now()) {
+    return Boolean(this.ignoreLoneShaking) && !this.state.activeEvent && !this.isCorroboratedMotion(station, now);
+  }
+
+  /**
    * Anota la sacudida de una estación. Devuelve su movimiento si merece un pulso: la primera estación, o la que
    * supera la intensidad que ya había alcanzado cualquier otra de ese mismo movimiento. Si no, null.
    */
@@ -4496,7 +4459,7 @@ export class SeismicMonitorEngine {
       }
     }
     // Sin sismo en curso, una estación que solo vibra con su ruido de siempre no lleva anillo
-    if (!isSim && !isRealQuake && st.shaking === false) return;
+    if (!isSim && !isRealQuake && (st.shaking === false || this.ignoresShaking(st, now))) return;
     const currentPga = Number(isSim && st.simPga !== undefined ? st.simPga : (st.pga !== undefined ? st.pga : (st.acceleration || 0)));
     const currentInt = Number(isSim && st.simInt !== undefined ? st.simInt : (st.int !== undefined ? st.int : (st.intensity || 0)));
     const isStTriggered = Boolean(isSim ? st.simStaltaTriggered : (st.triggered || st.staltaTriggered));
@@ -4991,7 +4954,7 @@ export class SeismicMonitorEngine {
       this.stationUIMutedUntil.clear();
     }
 
-    const abnormalStations = this.stations.filter((s) => {
+    const shakingStations = this.stations.filter((s) => {
       if (SeismicMonitorEngine.isRaspberryShake(s)) return false;
       const stKey = (s.code || s.id || '').toUpperCase();
 
@@ -5098,6 +5061,7 @@ export class SeismicMonitorEngine {
         return false;
       }
     });
+    const abnormalStations = shakingStations.filter((s) => !this.ignoresShaking(s, nowTime));
 
     return {
       mode: this.state.mode,

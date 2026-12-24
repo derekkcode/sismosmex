@@ -244,6 +244,27 @@ que cambian con ellos; los datos son inventados y llevan la etiqueta «Ejemplo»
 Un sismo, una alerta de tsunami o un simulacro nacional las quitan para no tapar el monitor. Tampoco salen cuando la
 página se recarga sola por una versión nueva.
 
+## Mapa
+
+El mapa lleva el relieve del mar, la tierra en gris verdoso, las costas y los estados con línea gruesa y, más delgados,
+los distritos de México y los departamentos de Centroamérica (`desing/scripts/map-layers.js`). Los hexágonos de un sismo
+van debajo de los estados. Tres archivos de `desing/map` lo forman:
+
+| Archivo | Contenido | Origen |
+| --- | --- | --- |
+| `geography.json` | Costas, fronteras, estados, distritos y lagos | Marco Geoestadístico del INEGI (municipios), distritos de la Secretaría de Agricultura y Natural Earth |
+| `sea-floor.webp` | Relieve del mar alrededor de México | ETOPO 2022 de la NOAA |
+| `sea-floor-world.webp` | Relieve del mar del mundo; solo se descarga si se ve | ETOPO 2022 de la NOAA |
+
+`python scripts/build-map.py CARPETA_DE_DESCARGAS desing/map` los vuelve a armar; al inicio del script está de dónde se
+descarga cada dato.
+
+El motor guarda el mapa ya dibujado en una imagen un poco más grande que la pantalla y solo la mueve o la estira; la
+vuelve a dibujar cuando cambia lo que muestra o cuando el mapa se queda quieto en otro lugar (`updateMapCache`).
+
+**Ajustes > Mapa y escalas > Mapa clásico** regresa al mapa anterior (`map-classic.js`), que descarga sus propios archivos
+solo si se elige. La imagen de los reportes de WhatsApp y Discord usa ese mapa.
+
 ## Vista de teléfono y Ajustes
 
 En pantallas de hasta 600 px de ancho el monitor usa la vista de teléfono (`desing/styles/mobile.css`): el mapa arriba, un
@@ -253,6 +274,14 @@ usan la vista de computadora. Son los mismos elementos en las dos vistas; el anc
 
 El panel de Ajustes es igual en las dos (`desing/styles/settings.css`). La leyenda del mapa se recuerda por separado: en
 la computadora empieza abierta y en el teléfono se abre con el botón de colores.
+
+**Ajustes > Sacudidas > Ignorar sacudidas sin reportes** está activado al inicio. Una estación que se sacude sola casi
+siempre registra ruido cercano: mientras no haya un sismo detectado, ni un candidato con epicentro cuya onda ya la haya
+alcanzado, no sale en Tiempo Real, el zoom automático no la sigue y no lleva anillo naranja (`ignoresShaking` en
+`monitor-engine.js`). Su punto en el mapa sí cambia de color. Al desactivarlo se muestra toda estación que pase de
+0.7 gal durante 3 s.
+
+Los colores de la interfaz están al inicio de `desing/styles/monitor.css`.
 
 ## Pruebas
 

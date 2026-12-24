@@ -231,6 +231,15 @@
             </div>
             <div class="panel-column">
               <section class="settings-section">
+                <h3 class="panel-card-head" data-i18n="settings.shaking">Sacudidas</h3>
+                <label class="settings-row settings-toggle-row">
+                  <span data-i18n="settings.ignoreLoneShaking">Ignorar sacudidas sin reportes</span>
+                  <input type="checkbox" id="settingsIgnoreLoneShaking" class="settings-checkbox">
+                </label>
+                <p class="settings-hint" data-i18n="settings.ignoreLoneShakingHint">Si una estación se sacude y no hay un sismo detectado, el panel no se abre solo y el mapa no se mueve. Su punto en el mapa sí cambia de color.</p>
+              </section>
+
+              <section class="settings-section">
                 <h3 class="panel-card-head" data-i18n="settings.legend">Leyenda del mapa</h3>
                 <label class="settings-row settings-toggle-row">
                   <span data-i18n="settings.legendVisible">Mostrar leyenda</span>
@@ -244,7 +253,12 @@
                   <span data-i18n="settings.autoZoom">Zoom automático</span>
                   <input type="checkbox" id="settingsAutoZoom" class="settings-checkbox">
                 </label>
-                <p class="settings-hint" data-i18n="settings.autoZoomHint">Acerca el mapa a la estación con mayor aceleración anormal y regresa a la vista normal cuando no hay actividad.</p>
+                <p class="settings-hint" data-i18n="settings.autoZoomHint">Acerca el mapa a donde hay movimiento y regresa a la vista normal cuando no hay actividad.</p>
+                <label class="settings-row settings-toggle-row">
+                  <span data-i18n="settings.classicMap">Mapa clásico</span>
+                  <input type="checkbox" id="settingsClassicMap" class="settings-checkbox">
+                </label>
+                <p class="settings-hint" data-i18n="settings.classicMapHint">Regresa al mapa de antes: el mar de un solo color, límites delgados y sin los distritos de cada estado.</p>
                 <div class="settings-row settings-field">
                   <span data-i18n="settings.intensityScale">Escala de intensidad</span>
                   <select id="settingsIntensityScale" class="settings-select">
@@ -303,7 +317,7 @@
         <span class="tsunami-badge-dot" id="tsunamiBadgeDot" style="display: none;"></span>
         <span class="phone-only" data-i18n="mobile.nav.tsunami">Tsunami</span>
       </button>
-      <button class="vert-icon-btn" id="btnToggleNarrator" data-i18n-title="toolbar.narrator" title="Narrador Activo" style="display: none; color: #38bdf8;">
+      <button class="vert-icon-btn" id="btnToggleNarrator" data-i18n-title="toolbar.narrator" title="Narrador Activo" style="display: none; color: #32bcef;">
         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
           <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
           <path d="M19.07 4.93a10 10 0 0 1 0 14.14M15.54 8.46a5 5 0 0 1 0 7.07"></path>
@@ -487,7 +501,7 @@
 
         <!-- Footer -->
         <div class="dialog-footer">
-          <div style="font-size: 1.1rem; color: #64748b; display: flex; align-items: center; gap: 6px;">
+          <div style="font-size: 1.1rem; color: var(--text-blue); display: flex; align-items: center; gap: 6px;">
             <span class="seedlink-live-dot"></span>
             <span data-i18n="seedlink.footer">Flujo MiniSEED continuo en tiempo real (TCP Port 18000)</span>
           </div>
@@ -559,7 +573,7 @@
     import { openCommunity } from '/desing/scripts/community-ui.js';
     import { openGuide } from '/desing/scripts/guide-ui.js';
     import { applyTranslations, setLanguage, getLanguage, formatEventDate, t, localizedPlace } from '/desing/scripts/i18n.js';
-    import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize, PHONE_QUERY } from '/desing/scripts/display-settings.js';
+    import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, getClassicMapEnabled, setClassicMapEnabled, getIgnoreLoneShakingEnabled, setIgnoreLoneShakingEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize, PHONE_QUERY } from '/desing/scripts/display-settings.js';
 
     applySizes();
     const appRoot = document.getElementById('appRoot');
@@ -850,7 +864,8 @@
 
       // CONMUTACIÓN AUTOMÁTICA INTELIGENTE:
       // 1. Cuando INICIA una actividad nueva (transición de inactivo a activo), abre la sección de Actividad
-      if (isCurrentlyActive && !hadActivityBefore) {
+      // (si lo que cambió fue un ajuste, la persona se queda en Ajustes)
+      if (isCurrentlyActive && !hadActivityBefore && !rerender) {
         switchSidebarTab('activity');
       }
       // 2. Cuando FINALIZA toda la actividad (transición de activo a inactivo), si estaba en Actividad, regresa a Vista de Intensidades
@@ -947,7 +962,7 @@
           (savedEv.source && (savedEv.source.toLowerCase().includes('inter') || savedEv.source.toLowerCase().includes('usgs')))
         ));
         if (isInter) {
-          jEventSubtitle.innerHTML = `<span style="background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.5); padding: 2px 7px; border-radius: 4px; font-weight: 700; font-size: 1.1rem; display: inline-flex; align-items: center; gap: 4px;"><span>🌐</span> ${t('sidebar.international')}</span>`;
+          jEventSubtitle.innerHTML = `<span style="background: var(--panel-head); border: 1px solid var(--control); padding: 2px 7px; border-radius: 4px; font-weight: 700; font-size: 1.1rem; display: inline-flex; align-items: center; gap: 4px;"><span>🌐</span> ${t('sidebar.international')}</span>`;
         } else {
           jEventSubtitle.innerText = savedEv ? t('sidebar.occurred') : '';
         }
@@ -1026,7 +1041,7 @@
         if (isSpeaking) {
           btnToggleNarrator.style.display = 'flex';
           btnToggleNarrator.classList.add('active');
-          btnToggleNarrator.style.color = '#38bdf8';
+          btnToggleNarrator.style.color = '#32bcef';
           btnToggleNarrator.title = t('toolbar.narratorSpeaking');
           btnToggleNarrator.innerHTML = `
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1072,6 +1087,8 @@
     const settingsTestBtn = document.getElementById('btnSettingsTestVoice');
     const settingsLegendVisible = document.getElementById('settingsLegendVisible');
     const settingsAutoZoom = document.getElementById('settingsAutoZoom');
+    const settingsClassicMap = document.getElementById('settingsClassicMap');
+    const settingsIgnoreLoneShaking = document.getElementById('settingsIgnoreLoneShaking');
     const settingsIntensityScale = document.getElementById('settingsIntensityScale');
     const settingsRomanRow = document.getElementById('settingsRomanRow');
     const settingsRomanNumerals = document.getElementById('settingsRomanNumerals');
@@ -1148,6 +1165,8 @@
         settingsLegendVisible.checked = !legendEl.classList.contains('legend-hidden');
       }
       if (settingsAutoZoom) settingsAutoZoom.checked = getAutoZoomEnabled();
+      if (settingsClassicMap) settingsClassicMap.checked = getClassicMapEnabled();
+      if (settingsIgnoreLoneShaking) settingsIgnoreLoneShaking.checked = getIgnoreLoneShakingEnabled();
       if (settingsIntensityScale) settingsIntensityScale.value = getIntensityScale();
       if (settingsRomanNumerals) settingsRomanNumerals.checked = getRomanNumeralsEnabled();
       if (settingsRomanRow) settingsRomanRow.style.display = getIntensityScale() === 'mercalli' ? '' : 'none';
@@ -1158,6 +1177,8 @@
 
     settingsLanguage?.addEventListener('change', (e) => setLanguage(e.target.value));
     settingsAutoZoom?.addEventListener('change', (e) => setAutoZoomEnabled(e.target.checked));
+    settingsClassicMap?.addEventListener('change', (e) => setClassicMapEnabled(e.target.checked));
+    settingsIgnoreLoneShaking?.addEventListener('change', (e) => setIgnoreLoneShakingEnabled(e.target.checked));
     settingsIntensityScale?.addEventListener('change', (e) => setIntensityScale(e.target.value));
     settingsRomanNumerals?.addEventListener('change', (e) => setRomanNumeralsEnabled(e.target.checked));
     settingsHistorySource?.addEventListener('change', (e) => setHistorySource(e.target.value));
@@ -1196,7 +1217,7 @@
     window.addEventListener('sismosmex:displaysettingschange', () => {
       syncSettingsForm();
       renderMapLegend(legendEl);
-      if (lastEngineSnapshot) handleEngineStateChange(lastEngineSnapshot, { rerender: true });
+      if (lastEngineSnapshot) handleEngineStateChange(engine.getStateSnapshot(), { rerender: true });
       seedlinkUI.renderEarthquakeHistory();
     });
 

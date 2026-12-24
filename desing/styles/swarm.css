@@ -89,7 +89,7 @@
   min-height: 58px;
   padding: 4px 16px;
   border-radius: 12px;
-  background: #1f759c;
+  background: #2b8eb2;
   font-size: 1.45rem;
   font-weight: 600;
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -133,7 +133,7 @@
 .swarm-metrics .quake-bar {
   width: 12px;
   height: 26px;
-  background: #4b5160;
+  background: var(--icon-active);
 }
 
 /* Ondas P y S durante un sismo */
@@ -166,7 +166,7 @@
   width: calc(28px * max(1, var(--text-scale)));
   height: calc(28px * max(1, var(--text-scale)));
   border-radius: 7px;
-  color: #0b0f16;
+  color: var(--panel-bg);
   font-size: 1.6rem;
   font-style: normal;
   font-weight: 700;

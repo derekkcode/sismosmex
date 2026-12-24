@@ -26,7 +26,7 @@ import { reloadForUpdate } from './welcome.js';
 const phoneLayout = window.matchMedia(PHONE_QUERY);
 
 // Colores de las cifras del visor Swarm, los mismos de las barras de magnitud
-const SWARM_LEVEL_COLORS = { good: '#7ddc5c', warn: '#ffc928', bad: '#ff3b28', none: '#4b5160' };
+const SWARM_LEVEL_COLORS = { good: '#7ddc5c', warn: '#ffc928', bad: '#ff3b28', none: '#3f4a57' };
 
 const STATION_STATUS_KEYS = {
   'Recibiendo': 'seedlink.statusReceiving',
@@ -477,7 +477,7 @@ export class SeedLinkUIManager {
       if (elAccel) elAccel.innerText = accelStr;
       if (elBar) {
         const barWidth = hasData ? Math.min(100, Math.max(3, (accel / 2.0) * 100)) : 0;
-        const barColor = accel > 5.0 ? '#dc2626' : accel > 1.0 ? '#f97316' : accel > 0.1 ? '#eab308' : '#38bdf8';
+        const barColor = accel > 5.0 ? '#dc2626' : accel > 1.0 ? '#f97316' : accel > 0.1 ? '#efdd38' : '#32bcef';
         elBar.style.width = `${barWidth}%`;
         elBar.style.background = barColor;
       }
@@ -937,7 +937,7 @@ export class SeedLinkUIManager {
 
       // Ancho visual de la barra de aceleración (0 a 5 gal mapeado a 0-100%)
       const barWidth = hasData ? Math.min(100, Math.max(3, (accel / 2.0) * 100)) : 0;
-      const barColor = accel > 5.0 ? '#dc2626' : accel > 1.0 ? '#f97316' : accel > 0.1 ? '#eab308' : '#38bdf8';
+      const barColor = accel > 5.0 ? '#dc2626' : accel > 1.0 ? '#f97316' : accel > 0.1 ? '#efdd38' : '#32bcef';
 
       html += `
         <tr class="station-row ${st.triggered ? 'row-triggered' : ''}" id="row-station-${st.code}" data-code="${st.code}">
@@ -1033,7 +1033,7 @@ export class SeedLinkUIManager {
     if (elAccel) elAccel.innerText = accelStr;
     if (elBar) {
       const barWidth = hasData ? Math.min(100, Math.max(3, (accel / 2.0) * 100)) : 0;
-      const barColor = accel > 5.0 ? '#dc2626' : accel > 1.0 ? '#f97316' : accel > 0.1 ? '#eab308' : '#38bdf8';
+      const barColor = accel > 5.0 ? '#dc2626' : accel > 1.0 ? '#f97316' : accel > 0.1 ? '#efdd38' : '#32bcef';
       elBar.style.width = `${barWidth}%`;
       elBar.style.background = barColor;
     }
@@ -1108,19 +1108,19 @@ export class SeedLinkUIManager {
               <span>${s.name}</span>
             </div>
           </td>
-          <td style="color: #38bdf8; font-weight: 600; font-size: 1.1rem;">
-            <span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.25); border-radius: 4px; padding: 2px 6px;">
+          <td style="color: #32bcef; font-weight: 600; font-size: 1.1rem;">
+            <span style="display: inline-flex; align-items: center; gap: 4px; background: rgba(50, 188, 239, 0.12); border: 1px solid rgba(50, 188, 239, 0.3); border-radius: 4px; padding: 2px 6px;">
               ${t('seedlink.privateLink')}
             </span>
           </td>
-          <td style="color: #cbd5e1;">${s.port || 18000}</td>
-          <td style="color: #eab308; font-weight: 700;">${s.timeoutSec || 20}s</td>
+          <td style="color: #d5e0f5;">${s.port || 18000}</td>
+          <td style="color: #efdd38; font-weight: 700;">${s.timeoutSec || 20}s</td>
           <td>
             <span class="server-status-pill ${statusClass}" id="srv-status-${s.id}">
               ${statusText}
             </span>
           </td>
-          <td style="font-size: 1.1rem; color: ${isPrimary ? '#38bdf8' : '#94a3b8'};" id="srv-telem-${s.id}">
+          <td style="font-size: 1.1rem; color: ${isPrimary ? '#32bcef' : 'var(--text-blue)'};" id="srv-telem-${s.id}">
             ${(s.packetsReceived || 0).toLocaleString()} pkts • ${s.bitrateKbps || 0} kbps
           </td>
         </tr>`;
@@ -1711,10 +1711,10 @@ export class SeedLinkUIManager {
       bottom: calc(var(--nav-height, 0px) + 24px);
       left: 50%;
       transform: translateX(-50%);
-      background: rgba(15, 23, 42, 0.95);
+      background: var(--panel-card);
       border: 1px solid rgba(245, 158, 11, 0.45);
       box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
-      color: #f1f5f9;
+      color: #ffffff;
       padding: 10px 18px;
       border-radius: 8px;
       font-size: 1.3rem;
@@ -1729,8 +1729,8 @@ export class SeedLinkUIManager {
       <span style="display:inline-flex; align-items:center; justify-content:center; width:22px; height:22px; border-radius:50%; background:rgba(245, 158, 11, 0.2); color:#fbbf24; font-weight:bold; font-size: 1.2rem;">✕</span>
       <div>
         <strong style="color: #fbbf24;">${t('seedlink.discarded')}</strong>
-        ${displayId ? `<span style="font-size: 1rem; color: #94a3b8; margin-left: 6px;">#${displayId}</span>` : ''}
-        <div style="font-size: 1.1rem; color: #cbd5e1; margin-top: 2px;">${message}</div>
+        ${displayId ? `<span style="font-size: 1rem; color: var(--text-blue); margin-left: 6px;">#${displayId}</span>` : ''}
+        <div style="font-size: 1.1rem; color: #d5e0f5; margin-top: 2px;">${message}</div>
       </div>
     `;
     document.body.appendChild(toast);
@@ -1993,9 +1993,9 @@ export class SeedLinkUIManager {
 
     const toast = document.createElement('div');
     toast.style.cssText = `
-      background: rgba(15, 23, 42, 0.95);
-      border: 1px solid #06b6d4;
-      box-shadow: 0 8px 24px rgba(6, 182, 212, 0.25);
+      background: var(--panel-card);
+      border: 1px solid var(--control);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
       border-radius: 8px;
       padding: 10px 16px;
       display: flex;
@@ -2010,16 +2010,16 @@ export class SeedLinkUIManager {
     `;
 
     toast.innerHTML = `
-      <div style="width: 32px; height: 32px; border-radius: 6px; background: rgba(6, 182, 212, 0.2); display: flex; align-items: center; justify-content: center; font-size: 1.6rem; flex-shrink: 0;">
+      <div style="width: 32px; height: 32px; border-radius: 6px; background: var(--panel-head); display: flex; align-items: center; justify-content: center; font-size: 1.6rem; flex-shrink: 0;">
         📡
       </div>
       <div style="display: flex; flex-direction: column; gap: 2px;">
         <div style="display: flex; align-items: center; gap: 6px;">
-          <span style="font-weight: 700; color: #38bdf8; letter-spacing: 0.5px;">[SismosMP]</span>
-          <span style="background: #0284c7; color: #fff; font-size: 1rem; font-weight: 800; padding: 1px 6px; border-radius: 3px;">${code}</span>
-          <span style="font-size: 1rem; color: #94a3b8; margin-left: auto;">${timeStr}</span>
+          <span style="font-weight: 700; color: var(--map-icon); letter-spacing: 0.5px;">[SismosMP]</span>
+          <span style="background: var(--control-on); color: #fff; font-size: 1rem; font-weight: 800; padding: 1px 6px; border-radius: 3px;">${code}</span>
+          <span style="font-size: 1rem; color: var(--text-blue); margin-left: auto;">${timeStr}</span>
         </div>
-        <div style="font-size: 1.2rem; color: #e2e8f0; font-weight: 500;">
+        <div style="font-size: 1.2rem; font-weight: 500;">
           ${message}
         </div>
       </div>

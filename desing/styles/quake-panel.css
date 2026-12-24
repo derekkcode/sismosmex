@@ -3,17 +3,6 @@
    Sismo en curso, sacudida detectada, último sismo e historial
    ========================================================================== */
 
-:root {
-  --panel-bg: #0b0f16;
-  --panel-card: #1c2941;
-  --panel-head: #30466f;
-}
-
-.monitor-sidebar {
-  background-color: var(--panel-bg);
-  border-right: none;
-}
-
 /* Tarjetas ---------------------------------------------------------------- */
 
 .quake-card,
@@ -119,7 +108,7 @@
   min-height: 84px;
   padding: 6px 10px;
   border-radius: 12px;
-  background: #1f759c;
+  background: #2b8eb2;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
   transition: background-color 0.2s ease, color 0.2s ease;
@@ -328,7 +317,7 @@
 
 .shaking-pga {
   flex-shrink: 0;
-  color: #9fb2d4;
+  color: var(--text-blue);
   font-size: 1.2rem;
 }
 
@@ -403,7 +392,7 @@
   align-items: center;
   gap: 8px;
   padding: 30px 16px;
-  color: #9fb2d4;
+  color: var(--text-blue);
   font-size: 1.25rem;
   text-align: center;
 }
@@ -540,7 +529,7 @@
   width: 36px;
   height: 36px;
   border-radius: 11px;
-  color: #a4a9b3;
+  color: var(--icon);
 }
 
 .vert-icon-btn:hover {
@@ -548,7 +537,7 @@
 }
 
 .vert-icon-btn.active {
-  background: #4b5160;
+  background: var(--icon-active);
   color: #ffffff;
 }
 
@@ -584,6 +573,7 @@
 
 .map-control-buttons {
   left: calc(var(--sidebar-width) + 11px);
+  gap: 0;
 }
 
 .map-control-btn {
@@ -594,4 +584,17 @@
   border-radius: 10px;
   font-size: 2.35rem;
   font-weight: 400;
+}
+
+/* Acercar y alejar van juntos; centrar, aparte */
+#btnZoomIn {
+  border-radius: 10px 10px 0 0;
+}
+
+#btnZoomOut {
+  border-radius: 0 0 10px 10px;
+}
+
+#btnRecenter {
+  margin-top: 10px;
 }

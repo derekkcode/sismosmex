@@ -143,7 +143,7 @@
   }
 
   .vert-icon-btn.active svg {
-    background: #414b5a;
+    background: var(--icon-active);
   }
 
   /* Solo aparece mientras habla el narrador; aquí movería las pestañas */
@@ -242,11 +242,10 @@
 
   .map-control-btn:hover {
     background: var(--panel-bg);
-    color: #ffffff;
   }
 
   .map-control-btn:active {
-    background: #2a3342;
+    background: var(--panel-head);
   }
 
   .map-control-btn svg {

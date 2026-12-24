@@ -67,13 +67,13 @@ function activityCopy() {
 
 /** Dónde está cada cosa en la foto del mapa (images/guia-mapa.webp), en % de su ancho y de su alto */
 const MAP_SPOTS = {
-  rest: [76.2, 28.7],
+  rest: [76.2, 28.8],
   number: [61.4, 50.9],
   ring: [67.7, 62.3],
-  zones: [78.5, 62.4],
-  epicenter: [46.5, 68.2],
-  p: [68.3, 77.7],
-  s: [49.2, 80.8],
+  zones: [76.2, 62.4],
+  epicenter: [46.7, 67.3],
+  p: [68.1, 76.6],
+  s: [49.3, 79.8],
 };
 const mapCopy = () => Object.entries(MAP_SPOTS)
   .map(([name, [x, y]]) => `<i class="guide-spot" data-spot="${name}" style="left: ${x}%; top: ${y}%;"></i>`)

@@ -25,7 +25,7 @@ const MIN_TOP_RATIO = 6;
 // La P lleva el mismo color que en el mapa
 export const PHASE_COLORS = { P: '#80d8ff', S: '#ff5a4d' };
 
-const COLORS = { background: '#0b0f16', grid: '#1c2941', baseline: '#30466f', text: '#9fb2d4', wave: '#7ddc5c', ratio: '#ffe600', threshold: '#ff5a4d' };
+const COLORS = { background: '#12151a', grid: '#1d2a41', baseline: '#31476d', text: '#9fb2d4', wave: '#7ddc5c', ratio: '#ffe600', threshold: '#ff5a4d' };
 
 export const clockTime = (ms) => new Date(ms).toLocaleTimeString(getLocale(), { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
 

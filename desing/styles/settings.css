@@ -5,10 +5,6 @@
    ========================================================================== */
 
 .settings-body {
-  --control: #7d96b5;
-  --control-bg: #33466e;
-  --control-on: #4a8cae;
-
   flex: 1;
   min-height: 0;
   display: flex;
@@ -50,7 +46,7 @@
 }
 
 .settings-hint {
-  color: #9fb2d4;
+  color: var(--text-blue);
   font-size: 0.85em;
   line-height: 1.35;
 }
@@ -72,7 +68,7 @@
   height: 2.1em;
   border: 0.16em solid var(--control);
   border-radius: 1.05em;
-  background: var(--control-bg);
+  background: var(--panel-head);
   color: inherit;
   font-size: inherit;
   cursor: pointer;
@@ -99,7 +95,7 @@
 }
 
 .settings-checkbox:checked::before {
-  background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%234a8cae' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 6.2 5.1 8l3.7-4'/%3E%3C/svg%3E") center / 100%;
+  background: #ffffff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12' fill='none' stroke='%23458eb2' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.2 6.2 5.1 8l3.7-4'/%3E%3C/svg%3E") center / 100%;
   transform: translateX(1.3em);
 }
 
@@ -155,7 +151,7 @@
   width: 100%;
   min-height: 2.6em;
   border: 0.16em solid var(--control);
-  background-color: var(--control-bg);
+  background-color: var(--panel-head);
   color: inherit;
   font-size: inherit;
   cursor: pointer;
@@ -164,7 +160,7 @@
 .settings-select {
   padding: 0.3em 2em 0.3em 0.7em;
   border-radius: 0.5em;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%237d96b5'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M0 0h10L5 6z' fill='%237d97b4'/%3E%3C/svg%3E");
   background-position: right 0.75em center;
   background-size: 0.8em auto;
   background-repeat: no-repeat;
@@ -192,12 +188,12 @@
 }
 
 .settings-btn:active:not(:disabled) {
-  background-color: #41587f;
+  background-color: var(--panel-hover);
 }
 
 @media (hover: hover) {
   .settings-select:hover,
   .settings-btn:hover:not(:disabled) {
-    background-color: #41587f;
+    background-color: var(--panel-hover);
   }
 }

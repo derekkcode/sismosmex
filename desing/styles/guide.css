@@ -5,7 +5,7 @@
    ========================================================================== */
 
 .guide-window {
-  --guide-bg: #0a0d13;
+  --guide-bg: var(--panel-bg);
   --guide-mark: #ffe04a;
 
   /* Abajo sobresale el botón; en pantallas bajas aprovecha casi todo el alto */
@@ -316,7 +316,7 @@
   flex-direction: column;
   gap: 9px;
   padding-top: 10px;
-  border-top: 1px solid #1e2d40;
+  border-top: 1px solid var(--panel-head);
 }
 
 .guide-key b {
@@ -411,7 +411,7 @@
 }
 
 .guide-next:hover {
-  background: #3e5a8d;
+  background: var(--panel-hover);
 }
 
 @media (max-height: 700px) and (min-width: 601px) {
@@ -548,14 +548,14 @@
     gap: 10px;
     height: auto;
     padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
-    border-top: 1px solid #1c2738;
+    border-top: 1px solid var(--panel-card);
   }
 
   .guide-prev {
     order: 1;
     min-height: 46px;
     margin: 0;
-    border: 1px solid #2b3d55;
+    border: 1px solid var(--control);
     border-radius: 12px;
     font-size: 1.6rem;
   }

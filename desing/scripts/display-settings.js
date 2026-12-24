@@ -6,13 +6,15 @@
  * █                                                     ▼  █      ▀█▀
  * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  */
-// Preferencias de visualización: tamaños, escala de intensidad y zoom automático.
+// Preferencias de visualización: tamaños, escala de intensidad, zoom automático, mapa clásico y sacudidas sin sismo.
 // Se guardan en localStorage y emiten 'sismosmex:displaysettingschange' al cambiar.
 // No importa i18n.js: el servidor también carga este archivo (por quake-colors.js) y ahí no hay document.
 
 const INTENSITY_SCALE_KEY = 'sismosmex_intensity_scale';
 const ROMAN_NUMERALS_KEY = 'sismosmex_roman_numerals';
 const AUTO_ZOOM_KEY = 'sismosmex_auto_zoom';
+const CLASSIC_MAP_KEY = 'sismosmex_classic_map';
+const IGNORE_LONE_SHAKING_KEY = 'sismosmex_ignore_lone_shaking';
 const HISTORY_SOURCE_KEY = 'sismosmex_history_source';
 export const DISPLAY_SETTINGS_EVENT = 'sismosmex:displaysettingschange';
 
@@ -130,6 +132,42 @@ export function setAutoZoomEnabled(enabled) {
     localStorage.setItem(AUTO_ZOOM_KEY, String(value));
   } catch (_) {}
   window.dispatchEvent(new CustomEvent(DISPLAY_SETTINGS_EVENT, { detail: { autoZoom: value } }));
+  return value;
+}
+
+/** true = el mapa de antes (map-classic.js); por defecto, el mapa con relieve (map-layers.js) */
+export function getClassicMapEnabled() {
+  try {
+    return localStorage.getItem(CLASSIC_MAP_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+export function setClassicMapEnabled(enabled) {
+  const value = Boolean(enabled);
+  try {
+    localStorage.setItem(CLASSIC_MAP_KEY, String(value));
+  } catch (_) {}
+  window.dispatchEvent(new CustomEvent(DISPLAY_SETTINGS_EVENT, { detail: { classicMap: value } }));
+  return value;
+}
+
+/** true (por defecto) = las estaciones que se sacuden sin un sismo detectado no abren el panel ni mueven el mapa */
+export function getIgnoreLoneShakingEnabled() {
+  try {
+    return localStorage.getItem(IGNORE_LONE_SHAKING_KEY) !== 'false';
+  } catch (_) {
+    return true;
+  }
+}
+
+export function setIgnoreLoneShakingEnabled(enabled) {
+  const value = Boolean(enabled);
+  try {
+    localStorage.setItem(IGNORE_LONE_SHAKING_KEY, String(value));
+  } catch (_) {}
+  window.dispatchEvent(new CustomEvent(DISPLAY_SETTINGS_EVENT, { detail: { ignoreLoneShaking: value } }));
   return value;
 }
 
