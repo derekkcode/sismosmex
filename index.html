@@ -240,6 +240,15 @@
               </section>
 
               <section class="settings-section">
+                <h3 class="panel-card-head" data-i18n="settings.connection">Conexión</h3>
+                <label class="settings-row settings-toggle-row">
+                  <span data-i18n="settings.showLatency">Mostrar latencia</span>
+                  <input type="checkbox" id="settingsShowLatency" class="settings-checkbox">
+                </label>
+                <p class="settings-hint" data-i18n="settings.showLatencyHint">Pasa la señal a la derecha, con los milisegundos que tarda el servidor en contestarte.</p>
+              </section>
+
+              <section class="settings-section">
                 <h3 class="panel-card-head" data-i18n="settings.legend">Leyenda del mapa</h3>
                 <label class="settings-row settings-toggle-row">
                   <span data-i18n="settings.legendVisible">Mostrar leyenda</span>
@@ -286,6 +295,10 @@
               </section>
             </div>
           </div>
+          <footer class="settings-footer">
+            <span><span data-i18n="mobile.onlineStations">Estaciones en línea</span>: <span id="telemetryStationCount">...</span></span>
+            <span id="monitorVersion"></span>
+          </footer>
         </div>
       </div>
 
@@ -334,22 +347,22 @@
     </nav>
 
     <!-- ====================================================================
-         3. RELOJ SUPERIOR FLOTANTE & TELEMETRÍA
+         3. RELOJ Y SEÑAL
+         Las rayitas van junto al reloj; si en Ajustes se elige mostrar la latencia, pasan con ella a la derecha
          ==================================================================== -->
     <div class="top-floating-header" id="topFloatingHeader">
       <div class="top-timestamp-pill" id="liveClockPill">
         <span id="clockText">2026/09/17 17:04:22</span>
         <!-- Ping al servidor (ping-signal.js) -->
-        <svg class="ping-signal" id="pingSignal" viewBox="0 0 16 12" aria-hidden="true">
+        <svg class="ping-signal" viewBox="0 0 16 12" aria-hidden="true">
           <rect y="8" width="4" height="4" rx="1" />
           <rect x="6" y="4" width="4" height="8" rx="1" />
           <rect x="12" width="4" height="12" rx="1" />
         </svg>
       </div>
-    </div>
-
-    <div class="top-right-telemetry" data-i18n-title="telemetry.activeStations" title="Estaciones activas en red">
-      <span id="telemetryStationCount">...</span>
+      <div class="top-timestamp-pill signal-pill">
+        <span class="signal-latency" id="signalLatency"></span>
+      </div>
     </div>
 
     <!-- ====================================================================
@@ -569,10 +582,11 @@
      * █                                                     ▼  █      ▀█▀
      * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
      */
+    import { version } from '/package.json';
     import { SeismicMonitorEngine } from '/desing/scripts/monitor-engine.js';
     import { SeedLinkUIManager } from '/desing/scripts/seedlink-ui.js';
-    import { monitorNow } from '/desing/scripts/sim-clock.js';
-    import { signalBars, watchPing } from '/desing/scripts/ping-signal.js';
+    import { clockNow, mexicoTime } from '/desing/scripts/mexico-clock.js';
+    import { currentPing, signalBars, watchPing } from '/desing/scripts/ping-signal.js';
     import { panelTheme, magnitudeColor, depthColor, quakeCardHtml, shakingCardHtml, shakingRegions, displayedMotion } from '/desing/scripts/quake-panel.js';
     import { TsunamiMonitor } from '/desing/scripts/tsunami-monitor.js';
     import { renderMapLegend } from '/desing/scripts/map-legend.js';
@@ -580,7 +594,7 @@
     import { openCommunity } from '/desing/scripts/community-ui.js';
     import { openGuide } from '/desing/scripts/guide-ui.js';
     import { applyTranslations, setLanguage, getLanguage, formatEventDate, t, localizedPlace } from '/desing/scripts/i18n.js';
-    import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, getClassicMapEnabled, setClassicMapEnabled, getIgnoreLoneShakingEnabled, setIgnoreLoneShakingEnabled, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize, PHONE_QUERY } from '/desing/scripts/display-settings.js';
+    import { getIntensityScale, setIntensityScale, getAutoZoomEnabled, setAutoZoomEnabled, getClassicMapEnabled, setClassicMapEnabled, getIgnoreLoneShakingEnabled, setIgnoreLoneShakingEnabled, getLatencyVisible, setLatencyVisible, formatIntensity, getRomanNumeralsEnabled, setRomanNumeralsEnabled, getHistorySource, setHistorySource, applySizes, getSize, setSize, PHONE_QUERY } from '/desing/scripts/display-settings.js';
 
     applySizes();
     const appRoot = document.getElementById('appRoot');
@@ -990,34 +1004,42 @@
       }
     }
 
-    // Reloj en tiempo real: sin conexión su texto se pone rojo y se apagan las rayitas del ping
+    // Reloj: la hora exacta de México o, en una simulación, la simulada. Sin conexión se detiene en la hora del último dato
+    const clockText = document.getElementById('clockText');
+    const isConnectionLost = () => seedlinkUI.connectionState === 'disconnected';
+    function updateLiveClock() {
+      const text = mexicoTime(isConnectionLost() ? seedlinkUI.lastMessageClock : clockNow());
+      if (clockText.textContent !== text) clockText.textContent = text;
+    }
+    function tickClock() {
+      updateLiveClock();
+      setTimeout(tickClock, 1000 - (clockNow() % 1000)); // justo al cambiar el segundo
+    }
+    tickClock();
+
+    // Señal: las rayitas van junto al reloj o, si en Ajustes se elige mostrar la latencia, con ella a la derecha
+    const clockHeader = document.getElementById('topFloatingHeader');
     const liveClockPill = document.getElementById('liveClockPill');
-    const pingSignal = document.getElementById('pingSignal');
-    let pingMs = null;
+    const signalLatency = document.getElementById('signalLatency');
+    signalLatency.before(liveClockPill.querySelector('.ping-signal').cloneNode(true)); // una en cada lugar, para la transición
+    const signals = clockHeader.querySelectorAll('.ping-signal');
+    const placeSignal = () => clockHeader.classList.toggle('shows-latency', getLatencyVisible());
+    let wasConnected = false;
     function renderConnection() {
-      const isLost = seedlinkUI.connectionState === 'disconnected';
-      const bars = isLost ? 0 : signalBars(pingMs);
-      pingSignal.dataset.bars = bars;
+      const isLost = isConnectionLost();
+      const ping = isLost ? null : currentPing();
+      const latency = `${ping === null ? '—' : Math.round(ping)} ms`;
+      wasConnected ||= !isLost;
+      updateLiveClock();
       liveClockPill.classList.toggle('conn-lost', isLost);
-      liveClockPill.title = t(isLost ? 'clock.connLost' : 'clock.connActive') + (bars > 0 ? ` · ${t('clock.ping', { ms: Math.round(pingMs) })}` : '');
+      for (const signal of signals) signal.dataset.bars = signalBars(ping); // con 0, las rayitas se mueven: busca la señal
+      signalLatency.textContent = isLost ? t(wasConnected ? 'signal.reconnecting' : 'signal.connecting') : latency;
+      clockHeader.title = isLost ? t('clock.connLost') : `${t('clock.connActive')} · ${t('signal.latency', { latency })}`;
     }
     seedlinkUI.onConnectionStatusChange = renderConnection;
-    watchPing((ms) => {
-      pingMs = ms;
-      renderConnection();
-    });
+    watchPing(renderConnection);
+    placeSignal();
     renderConnection();
-
-    // Durante una simulación el reloj marca la hora simulada (con fecha pasada, la de ese día)
-    function updateLiveClock() {
-      const now = new Date(monitorNow());
-      const pad = (n) => String(n).padStart(2, '0');
-      const dateStr = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
-      const clockEl = document.getElementById('clockText');
-      if (clockEl && clockEl.innerText !== dateStr) clockEl.innerText = dateStr;
-    }
-    updateLiveClock();
-    setInterval(updateLiveClock, 250);
 
     // Al entrar o salir de una simulación el reloj cambia de hora de inmediato
     seedlinkUI.onSimulationChange = () => {
@@ -1032,10 +1054,9 @@
 
     // En el teléfono suben junto con el panel, y se quitan cuando ya no caben debajo del reloj y de sus mensajes
     const mapControls = document.getElementById('mapControls');
-    const clockHeader = document.getElementById('topFloatingHeader');
     function fitMapControls() {
-      const isCovered = phoneLayout.matches && mapControls.getBoundingClientRect().top < clockHeader.lastElementChild.getBoundingClientRect().bottom;
-      mapControls.classList.toggle('is-covered', isCovered);
+      const headerBottom = Math.max(...[...clockHeader.children].map((el) => el.getBoundingClientRect().bottom));
+      mapControls.classList.toggle('is-covered', phoneLayout.matches && mapControls.getBoundingClientRect().top < headerBottom);
     }
     appRoot.addEventListener('scroll', fitMapControls, { passive: true });
     window.addEventListener('resize', fitMapControls);
@@ -1096,6 +1117,7 @@
     const settingsAutoZoom = document.getElementById('settingsAutoZoom');
     const settingsClassicMap = document.getElementById('settingsClassicMap');
     const settingsIgnoreLoneShaking = document.getElementById('settingsIgnoreLoneShaking');
+    const settingsShowLatency = document.getElementById('settingsShowLatency');
     const settingsIntensityScale = document.getElementById('settingsIntensityScale');
     const settingsRomanRow = document.getElementById('settingsRomanRow');
     const settingsRomanNumerals = document.getElementById('settingsRomanNumerals');
@@ -1174,6 +1196,7 @@
       if (settingsAutoZoom) settingsAutoZoom.checked = getAutoZoomEnabled();
       if (settingsClassicMap) settingsClassicMap.checked = getClassicMapEnabled();
       if (settingsIgnoreLoneShaking) settingsIgnoreLoneShaking.checked = getIgnoreLoneShakingEnabled();
+      if (settingsShowLatency) settingsShowLatency.checked = getLatencyVisible();
       if (settingsIntensityScale) settingsIntensityScale.value = getIntensityScale();
       if (settingsRomanNumerals) settingsRomanNumerals.checked = getRomanNumeralsEnabled();
       if (settingsRomanRow) settingsRomanRow.style.display = getIntensityScale() === 'mercalli' ? '' : 'none';
@@ -1186,6 +1209,7 @@
     settingsAutoZoom?.addEventListener('change', (e) => setAutoZoomEnabled(e.target.checked));
     settingsClassicMap?.addEventListener('change', (e) => setClassicMapEnabled(e.target.checked));
     settingsIgnoreLoneShaking?.addEventListener('change', (e) => setIgnoreLoneShakingEnabled(e.target.checked));
+    settingsShowLatency?.addEventListener('change', (e) => setLatencyVisible(e.target.checked));
     settingsIntensityScale?.addEventListener('change', (e) => setIntensityScale(e.target.value));
     settingsRomanNumerals?.addEventListener('change', (e) => setRomanNumeralsEnabled(e.target.checked));
     settingsHistorySource?.addEventListener('change', (e) => setHistorySource(e.target.value));
@@ -1197,6 +1221,8 @@
     document.getElementById('btnSettingsResetSize')?.addEventListener('click', () => {
       for (const name of ['ui', 'text']) setSize(name, 100);
     });
+
+    document.getElementById('monitorVersion').textContent = `v${version}`;
 
     document.getElementById('btnSettingsGuide')?.addEventListener('click', openGuide);
     document.getElementById('btnSettingsCommunity')?.addEventListener('click', () => openCommunity());
@@ -1215,6 +1241,7 @@
 
     window.addEventListener('sismosmex:languagechange', () => {
       syncSettingsForm();
+      renderConnection();
       renderMapLegend(legendEl);
       tsunami.render();
       if (lastEngineSnapshot) handleEngineStateChange(lastEngineSnapshot, { rerender: true });
@@ -1223,6 +1250,7 @@
 
     window.addEventListener('sismosmex:displaysettingschange', () => {
       syncSettingsForm();
+      placeSignal();
       renderMapLegend(legendEl);
       if (lastEngineSnapshot) handleEngineStateChange(engine.getStateSnapshot(), { rerender: true });
       seedlinkUI.renderEarthquakeHistory();

@@ -6,7 +6,7 @@
  * █                                                     ▼  █      ▀█▀
  * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  */
-// Preferencias de visualización: tamaños, escala de intensidad, zoom automático, mapa clásico y sacudidas sin sismo.
+// Preferencias de visualización: tamaños, escala de intensidad, zoom automático, mapa clásico, sacudidas sin sismo y latencia.
 // Se guardan en localStorage y emiten 'sismosmex:displaysettingschange' al cambiar.
 // No importa i18n.js: el servidor también carga este archivo (por quake-colors.js) y ahí no hay document.
 
@@ -15,6 +15,7 @@ const ROMAN_NUMERALS_KEY = 'sismosmex_roman_numerals';
 const AUTO_ZOOM_KEY = 'sismosmex_auto_zoom';
 const CLASSIC_MAP_KEY = 'sismosmex_classic_map';
 const IGNORE_LONE_SHAKING_KEY = 'sismosmex_ignore_lone_shaking';
+const LATENCY_KEY = 'sismosmex_show_latency';
 const HISTORY_SOURCE_KEY = 'sismosmex_history_source';
 export const DISPLAY_SETTINGS_EVENT = 'sismosmex:displaysettingschange';
 
@@ -168,6 +169,24 @@ export function setIgnoreLoneShakingEnabled(enabled) {
     localStorage.setItem(IGNORE_LONE_SHAKING_KEY, String(value));
   } catch (_) {}
   window.dispatchEvent(new CustomEvent(DISPLAY_SETTINGS_EVENT, { detail: { ignoreLoneShaking: value } }));
+  return value;
+}
+
+/** true = la señal lleva escritos los milisegundos que tarda el servidor en contestar; por defecto solo van las rayitas */
+export function getLatencyVisible() {
+  try {
+    return localStorage.getItem(LATENCY_KEY) === 'true';
+  } catch (_) {
+    return false;
+  }
+}
+
+export function setLatencyVisible(visible) {
+  const value = Boolean(visible);
+  try {
+    localStorage.setItem(LATENCY_KEY, String(value));
+  } catch (_) {}
+  window.dispatchEvent(new CustomEvent(DISPLAY_SETTINGS_EVENT, { detail: { latency: value } }));
   return value;
 }
 

@@ -163,32 +163,27 @@
   /* Reloj, avisos y botones del mapa ------------------------------------------ */
 
   /* Quedan sobre el mapa y debajo del panel */
-  .top-floating-header,
-  .top-right-telemetry {
+  .top-floating-header {
     position: fixed;
     z-index: 50;
-  }
-
-  .top-floating-header {
-    top: calc(11 * var(--u));
-    left: calc(10 * var(--u));
+    inset: calc(11 * var(--u)) calc(10 * var(--u)) auto;
+    column-gap: calc(5 * var(--u));
   }
 
   .top-timestamp-pill {
-    gap: calc(7 * var(--u));
+    --gap: calc(7 * var(--u));
     height: calc(38 * var(--u));
     padding: 0 calc(12 * var(--u));
     border-radius: calc(9 * var(--u));
     box-shadow: none;
-    /* Con letra o interfaz grandes, lo que quepa a lo ancho */
-    font-size: min(19.5 * var(--t), 100vw / var(--ui-scale) / 14.8);
+    /* Con letra o interfaz grandes, lo que quepa a lo ancho: el texto y las rayitas miden 10.7 veces la letra */
+    font-size: min(19.5 * var(--t), (100vw / var(--ui-scale) - 52 * var(--u)) / 10.7);
     letter-spacing: 0;
   }
 
-  .top-right-telemetry {
-    top: calc(4 * var(--u));
-    right: calc(7 * var(--u));
-    font-size: calc(10.5 * var(--t));
+  /* Con la latencia a la derecha, 16.3 veces */
+  .shows-latency .top-timestamp-pill {
+    font-size: min(19.5 * var(--t), (100vw / var(--ui-scale) - 81 * var(--u)) / 16.3);
   }
 
   .info-message {

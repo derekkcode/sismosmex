@@ -267,11 +267,22 @@ solo si se elige. La imagen de los reportes de WhatsApp y Discord usa ese mapa.
 
 ## Reloj y señal
 
+El reloj da la hora exacta del centro de México, esté donde esté quien lo mira (`desing/scripts/mexico-clock.js`). La toma del
+servidor, porque el reloj de cada equipo puede ir adelantado o atrasado; en una simulación da la hora simulada. Si se pierde
+la conexión se pone rojo y se detiene en la hora del último dato que llegó; al volver, marca otra vez la hora exacta.
+
+La conexión se da por perdida si se cierra el WebSocket, si el equipo se queda sin red o si en 6 s no llega nada
+(`checkConnection` en `seedlink-ui.js`). Un WebSocket abierto pero mudo por 15 s, como queda al reiniciar el módem, se
+cambia por otro.
+
 Junto a la hora hay tres rayitas con el ping, lo que tarda una consulta en ir al servidor y volver
-(`desing/scripts/ping-signal.js`): 3 verdes hasta 300 ms, 2 amarillas hasta 800 ms y 1 roja si tarda más. Se apagan si el
-servidor no contesta en 9 s o si se pierde la conexión, que además pone la hora en rojo. En la computadora, al dejar el
-cursor sobre el reloj se lee el ping en milisegundos. Se mide con la consulta de versión que la página ya hacía cada 4 s,
-así que no gasta datos de más, y cuenta el mejor de los últimos tres: una respuesta lenta suelta no mueve las rayitas.
+(`desing/scripts/ping-signal.js`): 3 verdes hasta 300 ms, 2 amarillas hasta 800 ms y 1 roja si tarda más. Sin conexión se
+encienden una tras otra, como en un teléfono que busca señal. Con **Ajustes > Conexión > Mostrar latencia** pasan a la
+derecha, a la misma altura, con los milisegundos escritos o «Reconectando». Se mide con la consulta de versión que la página
+ya hace cada 4 s y cuenta el mejor de los últimos tres: una respuesta lenta suelta no mueve las rayitas.
+
+Al final de Ajustes están las estaciones en línea y la versión del monitor, que es la de `package.json`: hay que subirla en
+cada actualización.
 
 ## Vista de teléfono y Ajustes
 

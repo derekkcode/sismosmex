@@ -197,3 +197,14 @@
     background-color: var(--panel-hover);
   }
 }
+
+/* Al final: estaciones en línea y versión --- */
+
+.settings-footer {
+  display: flex;
+  justify-content: space-between;
+  gap: 1em;
+  padding: 0 0.4em;
+  color: var(--text-blue);
+  font-size: 0.8em;
+}

@@ -20,8 +20,8 @@
   <meta property="og:description" content="Sistema de monitoreo e intensidad sísmica SismosMex">
 
   <!-- Estilos del Sistema de Diseño -->
-  <script type="module" crossorigin src="/assets/main-jYnIObAB.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/main-D1KQlqZF.css">
+  <script type="module" crossorigin src="/assets/main-DSXlWtim.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/main-BgjHgoph.css">
 </head>
 <body>
   <div class="monitor-app-layout" id="appRoot">
@@ -232,6 +232,15 @@
               </section>
 
               <section class="settings-section">
+                <h3 class="panel-card-head" data-i18n="settings.connection">Conexión</h3>
+                <label class="settings-row settings-toggle-row">
+                  <span data-i18n="settings.showLatency">Mostrar latencia</span>
+                  <input type="checkbox" id="settingsShowLatency" class="settings-checkbox">
+                </label>
+                <p class="settings-hint" data-i18n="settings.showLatencyHint">Pasa la señal a la derecha, con los milisegundos que tarda el servidor en contestarte.</p>
+              </section>
+
+              <section class="settings-section">
                 <h3 class="panel-card-head" data-i18n="settings.legend">Leyenda del mapa</h3>
                 <label class="settings-row settings-toggle-row">
                   <span data-i18n="settings.legendVisible">Mostrar leyenda</span>
@@ -278,6 +287,10 @@
               </section>
             </div>
           </div>
+          <footer class="settings-footer">
+            <span><span data-i18n="mobile.onlineStations">Estaciones en línea</span>: <span id="telemetryStationCount">...</span></span>
+            <span id="monitorVersion"></span>
+          </footer>
         </div>
       </div>
 
@@ -326,22 +339,22 @@
     </nav>
 
     <!-- ====================================================================
-         3. RELOJ SUPERIOR FLOTANTE & TELEMETRÍA
+         3. RELOJ Y SEÑAL
+         Las rayitas van junto al reloj; si en Ajustes se elige mostrar la latencia, pasan con ella a la derecha
          ==================================================================== -->
     <div class="top-floating-header" id="topFloatingHeader">
       <div class="top-timestamp-pill" id="liveClockPill">
         <span id="clockText">2026/09/17 17:04:22</span>
         <!-- Ping al servidor (ping-signal.js) -->
-        <svg class="ping-signal" id="pingSignal" viewBox="0 0 16 12" aria-hidden="true">
+        <svg class="ping-signal" viewBox="0 0 16 12" aria-hidden="true">
           <rect y="8" width="4" height="4" rx="1" />
           <rect x="6" y="4" width="4" height="8" rx="1" />
           <rect x="12" width="4" height="12" rx="1" />
         </svg>
       </div>
-    </div>
-
-    <div class="top-right-telemetry" data-i18n-title="telemetry.activeStations" title="Estaciones activas en red">
-      <span id="telemetryStationCount">...</span>
+      <div class="top-timestamp-pill signal-pill">
+        <span class="signal-latency" id="signalLatency"></span>
+      </div>
     </div>
 
     <!-- ====================================================================

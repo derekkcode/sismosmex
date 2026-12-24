@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { PING_URL, signalBars, watchPing } from '../desing/scripts/ping-signal.js';
+import { currentPing, PING_URL, signalBars, watchPing } from '../desing/scripts/ping-signal.js';
 
 test('three bars with a good ping, fewer as it gets slower and none without an answer', () => {
   assert.deepEqual([5, 150, 300].map(signalBars), [3, 3, 3]);
@@ -33,6 +33,7 @@ test('the ping comes from the version requests: only three slow answers in a row
   assert.equal(answer(2000), 150);
   assert.equal(answer(900), 150, 'two slow answers do not lower the bars');
   assert.equal(answer(1200), 900, 'three in a row do');
+  assert.equal(currentPing(), 900);
   assert.equal(answer(160), 160);
 
   assert.equal(answer(20, 'https://monitor.example/api/stations'), undefined, 'other requests are not a ping');
@@ -43,13 +44,14 @@ test('the ping comes from the version requests: only three slow answers in a row
   assert.deepEqual(pings, []);
   t.mock.timers.tick(1);
   assert.deepEqual(pings, [null], 'two missing answers turn it off');
+  assert.equal(currentPing(), null);
   assert.equal(answer(900), undefined, 'and then it starts from zero');
   assert.equal(answer(140), 140);
 });
 
-test('the clock has the three bars and the monitor measures with the request it already makes', () => {
+test('the signal has three bars and the monitor measures with the request it already makes', () => {
   const html = fs.readFileSync('index.html', 'utf8');
-  const pill = html.match(/id="liveClockPill">[\s\S]*?<\/div>/)[0];
-  assert.equal(pill.match(/<rect /g).length, 3);
+  const signal = html.match(/<svg class="ping-signal"[\s\S]*?<\/svg>/)[0];
+  assert.equal(signal.match(/<rect /g).length, 3);
   assert.match(fs.readFileSync('desing/scripts/seedlink-ui.js', 'utf8'), /fetch\(PING_URL\)/);
 });

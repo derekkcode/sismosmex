@@ -63,7 +63,6 @@ select {
 .monitor-sidebar,
 .vertical-icon-toolbar,
 .top-floating-header,
-.top-right-telemetry,
 .mercalli-legend-card,
 .coast-legend,
 .narrator-unlock-btn,
@@ -229,14 +228,20 @@ body {
 /* ==========================================================================
    4. RELOJ FLOTANTE SUPERIOR & BANNER DE ALERTA SÍSMICA
    ========================================================================== */
+/* El reloj a la izquierda y la latencia a la derecha, a la misma altura; si no caben, la latencia baja un renglón */
 .top-floating-header {
   position: absolute;
   top: 12px;
   left: 345px;
+  right: 12px;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   z-index: 120;
+  pointer-events: none; /* entre los dos se puede mover el mapa */
+}
+
+.top-floating-header > * {
   pointer-events: auto;
 }
 
@@ -255,7 +260,8 @@ body {
   letter-spacing: 0.5px;
   display: flex;
   align-items: center;
-  gap: 8px;
+  --gap: 8px;
+  gap: var(--gap);
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35);
   white-space: nowrap;
   transition: all 0.3s ease;
@@ -265,11 +271,47 @@ body {
   color: #ef4444 !important;
 }
 
-/* Tres rayitas con el ping: verdes, amarillas o rojas según cuántas se encienden; sin conexión, ninguna */
+/* Al mostrar la latencia, la señal se desvanece junto al reloj y aparece a la derecha, con un desenfoque como los de iOS */
+.signal-pill,
+.ping-signal {
+  transition: 0.38s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+.signal-pill {
+  margin-left: auto;
+  transform-origin: right;
+  transition-property: opacity, filter, transform, display;
+  transition-behavior: allow-discrete;
+}
+
+.top-floating-header:not(.shows-latency) .signal-pill {
+  display: none;
+  opacity: 0;
+  filter: blur(8px);
+  transform: scale(0.8);
+}
+
+@starting-style {
+  .shows-latency .signal-pill {
+    opacity: 0;
+    filter: blur(8px);
+    transform: scale(0.8);
+  }
+}
+
+.shows-latency #liveClockPill .ping-signal {
+  width: 0;
+  margin-left: calc(-1 * var(--gap));
+  opacity: 0;
+  filter: blur(4px);
+}
+
+/* Tres rayitas con el ping: verdes, amarillas o rojas según cuántas se encienden */
 .ping-signal {
   flex: none;
   width: 1em;
   height: 0.75em;
+  transition-property: width, margin, opacity, filter;
 }
 
 .ping-signal rect {
@@ -287,6 +329,45 @@ body {
 
 .ping-signal[data-bars="3"] rect {
   fill: #45bf64;
+}
+
+/* Sin conexión se encienden una tras otra, como un teléfono que busca señal */
+.ping-signal[data-bars="0"] rect {
+  animation: signal-search 1.4s ease-in-out infinite;
+}
+
+.ping-signal[data-bars="0"] rect:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.ping-signal[data-bars="0"] rect:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes signal-search {
+  25% {
+    fill: #ffffff;
+  }
+
+  60% {
+    fill: var(--icon-active);
+  }
+}
+
+/* «Reconectando», un poco más chico que los números */
+.conn-lost ~ .signal-pill .signal-latency {
+  font-size: 0.85em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .signal-pill,
+  .ping-signal {
+    transition: none;
+  }
+
+  .ping-signal[data-bars="0"] rect {
+    animation: none;
+  }
 }
 
 /* Mensajes informativos bajo el reloj: comando info (consola o WhatsApp) y aviso de versión nueva */
@@ -557,15 +638,6 @@ body {
   background: rgba(56, 189, 248, 0.15);
   border-color: #38bdf8;
   color: #38bdf8;
-}
-
-.top-right-telemetry {
-  position: absolute;
-  top: 8px;
-  right: 12px;
-  font-size: 1.2rem;
-  color: #b6bece;
-  z-index: 110;
 }
 
 /* ==========================================================================

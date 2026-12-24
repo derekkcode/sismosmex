@@ -7,7 +7,7 @@
  * ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
  */
 /**
- * SEÑAL JUNTO AL RELOJ
+ * SEÑAL DE CONEXIÓN
  *
  * Tres rayitas con el ping: lo que tarda una consulta en ir al servidor y volver. Es la consulta de versión que el
  * monitor ya hace cada 4 s, así que no gasta datos de más.
@@ -22,6 +22,11 @@ const FAIR_MS = 800;
 
 const SAMPLES = 3;
 const SILENCE_MS = 9000; // dos consultas seguidas sin respuesta
+
+let current = null;
+
+/** El ping de ahora (ms), o null si todavía no se mide o el servidor dejó de contestar */
+export const currentPing = () => current;
 
 /** Rayitas encendidas con ese ping: 3 bueno, 2 regular, 1 lento y 0 si el servidor no contesta (null) */
 export function signalBars(pingMs) {
@@ -40,6 +45,10 @@ export function signalBars(pingMs) {
 export function watchPing(onPing) {
   let samples = [];
   let silence = null;
+  const report = (ms) => {
+    current = ms;
+    onPing(ms);
+  };
 
   new PerformanceObserver((list) => {
     for (const { name, requestStart, responseStart } of list.getEntries()) {
@@ -48,10 +57,10 @@ export function watchPing(onPing) {
       clearTimeout(silence);
       silence = setTimeout(() => {
         samples = [];
-        onPing(null);
+        report(null);
       }, SILENCE_MS);
       const best = Math.min(...samples);
-      if (best <= GOOD_MS || samples.length === SAMPLES) onPing(best);
+      if (best <= GOOD_MS || samples.length === SAMPLES) report(best);
     }
   }).observe({ entryTypes: ['resource'] });
 }

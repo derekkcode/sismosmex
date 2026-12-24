@@ -23,11 +23,18 @@ import { stationArrival, synthTrace } from './quake-scenario.js';
 import { hideInfoMessage, showInfoMessage } from './info-messages.js';
 import { reloadForUpdate } from './welcome.js';
 import { PING_URL } from './ping-signal.js';
+import { clockNow, syncClock } from './mexico-clock.js';
 
 const phoneLayout = window.matchMedia(PHONE_QUERY);
 
 // Colores de las cifras del visor Swarm, los mismos de las barras de magnitud
 const SWARM_LEVEL_COLORS = { good: '#7ddc5c', warn: '#ffc928', bad: '#ff3b28', none: '#3f4a57' };
+
+// La conexión se da por perdida si en este tiempo no llega nada del servidor. En una sana llega algo cada segundo y, si solo
+// faltan datos de las estaciones, la consulta de versión sigue contestando cada 4 s
+const LOST_AFTER_MS = 6000;
+// Un WebSocket más callado que esto ya no sirve, aunque siga abierto: el servidor manda un latido cada 10 s
+const DEAD_SOCKET_MS = 15000;
 
 const STATION_STATUS_KEYS = {
   'Recibiendo': 'seedlink.statusReceiving',
@@ -107,8 +114,10 @@ export class SeedLinkUIManager {
     } catch (_) {}
     this.isReloadingDueToUpdate = false;
     this.announcedTriggerStations = new Map(); // stCode -> timestamp
-    this.connectionState = 'disconnected'; // 'connected' | 'slow' | 'disconnected'
-    this.lastPacketReceiveTime = Date.now();
+    this.connectionState = 'disconnected'; // 'connected' | 'disconnected'
+    this.lastMessageAt = Date.now(); // último mensaje del WebSocket
+    this.lastAnswerAt = Date.now(); // última respuesta a la consulta de versión
+    this.lastMessageClock = clockNow(); // lo que marcaba el reloj con el último mensaje: ahí se queda sin conexión
     this.onConnectionStatusChange = null;
 
     this.initDomEvents();
@@ -255,53 +264,91 @@ export class SeedLinkUIManager {
 
     console.log(`[SeedLinkUI] Conectando WebSocket a ${wsUrl}...`);
     this.ws = new WebSocket(wsUrl);
+    this.socketCreatedAt = Date.now();
 
     this.ws.onopen = () => {
       console.log('[SeedLinkUI] WebSocket conectado con backend');
-      this.setConnectionState('connected');
       this.requestSwarmTrace();
       this.sendVisibility();
     };
 
     // En segundo plano el servidor manda lo urgente al instante y el resto más espaciado
     if (!this.visibilityListener) {
-      this.visibilityListener = () => this.sendVisibility();
+      this.visibilityListener = () => {
+        this.lastAnswerAt = Date.now(); // en segundo plano el navegador espacia las consultas
+        this.sendVisibility();
+      };
       document.addEventListener('visibilitychange', this.visibilityListener);
+      window.addEventListener('offline', () => this.setConnectionState('disconnected'));
     }
 
     this.ws.onmessage = (event) => {
       try {
-        this.lastPacketReceiveTime = Date.now();
         const msg = JSON.parse(event.data);
-        // En un envío agrupado cuenta el paquete más fresco
-        const delaySec = msg.type === 'seismic_batch' && Array.isArray(msg.items)
-          ? Math.min(...msg.items.map((item) => (typeof item.delaySec === 'number' ? item.delaySec : Infinity)))
-          : msg.type === 'seismic_data' ? msg.delaySec : undefined;
-        if (typeof delaySec === 'number' && Number.isFinite(delaySec)) {
-          // Si el delay promedio de los paquetes supera 4.5 segundos, considerar conexión lenta
-          if (delaySec > 4.5) {
-            this.setConnectionState('slow');
-          } else {
-            this.setConnectionState('connected');
-          }
-        }
+        this.noteMessage(msg);
         this.handleWsMessage(msg);
       } catch (err) {
         console.warn('[SeedLinkUI] Error parseando mensaje WS:', err);
       }
     };
 
-    this.ws.onclose = () => {
-      console.log('[SeedLinkUI] WebSocket cerrado. Reintentando en 3s...');
-      this.setConnectionState('disconnected');
-      this.engine.setCandidateEstimate(null);
-      this.onServerLost?.();
-      setTimeout(() => this.initWebSocket(), 3000);
-    };
+    this.ws.onclose = () => this.reconnectWebSocket();
 
     this.ws.onerror = () => {
       this.setConnectionState('disconnected');
     };
+  }
+
+  reconnectWebSocket(delayMs = 3000) {
+    console.log(`[SeedLinkUI] WebSocket cerrado. Reintentando en ${delayMs / 1000} s...`);
+    this.setConnectionState('disconnected');
+    this.engine.setCandidateEstimate(null);
+    this.onServerLost?.();
+    setTimeout(() => this.initWebSocket(), delayMs);
+  }
+
+  /** Cualquier mensaje prueba que hay conexión, y los que traen la hora del servidor ponen en hora el reloj */
+  noteMessage(msg) {
+    if (msg.type === 'initial_state') syncClock(msg.serverTime);
+    else if (msg.type === 'server_heartbeat') syncClock(msg.timestamp);
+    this.lastMessageAt = Date.now();
+    this.lastMessageClock = clockNow();
+    if (this.connectionState === 'connected') return;
+    this.setConnectionState('connected');
+    this.askServerVersion(); // para tener el ping cuanto antes
+  }
+
+  /**
+   * Pregunta la versión del servidor, para recargar la página cuando se actualiza. Lo que tarda en contestar es el ping que
+   * marca la señal (ping-signal.js)
+   */
+  askServerVersion() {
+    fetch(PING_URL)
+      .then((r) => {
+        this.lastAnswerAt = Date.now();
+        return r.json();
+      })
+      .then((data) => {
+        if (data && data.serverBootId) {
+          this.handleServerUpdate(data.serverBootId, 'sondeo_http');
+        }
+      })
+      .catch(() => {});
+  }
+
+  /** El navegador no avisa cuando la red se va sin cerrar la conexión (al apagarse el módem, por ejemplo): se nota en el silencio */
+  checkConnection() {
+    const now = Date.now();
+    const silence = now - this.lastMessageAt;
+    const nothingArrives = !document.hidden && Math.min(silence, now - this.lastAnswerAt) > LOST_AFTER_MS;
+    if (nothingArrives || silence > DEAD_SOCKET_MS) this.setConnectionState('disconnected');
+
+    const isOpening = this.ws.readyState <= WebSocket.OPEN; // abriéndose o abierto
+    if (isOpening && Math.min(silence, now - this.socketCreatedAt) > DEAD_SOCKET_MS) {
+      this.ws.onmessage = this.ws.onerror = this.ws.onclose = null;
+      this.ws.close();
+      this.reconnectWebSocket(0);
+    }
   }
 
   sendVisibility() {
@@ -360,35 +407,9 @@ export class SeedLinkUIManager {
       }
     }, 180000);
 
-    // Sondeo de versión del servidor para auto-refresco de clientes cuando el servidor se actualiza.
-    // Lo que tarda en contestar es el ping que marcan las rayitas junto al reloj (ping-signal.js)
-    const askServerVersion = () => {
-      fetch(PING_URL)
-        .then((r) => r.json())
-        .then((data) => {
-          if (data && data.serverBootId) {
-            this.handleServerUpdate(data.serverBootId, 'sondeo_http');
-          }
-        })
-        .catch(() => {});
-    };
-    setTimeout(askServerVersion, 2000); // antes compite con lo más pesado de la descarga inicial
-    setInterval(() => {
-      // Si no han entrado paquetes en los últimos 7 segundos y el WS dice open, marcar conexión lenta
-      const now = Date.now();
-      const elapsedSincePacket = now - this.lastPacketReceiveTime;
-      const isWsConnected = this.ws && this.ws.readyState === WebSocket.OPEN;
-
-      if (!isWsConnected) {
-        this.setConnectionState('disconnected');
-      } else if (elapsedSincePacket > 15000) {
-        this.setConnectionState('disconnected');
-      } else if (elapsedSincePacket > 6000) {
-        this.setConnectionState('slow');
-      }
-
-      askServerVersion();
-    }, 4000);
+    setTimeout(() => this.askServerVersion(), 2000); // antes compite con lo más pesado de la descarga inicial
+    setInterval(() => this.askServerVersion(), 4000);
+    setInterval(() => this.checkConnection(), 1000);
   }
 
   /** Pide al servidor la señal de la estación abierta en el visor Swarm, reciente y en vivo */
