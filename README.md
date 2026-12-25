@@ -244,6 +244,13 @@ que cambian con ellos; los datos son inventados y llevan la etiqueta «Ejemplo»
 Un sismo, una alerta de tsunami o un simulacro nacional las quitan para no tapar el monitor. Tampoco salen cuando la
 página se recarga sola por una versión nueva.
 
+## Página 404
+
+Una dirección que no existe responde 404 con `404.html`, en el idioma que se eligió en el monitor y con un botón para
+abrirlo. Va sola, sin el código del monitor (`desing/styles/not-found.css`), y la manda `src/server/site.ts`. Nadie la
+guarda en caché: antes, si alguien pedía un archivo nuevo segundos antes de que existiera, recibía el inicio en su lugar
+y Cloudflare podía repetirlo por 4 h.
+
 ## Mapa
 
 El mapa lleva el relieve del mar, la tierra en gris verdoso, las costas y los estados con línea gruesa y, más delgados,

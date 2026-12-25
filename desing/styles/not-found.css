@@ -1,0 +1,162 @@
+/* ==========================================================================
+   PÁGINA 404 (404.html)
+   Va sola, sin el código ni los estilos del monitor; los colores y la letra son los de monitor.css
+   ========================================================================== */
+
+@font-face {
+  font-family: "Ubuntu";
+  font-weight: 400;
+  font-display: swap;
+  src: url("../fonts/ubuntu-400.woff2") format("woff2");
+}
+
+@font-face {
+  font-family: "Ubuntu";
+  font-weight: 700;
+  font-display: swap;
+  src: url("../fonts/ubuntu-700.woff2") format("woff2");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  color-scheme: dark;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+  margin: 0;
+  background: #12151a;
+  color: #ffffff;
+  font: 1rem/1.6 "Ubuntu", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
+  overflow-x: hidden; /* la línea sigue hasta las orillas de la pantalla */
+}
+
+/* Solo se ve el texto del idioma elegido */
+html[lang="es"] section:not([lang="es"]),
+html[lang="en"] section:not([lang="en"]),
+html[lang="ja"] section:not([lang="ja"]) {
+  display: none;
+}
+
+header,
+main {
+  width: min(60rem, 100% - 3rem);
+  margin: 0 auto;
+}
+
+header {
+  padding: 1.5rem 0;
+}
+
+main {
+  margin-block: auto;
+  padding: 1.5rem 0 clamp(2rem, 8vh, 5.5rem);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  color: inherit;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.brand svg {
+  width: 1.75rem;
+}
+
+.trace {
+  display: block;
+  width: min(100%, 27rem, 60vh); /* más chico en un teléfono acostado */
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 19;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* La línea se dibuja sola, de izquierda a derecha, como en un sismógrafo */
+.trace path[pathLength] {
+  stroke-dasharray: 1.01 2;
+  animation: trace var(--t) linear var(--s) backwards;
+}
+
+@keyframes trace {
+  from {
+    stroke-dashoffset: 1.02;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .trace path[pathLength] {
+    animation: none;
+  }
+}
+
+h1 {
+  margin: 2.5rem 0 0.75rem;
+  font-size: clamp(1.85rem, 3.6vw, 3rem);
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+p {
+  max-width: 45rem;
+  margin: 0 0 2rem;
+  color: #b1b2b4;
+  text-wrap: pretty;
+}
+
+[lang="ja"] {
+  word-break: auto-phrase;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.actions a {
+  padding: 0.6rem 1.6rem;
+  border: 2px solid #7d97b4;
+  border-radius: 1.6rem;
+  color: inherit;
+  text-align: center;
+  text-decoration: none;
+  transition: background-color 0.15s ease;
+}
+
+.actions a:first-child {
+  background: #31476d;
+}
+
+.actions a:active {
+  background: #41587f;
+}
+
+@media (hover: hover) {
+  .actions a:hover {
+    background: #41587f;
+  }
+}
+
+a:focus-visible {
+  outline: 2px solid #ffffff;
+  outline-offset: 3px;
+}
+
+@media (max-width: 480px) {
+  .actions a {
+    flex-basis: 100%;
+  }
+}

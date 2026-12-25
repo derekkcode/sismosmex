@@ -3,7 +3,6 @@
  */
 
 import http from 'http';
-import path from 'path';
 import fs from 'fs';
 import readline from 'readline';
 import './src/server/load-env';
@@ -16,6 +15,7 @@ import { formatMexicoTime, parseSimulationArgs, type SimulationRequest } from '.
 import { planTsunami } from './src/server/tsunami/tsunami-scenario';
 import { catalogRequest, filterCatalog, parseCatalogNumber } from './src/server/seedlink/quake-catalog';
 import { infoCommand } from './src/server/seedlink/info-messages';
+import { serveSite } from './src/server/site';
 
 // Un error inesperado se anota en el log en vez de tumbar el monitor (antes bastaba uno para reiniciarlo)
 process.on('uncaughtException', (err) => {
@@ -54,25 +54,8 @@ app.use((req, res, next) => {
   next();
 });
 
-// Servir archivos estáticos únicamente de dist y public (evitando exponer process.cwd() con fuentes o .env)
-const distPath = path.join(process.cwd(), 'dist');
-const publicPath = path.join(process.cwd(), 'public');
-const designMapPath = path.join(process.cwd(), 'desing', 'map');
-app.use(express.static(distPath));
-app.use(express.static(publicPath));
-// El bundle de producción carga las capas GeoJSON del mapa mediante fetch.
-// Exponer únicamente ese directorio evita publicar el resto de las fuentes.
-app.use('/desing/map', express.static(designMapPath));
-
-// Fallback SPA
-app.get('/{*splat}', (req, res) => {
-  const indexHtml = path.join(distPath, 'index.html');
-  res.sendFile(indexHtml, (err) => {
-    if (err) {
-      res.sendFile(path.join(process.cwd(), 'index.html'));
-    }
-  });
-});
+// Página del monitor; lo que no existe responde 404
+serveSite(app, process.cwd());
 
 const PORT = process.env.PORT ? parseInt(process.env.PORT, 10) : 3000;
 server.listen(PORT, '0.0.0.0', () => {

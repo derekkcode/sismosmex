@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <!--
+    ▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄
+    █                                                         █
+    █  <les gustan mis scripts?... o porque los ven tanto,    █    ▄██▄██▄
+    █   bastaa me chiveo mil jeje uwu #descubierto #chasepa>  █    ▀█████▀
+    █                                                      ▼  █      ▀█▀
+    ▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
+  -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
+  <title>Página no encontrada · SismosMex</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="/logo.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/desing/styles/not-found.css">
+  <script>
+    // El idioma que se eligió en el monitor. Los textos están abajo en los tres y not-found.css deja ver solo ese
+    const titles = { en: 'Page not found · SismosMex', ja: 'ページが見つかりません・SismosMex' };
+    try {
+      const lang = localStorage.getItem('sismosmex_lang');
+      if (titles[lang]) {
+        document.documentElement.lang = lang;
+        document.title = titles[lang];
+      }
+    } catch (_) {}
+  </script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">
+      <svg viewBox="0 0 512 512" aria-hidden="true">
+        <rect width="512" height="512" rx="120" fill="#fff"/>
+        <path d="M82 256H185L200 330L232 107L268 405L310 256H430" fill="none" stroke="#09090b" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+      </svg>
+      SismosMex
+    </a>
+  </header>
+
+  <main>
+    <!-- El 404 como sismograma: la línea del logo llega plana, dibuja el número y se apaga hacia la derecha.
+         --s y --t son el inicio y la duración de cada trazo, para que la línea avance sin detenerse. Cada trazo empieza
+         y termina dentro del vecino, para que no se note la unión -->
+    <svg class="trace" viewBox="0 -10 490 240" role="img" aria-label="404">
+      <path d="M-3000 150H-4"/>
+      <path pathLength="1" style="--s:.2s;--t:.36s" d="M2.2 147L112 0V220"/>
+      <path pathLength="1" style="--s:.2s;--t:.36s" d="M0 150H172"/>
+      <path pathLength="1" style="--s:.56s;--t:.3s" d="M176 150V110C176 40 206 0 245 0S314 40 314 110V150"/>
+      <path pathLength="1" style="--s:.56s;--t:.3s" d="M176 150C176 194 206 220 245 220S314 194 314 150"/>
+      <path pathLength="1" style="--s:.86s;--t:.4s" d="M318 150H541"/>
+      <path pathLength="1" style="--s:.9s;--t:.36s" d="M350.2 147L460 0V220"/>
+      <path pathLength="1" style="--s:1.26s;--t:3.6s" d="M545 150L561 206L589 58L618 214L643 98L666 188L687 120L707 172L725 133L743 162L760 141L777 156L793 146L807 150H4000"/>
+    </svg>
+
+    <section lang="es">
+      <h1>Esta página no existe</h1>
+      <p>Ninguna estación la detecta. Revisa que la dirección esté bien escrita o abre el monitor.</p>
+      <div class="actions">
+        <a href="/">Abrir el monitor</a>
+        <a href="https://sismosmex.com/">Ir a sismosmex.com</a>
+      </div>
+    </section>
+
+    <section lang="en">
+      <h1>This page doesn't exist</h1>
+      <p>No station can detect it. Check that the address is spelled correctly, or open the monitor.</p>
+      <div class="actions">
+        <a href="/">Open the monitor</a>
+        <a href="https://sismosmex.com/">Go to sismosmex.com</a>
+      </div>
+    </section>
+
+    <section lang="ja">
+      <h1>ページが見つかりません</h1>
+      <p>どの観測点でも、このページを検知できませんでした。URLが正しいかご確認いただくか、モニターを開いてください。</p>
+      <div class="actions">
+        <a href="/">モニターを開く</a>
+        <a href="https://sismosmex.com/">sismosmex.com へ</a>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
