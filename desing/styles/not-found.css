@@ -34,7 +34,6 @@ body {
   background: #12151a;
   color: #ffffff;
   font: 1rem/1.6 "Ubuntu", "Segoe UI", "Yu Gothic UI", "Hiragino Sans", "Noto Sans JP", sans-serif;
-  overflow-x: hidden; /* la línea sigue hasta las orillas de la pantalla */
 }
 
 /* Solo se ve el texto del idioma elegido */
@@ -45,7 +44,7 @@ html[lang="ja"] section:not([lang="ja"]) {
 }
 
 header,
-main {
+section {
   width: min(60rem, 100% - 3rem);
   margin: 0 auto;
 }
@@ -57,6 +56,7 @@ header {
 main {
   margin-block: auto;
   padding: 1.5rem 0 clamp(2rem, 8vh, 5.5rem);
+  overflow-x: clip; /* el último cuadrito de la línea puede pasarse de la orilla */
 }
 
 .brand {
@@ -72,37 +72,15 @@ main {
   width: 1.75rem;
 }
 
-.trace {
+/* La línea va de orilla a orilla; su tamaño lo pone el script para que cada cuadrito caiga exacto */
+#trace {
   display: block;
-  width: min(100%, 27rem, 60vh); /* más chico en un teléfono acostado */
-  overflow: visible;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 19;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-/* La línea se dibuja sola, de izquierda a derecha, como en un sismógrafo */
-.trace path[pathLength] {
-  stroke-dasharray: 1.01 2;
-  animation: trace var(--t) linear var(--s) backwards;
-}
-
-@keyframes trace {
-  from {
-    stroke-dashoffset: 1.02;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .trace path[pathLength] {
-    animation: none;
-  }
+  image-rendering: pixelated;
+  pointer-events: none; /* su parte de arriba, vacía, queda sobre el encabezado */
 }
 
 h1 {
-  margin: 2.5rem 0 0.75rem;
+  margin: 1rem 0 0.25rem;
   font-size: clamp(1.85rem, 3.6vw, 3rem);
   line-height: 1.2;
   letter-spacing: -0.02em;
@@ -114,6 +92,14 @@ p {
   margin: 0 0 2rem;
   color: #b1b2b4;
   text-wrap: pretty;
+}
+
+.cry {
+  margin-bottom: 0.9rem;
+  color: #ffffff;
+  font-size: clamp(1.1rem, 2vw, 1.5rem);
+  font-weight: 700;
+  line-height: 1.35;
 }
 
 [lang="ja"] {
@@ -158,5 +144,16 @@ a:focus-visible {
 @media (max-width: 480px) {
   .actions a {
     flex-basis: 100%;
+  }
+}
+
+/* Teléfono acostado: que los botones queden a la vista */
+@media (max-height: 480px) {
+  header {
+    padding: 0.75rem 0;
+  }
+
+  main {
+    padding-top: 0;
   }
 }

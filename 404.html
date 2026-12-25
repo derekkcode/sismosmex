@@ -41,23 +41,12 @@
   </header>
 
   <main>
-    <!-- El 404 como sismograma: la línea del logo llega plana, dibuja el número y se apaga hacia la derecha.
-         --s y --t son el inicio y la duración de cada trazo, para que la línea avance sin detenerse. Cada trazo empieza
-         y termina dentro del vecino, para que no se note la unión -->
-    <svg class="trace" viewBox="0 -10 490 240" role="img" aria-label="404">
-      <path d="M-3000 150H-4"/>
-      <path pathLength="1" style="--s:.2s;--t:.36s" d="M2.2 147L112 0V220"/>
-      <path pathLength="1" style="--s:.2s;--t:.36s" d="M0 150H172"/>
-      <path pathLength="1" style="--s:.56s;--t:.3s" d="M176 150V110C176 40 206 0 245 0S314 40 314 110V150"/>
-      <path pathLength="1" style="--s:.56s;--t:.3s" d="M176 150C176 194 206 220 245 220S314 194 314 150"/>
-      <path pathLength="1" style="--s:.86s;--t:.4s" d="M318 150H541"/>
-      <path pathLength="1" style="--s:.9s;--t:.36s" d="M350.2 147L460 0V220"/>
-      <path pathLength="1" style="--s:1.26s;--t:3.6s" d="M545 150L561 206L589 58L618 214L643 98L666 188L687 120L707 172L725 133L743 162L760 141L777 156L793 146L807 150H4000"/>
-    </svg>
+    <canvas id="trace" role="img" aria-label="404">404</canvas>
 
     <section lang="es">
-      <h1>Esta página no existe</h1>
-      <p>Ninguna estación la detecta. Revisa que la dirección esté bien escrita o abre el monitor.</p>
+      <h1>¡¡¡AYYYY!!! ¿¿Y&nbsp;LA&nbsp;ESTACIÓN??</h1>
+      <p class="cry">¿¿ACASO SE PERDIÓ LA ESTACIÓN?? :(((((((</p>
+      <p>Jeje, no se pudo encontrar la página que buscabas. Revisa la dirección o abre el monitor.</p>
       <div class="actions">
         <a href="/">Abrir el monitor</a>
         <a href="https://sismosmex.com/">Ir a sismosmex.com</a>
@@ -65,8 +54,9 @@
     </section>
 
     <section lang="en">
-      <h1>This page doesn't exist</h1>
-      <p>No station can detect it. Check that the address is spelled correctly, or open the monitor.</p>
+      <h1>OH NOOOO!!! THE&nbsp;STATION??</h1>
+      <p class="cry">DID THE STATION GET LOST?? :(((((((</p>
+      <p>Hehe, we couldn't find the page you were looking for. Check the address or open the monitor.</p>
       <div class="actions">
         <a href="/">Open the monitor</a>
         <a href="https://sismosmex.com/">Go to sismosmex.com</a>
@@ -74,13 +64,331 @@
     </section>
 
     <section lang="ja">
-      <h1>ページが見つかりません</h1>
-      <p>どの観測点でも、このページを検知できませんでした。URLが正しいかご確認いただくか、モニターを開いてください。</p>
+      <h1>ああああっ！！！ 観測点は？？</h1>
+      <p class="cry">もしかして、観測点が迷子になっちゃった？？ (´；ω；`)</p>
+      <p>えへへ、お探しのページは見つかりませんでした。URLを確認するか、モニターを開いてください。</p>
       <div class="actions">
         <a href="/">モニターを開く</a>
         <a href="https://sismosmex.com/">sismosmex.com へ</a>
       </div>
     </section>
   </main>
+
+  <script>
+    // El 404 en pixel art: el pulso del logo recorre la línea, dibuja el número y manda a volar a la primera estación. Queda
+    // su silueta, las demás se ponen tristes y al rato regresa en paracaídas. Todo se mide en cuadritos; en los dibujos
+    // cada letra es un color y el punto, nada
+    (() => {
+      const HEIGHT = 64;
+      const GROUND = 40; // renglón de la línea, donde pisan las estaciones
+      const LINE = 4; // grosor de la línea
+      const NUMBER = 86; // ancho del 404
+      const FIRST = NUMBER + 5; // lugar de la primera estación
+      const APART = 58; // de una estación a otra
+      const SPEED = 120; // cuadritos por segundo que avanza el pulso
+      const FPS = 30;
+      // Segundos desde que el pulso le pega a la primera estación
+      const BACK = 4.2; // empieza a bajar
+      const LANDED = 6.4; // toca el suelo
+      const AGAIN = 8; // vuelve a empezar
+      const STILL = 2.6; // lo que ve quien pide menos movimiento
+
+      const WHITE = '#ffffff';
+      const EDGE = '#7fa8f2'; // orilla de abajo
+      // El pulso del logo, de izquierda a derecha: baja un poco, sube, baja más y vuelve
+      const PULSE = [0, 2, 5, 7, 4, 0, -3, -6, -9, -12, -11, -7, -4, 0, 4, 7, 11, 13, 11, 10, 8, 6, 5, 3, 2, 0];
+
+      const STATION = [
+        '.....aaa.....',
+        '.....aaa.....',
+        '......g......',
+        '......g......',
+        '......g......',
+        '..lllllllll..',
+        '.lbbbbbbbbbd.',
+        'lbbbbbbbbbbbd',
+        'lbbbbbbbbbbbd',
+        'lbbbbbbbbbbbd',
+        'lbbbbbbbbbbbd',
+        'lbbbbbbbbbbbd',
+        'lbbbbbbbbbbbd',
+        'lbbbbbbbbbbbd',
+        '.bbbbbbbbbbd.',
+        '..ddddddddd..',
+        '.....gmm.....',
+        '.....gmm.....',
+        '.....gmm.....',
+        '.....gmm.....',
+        '.....gmm.....',
+        '.....gmm.....',
+        '.....gmm.....',
+        '...ggggggg...',
+        '...ggggggg...',
+      ];
+      const FACES = {
+        calm: ['ee...ee', 'ee...ee', '.......', '..eee..'],
+        blink: ['.......', 'ee...ee', '.......', '..eee..'],
+        sad: ['ee...ee', 'ee...ee', '.......', '..eee..', '.e...e.'],
+        glad: ['ee...ee', 'ee...ee', '.......', '.e...e.', '..eee..'],
+        shaken: ['e.....e', '.e...e.', 'e.....e', '..eee..', '..eee..'],
+      };
+      const PARACHUTE = [
+        '......rrrrr......',
+        '...rrwwrrrwwrr...',
+        '..rrwwwrrrwwwrr..',
+        '.rrrwwwrrrwwwrrr.',
+        '.rrrwwwrrrwwwrrr.',
+        'rrrwwwwrrrwwwwrrr',
+        'rr.wwww.r.wwww.rr',
+        '.g...g..g..g...g.',
+        '..g...g.g.g...g..',
+        '...g..g.g.g..g...',
+        '....g..ggg..g....',
+        '.....gg.g.gg.....',
+        '.......ggg.......',
+      ];
+      // El hueco que deja la estación
+      const HOLE = [
+        '.....oo......',
+        '.....o.o.....',
+        '......o......',
+        '.............',
+        '......o......',
+        '..oo.oo.oo...',
+        '...........o.',
+        'o...........o',
+        'o............',
+        '............o',
+        'o...........o',
+        'o............',
+        '............o',
+        'o...........o',
+        '.o...........',
+        '...oo.oo.oo..',
+        '.....o.o.....',
+        '.....o.......',
+        '.......o.....',
+        '.....o.o.....',
+        '.....o.......',
+        '.......o.....',
+        '.....o.o.....',
+        '...oo...oo...',
+        '...o.oo.oo...',
+      ];
+      const QUESTION = ['.qqq.', 'q...q', '....q', '...q.', '..q..', '.....', '..q..'];
+
+      const POLE = { g: '#b9c9dc', m: '#7d97b4' };
+      const CALM = { l: '#6db4ff', b: '#007aff', d: '#0055b8', e: WHITE };
+      // Al temblar toman el color de su intensidad, como en el mapa: V, III, II y I, menos mientras más lejos
+      const SHAKEN = [
+        { l: '#fff0a0', b: '#ffd200', d: '#c49a00', e: '#1a1606', a: WHITE },
+        { l: '#4fd1a5', b: '#059669', d: '#046b4b', e: WHITE, a: WHITE },
+        { l: '#8ff5e8', b: '#00d4ba', d: '#009683', e: '#06201c', a: WHITE },
+        { ...CALM, a: WHITE },
+      ];
+      const LOOK = [0, -1, -1, 0, 1, 1]; // hacia dónde miran cuando no pasa nada: al frente o a un lado
+      const TURNS = [[1, 0, 0, 1], [0, 1, -1, 0], [-1, 0, 0, -1], [0, -1, 1, 0]]; // cuartos de vuelta
+
+      const canvas = document.getElementById('trace');
+      const ctx = canvas.getContext('2d');
+
+      function picture(width, height, colorAt) {
+        const image = document.createElement('canvas');
+        image.width = width;
+        image.height = height;
+        const brush = image.getContext('2d');
+        for (let row = 0; row < height; row++) {
+          for (let col = 0; col < width; col++) {
+            const color = colorAt(col, row);
+            if (!color) continue;
+            brush.fillStyle = color;
+            brush.fillRect(col, row, 1, 1);
+          }
+        }
+        return image;
+      }
+
+      const sprite = (rows, colors) => picture(rows[0].length, rows.length, (col, row) => colors[rows[row][col]]);
+
+      /** Una cifra de 48 de alto: blanca, azulada hacia los pies y con la orilla de abajo más oscura */
+      function digit(x, width, isInk) {
+        const mix = [0, 0.5, 0.75, 0.25]; // trama de 2 × 2 entre un tono y el siguiente
+        return { x, width, image: picture(width, 48, (col, row) => {
+          if (!isInk(col, row)) return null;
+          if (!isInk(col, row + 1)) return EDGE;
+          const tone = Math.floor(Math.max(0, (row - 36) / 6) + mix[(row % 2) * 2 + (col % 2)] * 0.99);
+          return [WHITE, '#c3d9ff', EDGE][Math.min(tone, 2)];
+        }) };
+      }
+
+      const isFour = (col, row) => row < 48 && ((col > 16 && col < 22) || (row > 31 && row < 32 + LINE) ||
+        (row < 32 && col < 22 && col >= 17 - (row >> 1) && col < 23 - (row >> 1)));
+      const isRound = (col, row, width, height, corner) => {
+        const cut = corner[Math.min(row, height - 1 - row)] ?? 0;
+        return row >= 0 && row < height && col >= cut && col < width - cut;
+      };
+      // La línea entre las cifras va pegada a los cuatros
+      const DIGITS = [
+        digit(0, 29, isFour),
+        digit(57, 29, (col, row) => isFour(col - 2, row) || (col < 2 && row > 31 && row < 32 + LINE)),
+        digit(29, 28, (col, row) => isRound(col, row, 28, 48, [9, 6, 5, 4, 3, 2, 2, 1, 1, 1]) && !isRound(col - 5, row - 5, 18, 38, [6, 4, 3, 2, 1, 1])),
+      ];
+
+      const calm = {
+        lampOn: sprite(STATION, { ...POLE, ...CALM, a: '#43f07c' }),
+        lampOff: sprite(STATION, { ...POLE, ...CALM, a: '#2b5c3f' }),
+        ...Object.fromEntries(Object.entries(FACES).map(([name, rows]) => [name, sprite(rows, CALM)])),
+      };
+      const shaken = SHAKEN.map((colors) => ({ body: sprite(STATION, { ...POLE, ...colors }), face: sprite(FACES.shaken, colors) }));
+      const parachute = sprite(PARACHUTE, { ...POLE, r: '#ff5c5c', w: WHITE });
+      const question = sprite(QUESTION, { q: '#ffd200' });
+      const hole = sprite(HOLE, { o: POLE.m });
+
+      let left = 0; // donde empieza el 404, a la altura del texto
+      let above = 0; // cuadritos entre la escena y la orilla de arriba de la pantalla
+
+      const hop = (since, height) => (since > 0 && since < 0.45 ? Math.round(height * Math.sin((since / 0.45) * Math.PI)) : 0);
+
+      function drawCalm(x, y, face, look, isLampOn) {
+        ctx.drawImage(isLampOn ? calm.lampOn : calm.lampOff, x, y - STATION.length);
+        ctx.drawImage(calm[face], x + 3 + look, y - STATION.length + 9);
+      }
+
+      function drawShaken(x, y, level) {
+        const { body, face } = shaken[Math.min(level, shaken.length - 1)];
+        ctx.drawImage(body, x, y - STATION.length);
+        ctx.drawImage(face, x + 3, y - STATION.length + 9);
+      }
+
+      const drawQuestion = (x, since) => ctx.drawImage(question, x + 4, GROUND - STATION.length - 9 - (Math.floor(since * 3) % 2));
+
+      /** La primera estación: sale volando, deja su hueco y regresa en paracaídas */
+      function drawLost(x, since, isLampOn, look) {
+        if (since < 0 || since >= LANDED) {
+          drawCalm(x, GROUND - hop(since - LANDED, 3), since < 0 ? 'calm' : 'glad', look, isLampOn);
+          return;
+        }
+        if (since > 0.4) ctx.drawImage(hole, x, GROUND - STATION.length);
+        if (since > 0.8 && since < BACK) drawQuestion(x, since);
+
+        const sky = GROUND + above; // hasta la orilla de arriba
+        if (since < BACK) {
+          const y = GROUND - Math.round(since * 130);
+          if (y < -above) return;
+          ctx.save();
+          ctx.transform(...TURNS[Math.floor(since * 9) % 4], x + 6.5 + Math.round(since * 12), y - 12.5);
+          drawShaken(-6.5, 12.5, 0);
+          ctx.restore();
+        } else {
+          const fall = 1 - (since - BACK) / (LANDED - BACK);
+          const y = GROUND - Math.round(fall * (sky + PARACHUTE.length));
+          const sway = Math.round(3 * Math.sin(since * 4) * Math.min(1, fall * 4));
+          ctx.drawImage(parachute, x - 2 + sway, y - STATION.length - PARACHUTE.length + 1);
+          drawCalm(x + sway, y, 'glad', look, isLampOn);
+        }
+      }
+
+      /** t es el tiempo desde que se abrió la página, en segundos */
+      function draw(t) {
+        const arrival = (left + FIRST + 10) / SPEED; // lo que tarda el pulso en llegar a la primera estación
+        const cycle = arrival + AGAIN;
+        const isFirst = t < cycle; // la primera vez va dibujando el número
+        const head = Math.floor((t % cycle) * SPEED); // hasta dónde llegó el pulso
+        const tail = head - PULSE.length;
+        ctx.setTransform(1, 0, 0, 1, 0, above);
+        ctx.clearRect(0, -above, canvas.width, canvas.height);
+
+        const line = (color, from, to, y, height) => {
+          ctx.fillStyle = color;
+          ctx.fillRect(from, y, to - from, height);
+        };
+        // La línea plana, menos donde está el pulso o el número
+        const numberEnd = isFirst ? Math.min(Math.max(head, left), left + NUMBER) : left + NUMBER;
+        for (const [start, end] of [[0, left], [numberEnd, canvas.width]]) {
+          for (const [from, to] of [[start, Math.min(end, tail)], [Math.max(start, head), end]]) {
+            if (to <= from) continue;
+            line(WHITE, from, to, GROUND, LINE - 1);
+            line(EDGE, from, to, GROUND + LINE - 1, 1);
+          }
+        }
+        // El pulso, columna por columna y más bajito mientras más lejos
+        const strength = Math.max(0.35, Math.exp(-Math.max(0, head - left - NUMBER) / 250));
+        const lift = (x) => Math.round((PULSE[x - tail] ?? 0) * strength);
+        for (const [color, down] of [[EDGE, 1], [WHITE, 0]]) {
+          for (let x = Math.max(0, tail); x < Math.min(head, canvas.width); x++) {
+            if (x >= left && x < left + NUMBER) continue;
+            const top = Math.min(lift(x - 1), lift(x));
+            const bottom = Math.max(lift(x - 1), lift(x));
+            line(color, x - 1, x + 2, GROUND + top + down, bottom - top + LINE - 1);
+          }
+        }
+
+        for (const { x, width, image } of DIGITS) {
+          const visible = isFirst ? Math.min(width, head - left - x) : width;
+          if (visible <= 0) continue;
+          const y = GROUND - 32 - hop((head - left - x - width) / SPEED, 5);
+          ctx.drawImage(image, 0, 0, visible, 48, left + x, y, visible, 48);
+        }
+
+        const lost = (head - left - FIRST - 10) / SPEED; // segundos desde que el pulso le pegó a la primera
+        for (let i = 0, x = left + FIRST; x < canvas.width; i++, x += APART) {
+          const since = lost - (i * APART) / SPEED;
+          const isLampOn = Math.floor(t * 2 + i) % 2 === 0;
+          const look = LOOK[Math.floor(t * 1.6 + i * 2.6) % LOOK.length];
+          if (i === 0) {
+            drawLost(x, since, isLampOn, look);
+          } else if (since > 0 && since < 0.9) {
+            drawShaken(x, GROUND - hop(since, 8) - hop(since - 0.45, 2), i);
+          } else if (since > 0 && lost < BACK) {
+            drawCalm(x, GROUND, 'sad', -1, isLampOn);
+            if (since > 1.1) drawQuestion(x, since);
+          } else if (lost >= BACK) {
+            drawCalm(x, GROUND, 'glad', -1, isLampOn);
+          } else {
+            drawCalm(x, GROUND, (t + i * 0.7) % 2.5 < 0.15 ? 'blink' : 'calm', look, isLampOn);
+          }
+        }
+      }
+
+      /** El cuadrito más grande que deja ver el 404 y una estación, y que cae exacto en los píxeles de la pantalla */
+      function fit() {
+        const text = [...document.querySelectorAll('section')].find((section) => section.offsetHeight).getBoundingClientRect();
+        const dots = devicePixelRatio || 1;
+        const size = Math.max(1, Math.floor(Math.min(5, innerHeight / 170, text.width / (FIRST + 13)) * dots)) / dots;
+        left = Math.round(text.left / size);
+        // El dibujo sigue hasta la orilla de arriba, sin empujar lo demás, para que la estación salga volando de la pantalla
+        canvas.style.height = `${HEIGHT * size}px`;
+        canvas.style.marginTop = 0;
+        above = Math.ceil((canvas.getBoundingClientRect().top + scrollY) / size);
+        canvas.width = Math.ceil(document.documentElement.clientWidth / size);
+        canvas.height = above + HEIGHT;
+        canvas.style.width = `${canvas.width * size}px`;
+        canvas.style.height = `${canvas.height * size}px`;
+        canvas.style.marginTop = `${-above * size}px`;
+      }
+
+      const isStill = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let start = null;
+      let shown = 0;
+
+      function refresh() {
+        fit();
+        draw(isStill ? (left + FIRST + 10) / SPEED + STILL : shown / FPS);
+      }
+
+      function frame(now) {
+        start ??= now;
+        const step = Math.floor(((now - start) / 1000) * FPS);
+        if (step !== shown) draw(step / FPS);
+        shown = step;
+        requestAnimationFrame(frame);
+      }
+
+      addEventListener('resize', refresh);
+      document.fonts.ready.then(refresh); // al llegar la letra, el texto puede cambiar de alto
+      refresh();
+      if (!isStill) requestAnimationFrame(frame);
+    })();
+  </script>
 </body>
 </html>

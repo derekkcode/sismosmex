@@ -43,7 +43,7 @@ test('una dirección que no existe responde 404 con su página y nadie la guarda
     assert.equal(res.status, 404, address);
     assert.equal(res.headers.get('cache-control'), 'no-store', address);
     assert.match(res.headers.get('content-type'), /^text\/html/, address);
-    assert.match(await res.text(), /Esta página no existe/, address);
+    assert.match(await res.text(), /<title>Página no encontrada/, address);
   }
 });
 

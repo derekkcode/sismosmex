@@ -251,6 +251,11 @@ abrirlo. Va sola, sin el código del monitor (`desing/styles/not-found.css`), y 
 guarda en caché: antes, si alguien pedía un archivo nuevo segundos antes de que existiera, recibía el inicio en su lugar
 y Cloudflare podía repetirlo por 4 h.
 
+El 404 es una animación en pixel art dibujada en un `<canvas>` por el script de ese mismo archivo: el pulso del logo
+recorre la línea, dibuja el número y manda a volar a la primera estación. Queda su hueco, las demás brincan con el color
+de su intensidad y se ponen tristes, y al rato regresa en paracaídas. Quien pide menos movimiento en su equipo ve una
+imagen fija. Para retocar un dibujo basta con cambiar sus letras: cada una es un cuadrito de color.
+
 ## Mapa
 
 El mapa lleva el relieve del mar, la tierra en gris verdoso, las costas y los estados con línea gruesa y, más delgados,
