@@ -142,8 +142,11 @@ export function shakingCardHtml(regions, maxIntensity) {
     </section>`;
 }
 
-/** Renglón del historial de sismos */
-export function historyItemHtml(ev, isInternational) {
+/**
+ * Renglón del historial de sismos. Al pasar el cursor sale su botón: "Ver en el mapa", o "Volver" si es el sismo que la
+ * persona ya eligió (`picked`, la clase selected)
+ */
+export function historyItemHtml(ev, isInternational, picked = false) {
   const isKnown = ev.intensityKnown !== false;
   const intensity = Math.max(1, Math.min(10, Math.round(ev.maxIntensity || 1)));
   const theme = panelTheme(isKnown ? intensity : 1);
@@ -156,7 +159,7 @@ export function historyItemHtml(ev, isInternational) {
   ].join('');
 
   return `
-    <div class="history-card-item" data-eq-id="${escapeHtml(ev.id)}"${stations && !isInternational ? ` title="${t('history.stations', { n: stations })}"` : ''}>
+    <div class="history-card-item${picked ? ' selected' : ''}" data-eq-id="${escapeHtml(ev.id)}"${stations && !isInternational ? ` title="${t('history.stations', { n: stations })}"` : ''}>
       <div class="history-badge" style="background: ${theme.bg}; color: ${theme.text};">
         <span class="history-badge-label">${t('history.maxIntensity')}</span>
         <span class="history-badge-num">${isKnown ? formatIntensity(intensity) : '—'}</span>
@@ -172,5 +175,9 @@ export function historyItemHtml(ev, isInternational) {
           <i class="quake-bar" style="background: ${magnitudeColor(mag)};"></i>
         </div>
       </div>
+      <button type="button" class="history-map-btn">
+        <span class="history-map-show">${t('history.showOnMap')}</span>
+        <span class="history-map-back">${t('history.back')}</span>
+      </button>
     </div>`;
 }

@@ -493,10 +493,31 @@
     font-size: calc(12.6 * var(--t));
   }
 
-  .history-card-item {
+  .history-card-item,
+  .history-ghost {
     gap: calc(7 * var(--u));
     padding: calc(5 * var(--u)) calc(4 * var(--u));
+  }
+
+  .history-card-item {
     border-radius: calc(7 * var(--u));
+  }
+
+  .history-ghost p {
+    font-size: calc(11.2 * var(--t));
+  }
+
+  /* Solo sale con cursor: en una ventana angosta de la computadora */
+  .history-map-btn {
+    right: calc(4 * var(--u));
+    gap: calc(5 * var(--t));
+    height: calc(27 * var(--t));
+    padding: 0 calc(8 * var(--t));
+    font-size: calc(11.6 * var(--t));
+  }
+
+  .history-map-btn::after {
+    border-width: calc(4 * var(--t)) 0 calc(4 * var(--t)) calc(6 * var(--t));
   }
 
   .history-badge {

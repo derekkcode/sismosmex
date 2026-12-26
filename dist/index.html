@@ -20,8 +20,8 @@
   <meta property="og:description" content="Sistema de monitoreo e intensidad sísmica SismosMex">
 
   <!-- Estilos del Sistema de Diseño -->
-  <script type="module" crossorigin src="/assets/main-CXXfKocW.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/main-BgjHgoph.css">
+  <script type="module" crossorigin src="/assets/main-D5HEqRAE.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/main-CF3GMhSQ.css">
 </head>
 <body>
   <div class="monitor-app-layout" id="appRoot">
@@ -76,7 +76,7 @@
                 <div class="jma-time-text" id="jquakeTimeInfo">—</div>
 
                 <!-- Epicentro en letras grandes: 沖縄本島近海 -->
-                <div class="jma-location-text" id="jquakeLocationTitle" data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</div>
+                <div class="jma-location-text" id="jquakeLocationTitle" data-i18n="history.loading">Cargando historial…</div>
 
                 <!-- Subtítulo: で地震がありました -> Ocurrió un sismo -->
                 <div class="jma-event-subtitle" id="jquakeEventSubtitle"></div>
@@ -99,12 +99,20 @@
           <div class="sidebar-history-section">
             <header class="panel-card-head" data-i18n="sidebar.history">Historial de Sismos</header>
 
-            <div class="history-scroll-list" id="historyList">
-              <div class="history-empty-state" id="historyEmpty">
-                <span style="font-size: 2rem; opacity: 0.6;">📡</span>
-                <span data-i18n="sidebar.noEvents">Sin eventos sísmicos registrados</span>
-              </div>
+            <!-- Mientras llega el historial: tarjetas de muestra por las que pasa una onda -->
+            <div class="history-scroll-list history-loading" id="historyLoading" role="status" data-i18n-aria-label="history.loading" aria-label="Cargando historial…">
+              <div class="history-ghost" style="--i: 0"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 1"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 2"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 3"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 4"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 5"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 6"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 7"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 8"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
+              <div class="history-ghost" style="--i: 9"><i class="history-badge"></i><p><i></i><i></i><i></i></p></div>
             </div>
+            <div class="history-scroll-list" id="historyList" hidden></div>
           </div>
         </div>
       </div>

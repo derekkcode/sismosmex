@@ -397,21 +397,149 @@
   text-align: center;
 }
 
-.history-card-item {
+.history-card-item,
+.history-ghost {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 7px 5px;
+}
+
+.history-card-item {
+  position: relative;
   border-radius: 9px;
   cursor: pointer;
 }
 
-.history-card-item:hover {
-  background: rgba(255, 255, 255, 0.06);
-}
-
 .history-card-item.selected {
   background: rgba(122, 162, 235, 0.2);
+}
+
+/* Al pasar el cursor la tarjeta se apaga y sale su botón: "Ver en el mapa", o "Volver" en la del sismo elegido */
+.history-map-btn {
+  display: none;
+}
+
+@media (hover: hover) {
+  .history-card-item::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: rgba(69, 90, 115, 0.5);
+  }
+
+  .history-map-btn {
+    position: absolute;
+    top: 50%;
+    right: 5px;
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    gap: 0.8rem;
+    height: 3.4rem;
+    padding: 0 1.2rem;
+    border: 2px solid var(--control);
+    border-radius: 99px;
+    background: var(--panel-head);
+    color: #ffffff;
+    font-size: 1.4rem;
+    font-weight: 700;
+    line-height: 1;
+    white-space: nowrap;
+    transform: translateY(-50%);
+    cursor: pointer;
+  }
+
+  .history-card-item::before,
+  .history-map-btn {
+    opacity: 0;
+    transition: opacity 0.12s ease;
+  }
+
+  .history-card-item:hover::before,
+  .history-card-item:hover .history-map-btn,
+  .history-map-btn:focus-visible {
+    opacity: 1;
+  }
+
+  .history-card-item:active .history-map-btn {
+    background: var(--panel-hover);
+  }
+
+  /* Los dos textos ocupan el mismo lugar para que el botón no cambie de ancho */
+  .history-map-btn span {
+    grid-area: 1 / 1;
+  }
+
+  .history-card-item.selected .history-map-show,
+  .history-card-item:not(.selected) .history-map-back {
+    visibility: hidden;
+  }
+
+  /* Flecha: hacia el mapa, o de regreso */
+  .history-map-btn::after {
+    content: "";
+    border: solid transparent;
+    border-width: 0.5rem 0 0.5rem 0.8rem;
+    border-left-color: currentColor;
+  }
+
+  .history-card-item.selected .history-map-btn::after {
+    transform: scaleX(-1);
+  }
+}
+
+/* Mientras llega el historial: tarjetas de muestra que se iluminan una tras otra, como si pasara una onda */
+.history-loading {
+  overflow: hidden;
+}
+
+.history-ghost {
+  opacity: 0.3;
+  animation: history-wave 1.3s ease-in-out calc(var(--i) * 0.12s - 0.2s) infinite;
+}
+
+@keyframes history-wave {
+  0%, 62%, 100% { opacity: 0.3; }
+  28% { opacity: 1; }
+}
+
+.history-ghost p {
+  flex: 1;
+  display: grid;
+  gap: 0.75em;
+  margin: 0;
+  font-size: 1.2rem;
+}
+
+.history-ghost i {
+  background: rgba(125, 151, 180, 0.5);
+}
+
+.history-ghost p i {
+  height: 1em;
+  border-radius: 0.35em;
+}
+
+.history-ghost p i:nth-child(1) {
+  width: 92%;
+  height: 1.25em;
+}
+
+.history-ghost p i:nth-child(2) {
+  width: 58%;
+}
+
+.history-ghost p i:nth-child(3) {
+  height: 1.5em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .history-ghost {
+    opacity: 0.7;
+    animation: none;
+  }
 }
 
 .history-badge {

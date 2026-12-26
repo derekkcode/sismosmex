@@ -26,6 +26,8 @@ import { PING_URL } from './ping-signal.js';
 import { clockNow, syncClock } from './mexico-clock.js';
 
 const phoneLayout = window.matchMedia(PHONE_QUERY);
+// Con cursor, las tarjetas del historial traen su botón (quake-panel.css usa la misma condición)
+const hasCursor = window.matchMedia('(hover: hover)');
 
 // Colores de las cifras del visor Swarm, los mismos de las barras de magnitud
 const SWARM_LEVEL_COLORS = { good: '#7ddc5c', warn: '#ffc928', bad: '#ff3b28', none: '#3f4a57' };
@@ -58,6 +60,9 @@ function serverStatusLabel(status) {
   return status || t('seedlink.statusWaiting');
 }
 
+// Si el historial no carga, cuánto se espera para volver a pedirlo
+const HISTORY_RETRY_MS = 5000;
+
 // Mensajes que trae la reproducción de un sismo grabado (con el id de la simulación). Mientras dura, los mismos
 // tipos que llegan en vivo se ignoran: el monitor muestra solo lo grabado
 // Tiempo para leer el aviso de versión nueva antes de recargar la página
@@ -73,6 +78,9 @@ function simulationItems(snapshot) {
   return snapshot?.simulation ? [{ simulation: snapshot.simulation, event: snapshot.event, candidate: snapshot.candidate }] : [];
 }
 
+/** Sismo de otro país: se ve en el mapa del mundo */
+const isInternational = (ev) => Boolean(ev.isInter || ev.category === 'inter' || /inter|usgs/i.test(ev.source || ''));
+
 export class SeedLinkUIManager {
   constructor(engine) {
     this.engine = engine;
@@ -83,6 +91,11 @@ export class SeedLinkUIManager {
     this.servers = [];
     this.earthquakes = [];
     this.historyRequestSequence = 0;
+    this.historyEndpoint = null; // de dónde es la lista; null en la simulación de un día pasado
+    this.historyStatus = 'loading'; // 'loading' | 'failed' | 'ready'
+    this.historyLoads = 0; // veces que se ha pedido
+    this.historyShown = 0; // cuál de ellas es la que se ve
+    this.pickedQuakeId = null; // sismo del historial que la persona eligió ver
 
     // Al cambiar la fuente del historial en ajustes, recargar la lista desde el endpoint elegido
     window.addEventListener(DISPLAY_SETTINGS_EVENT, (e) => {
@@ -460,21 +473,66 @@ export class SeedLinkUIManager {
     // Durante la simulación de un día pasado se queda el historial de ese día; el real vuelve al terminar
     if (this.simulation?.past) return Promise.resolve();
     const endpoint = getHistorySource() === 'ssn' ? '/api/events/ssn' : '/api/events';
-    const requestSequence = ++this.historyRequestSequence;
+    if (this.historyEndpoint !== endpoint) {
+      // Lo que hay en pantalla es de otra fuente o de una simulación: se quita y se ve que lo nuevo está cargando
+      this.historyEndpoint = endpoint;
+      this.historyStatus = 'loading';
+      this.historyRequestSequence++;
+      this.earthquakes = [];
+      this.showHistoryLoading(true);
+    }
+    const requestSequence = this.historyRequestSequence;
+    const load = ++this.historyLoads;
     return fetch(endpoint)
       .then((r) => {
         if (!r.ok) throw new Error(`HTTP ${r.status}`);
         return r.json();
       })
       .then((events) => {
-        if (requestSequence !== this.historyRequestSequence) return;
         if (!Array.isArray(events)) throw new Error('Respuesta de historial inválida');
+        // Llegó un sismo mientras cargaba, o ya se ve una respuesta más nueva: esta no se usa
+        if (requestSequence !== this.historyRequestSequence || load < this.historyShown) return this.retryHistory();
+        this.historyShown = load;
+        this.historyStatus = 'ready';
         this.earthquakes = events;
-        const latestConfirmed = events.find((event) => event.status === 'CONFIRMED' || event.confirmed === true);
-        this.engine.setLastSavedEvent(latestConfirmed || null);
+        // El repaso de cada pocos minutos no quita de la tarjeta de arriba el sismo que la persona eligió ver
+        const shownId = this.engine.state.lastSavedEvent?.id;
+        if (shownId !== this.pickedQuakeId || !events.some((event) => event.id === shownId)) this.showLatestQuake();
         this.renderEarthquakeHistory();
       })
-      .catch((err) => console.error('[SeedLinkUI] No se pudo cargar el historial:', err));
+      .catch((err) => {
+        console.error('[SeedLinkUI] No se pudo cargar el historial:', err);
+        if (this.historyStatus === 'loading' && requestSequence === this.historyRequestSequence) {
+          this.historyStatus = 'failed';
+          this.renderEarthquakeHistory();
+        }
+        this.retryHistory();
+      });
+  }
+
+  /** Mientras no haya una lista cargada, vuelve a pedirla en unos segundos */
+  retryHistory() {
+    clearTimeout(this.historyRetry);
+    if (this.historyStatus === 'ready') return;
+    this.historyRetry = setTimeout(() => {
+      if (this.historyStatus !== 'ready') this.loadEarthquakeHistory();
+    }, HISTORY_RETRY_MS);
+  }
+
+  /** Cambia entre las tarjetas de muestra (cargando) y la lista del historial, que entra con un fundido corto */
+  showHistoryLoading(loading) {
+    const loadingEl = document.getElementById('historyLoading');
+    const listEl = document.getElementById('historyList');
+    if (!loadingEl || !listEl || loadingEl.hidden === !loading) return;
+    loadingEl.hidden = !loading;
+    listEl.hidden = loading;
+    if (!loading) listEl.animate?.([{ opacity: 0 }, { opacity: 1 }], 250);
+  }
+
+  /** El último sismo confirmado del historial en la tarjeta de arriba y en el mapa */
+  showLatestQuake() {
+    const latest = this.earthquakes.find((event) => event.status === 'CONFIRMED' || event.confirmed === true);
+    this.engine.setLastSavedEvent(latest || null);
   }
 
   updateAllStationRowsLive() {
@@ -706,6 +764,7 @@ export class SeedLinkUIManager {
     } else if (msg.type === 'earthquake_history_cleared') {
       if (getHistorySource() !== 'ssn') {
         this.historyRequestSequence++;
+        this.historyStatus = 'ready';
         this.earthquakes = [];
         this.engine.setLastSavedEvent(null);
         this.renderEarthquakeHistory();
@@ -1359,9 +1418,10 @@ export class SeedLinkUIManager {
     if (simulation.past && Array.isArray(history)) {
       // Cualquier carga del historial real en curso queda descartada
       this.historyRequestSequence++;
+      this.historyEndpoint = null;
+      this.historyStatus = 'ready';
       this.earthquakes = history;
-      const latestConfirmed = history.find((event) => event.status === 'CONFIRMED' || event.confirmed === true);
-      this.engine.setLastSavedEvent(latestConfirmed || null);
+      this.showLatestQuake();
       this.renderEarthquakeHistory();
     }
 
@@ -1592,15 +1652,13 @@ export class SeedLinkUIManager {
     const lon = Number(event?.longitude ?? event?.lon);
     if (!event?.id || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
     const ev = { ...event, latitude: lat, longitude: lon, lat, lon, isInter: true, category: 'inter' };
-    if (getHistorySource() !== 'ssn' && !this.earthquakes.some((e) => e.id === ev.id)) {
-      this.earthquakes.unshift(ev);
-      this.renderEarthquakeHistory();
-    }
+    if (getHistorySource() !== 'ssn' && !this.earthquakes.some((e) => e.id === ev.id)) this.earthquakes.unshift(ev);
     if (!(this.engine.state.activeEvents?.length > 0)) {
       this.engine.setLastSavedEvent({ ...ev });
       this.engine.focusInternational(lat, lon);
       if (typeof window.switchSidebarTab === 'function') window.switchSidebarTab('intensities');
     }
+    this.renderEarthquakeHistory(); // después de mostrarlo, para que se desmarque el que se había elegido
     this.engine.audioManager?.narrateInternational?.(ev);
   }
 
@@ -1898,11 +1956,16 @@ export class SeedLinkUIManager {
     const listEl = document.getElementById('historyList');
     if (!listEl) return;
 
-    if (!this.earthquakes || this.earthquakes.length === 0) {
+    // El sismo elegido sigue marcado mientras otro no tome su lugar en la tarjeta de arriba
+    if (this.engine?.state?.lastSavedEvent?.id !== this.pickedQuakeId) this.pickedQuakeId = null;
+
+    const isEmpty = !this.earthquakes || this.earthquakes.length === 0;
+    this.showHistoryLoading(isEmpty && this.historyStatus === 'loading');
+    if (isEmpty) {
       listEl.innerHTML = `
-        <div class="history-empty-state" id="historyEmpty">
+        <div class="history-empty-state">
           <span style="font-size: 2rem; opacity: 0.6;">📡</span>
-          <span>${t('sidebar.noEvents')}</span>
+          <span>${t(this.historyStatus === 'failed' ? 'history.loadFailed' : 'sidebar.noEvents')}</span>
         </div>
       `;
       return;
@@ -1912,37 +1975,37 @@ export class SeedLinkUIManager {
     const eventEpoch = (e) => e.timeEpoch || Date.parse(e.time) || 0;
     const sortedEvents = [...this.earthquakes].sort((a, b) => eventEpoch(b) - eventEpoch(a));
 
-    const isInternational = (ev) => Boolean(
-      ev.isInter || ev.category === 'inter' || /inter|usgs/i.test(ev.source || '')
-    );
-    listEl.innerHTML = sortedEvents.map((ev) => historyItemHtml(ev, isInternational(ev))).join('');
+    listEl.innerHTML = sortedEvents.map((ev) => historyItemHtml(ev, isInternational(ev), ev.id === this.pickedQuakeId)).join('');
 
-    // Evento clic para centrar en el mapa y desplegar la información del sismo
     listEl.querySelectorAll('.history-card-item').forEach((item) => {
       item.addEventListener('click', () => {
         const id = item.getAttribute('data-eq-id');
-        const ev = this.earthquakes.find((e) => e.id === id);
-        if (ev) {
-          const isInter = Boolean(
-            ev.isInter ||
-            ev.category === 'inter' ||
-            (ev.source && (ev.source.toLowerCase().includes('inter') || ev.source.toLowerCase().includes('usgs')))
-          );
-          // Al seleccionar un sismo del historial, desplegarlo como sismo guardado en Vista de Intensidades
-          this.engine.clearActiveEvent();
-          this.engine.setLastSavedEvent({ ...ev, isManualClick: true });
-          // Un sismo internacional se ve en el mapa del mundo, más de cerca
-          if (isInter) this.engine.focusInternational(ev.latitude || ev.lat, ev.longitude || ev.lon, 2.8);
-          else this.engine.focusOnCoordinates(ev.latitude || ev.lat, ev.longitude || ev.lon, 1.4);
-          if (typeof window.switchSidebarTab === 'function') {
-            window.switchSidebarTab('intensities');
-          }
-
-          // Resaltar visualmente la tarjeta seleccionada
-          listEl.querySelectorAll('.history-card-item').forEach((c) => c.classList.toggle('selected', c === item));
-        }
+        // Con cursor, la tarjeta del sismo elegido dice "Volver"; al tocarla en un teléfono, el mapa lo centra otra vez
+        if (id === this.pickedQuakeId && hasCursor.matches) this.leaveHistoryQuake();
+        else this.showHistoryQuake(id);
+        listEl.querySelectorAll('.history-card-item').forEach((c) => c.classList.toggle('selected', c.getAttribute('data-eq-id') === this.pickedQuakeId));
       });
     });
+  }
+
+  /** Un sismo del historial en la tarjeta de arriba (Vista de Intensidades) y en el mapa */
+  showHistoryQuake(id) {
+    const ev = this.earthquakes.find((e) => e.id === id);
+    if (!ev) return;
+    this.engine.clearActiveEvent();
+    this.engine.setLastSavedEvent({ ...ev, isManualClick: true });
+    // Un sismo internacional se ve en el mapa del mundo, más de cerca
+    if (isInternational(ev)) this.engine.focusInternational(ev.latitude || ev.lat, ev.longitude || ev.lon, 2.8);
+    else this.engine.focusOnCoordinates(ev.latitude || ev.lat, ev.longitude || ev.lon, 1.4);
+    if (typeof window.switchSidebarTab === 'function') window.switchSidebarTab('intensities');
+    this.pickedQuakeId = id;
+  }
+
+  /** Deja el sismo elegido: vuelven el último y el mapa completo, o el sismo en curso si mientras tanto empezó uno */
+  leaveHistoryQuake() {
+    this.pickedQuakeId = null;
+    this.showLatestQuake();
+    if (!this.engine.frameActiveEvents()) this.engine.returnToDefaultView();
   }
 
   simulateSeismicDetection() {
